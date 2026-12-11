@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="token" content="__FUGUE_TOKEN__" />
+    <title>Fugue · 开发工作台</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"><i>≋</i> Fugue</a><span class="divider"></span
+      ><button id="project">项目 <kbd>Ctrl K</kbd></button
+      ><span class="spacer"></span><button id="activity">执行记录</button
+      ><span id="online" class="online">本地连接</span>
+    </header>
+    <main>
+      <div class="crumb">工作空间 <span>/</span> <b id="projectName"></b></div>
+      <div class="heading">
+        <div>
+          <div class="file">▤ &nbsp; PLAN.md</div>
+          <h1 id="heading">开发大纲</h1>
+        </div>
+        <button id="source">Markdown</button>
+      </div>
+      <form id="inbox">
+        <span>↳</span
+        ><input
+          id="quick"
+          placeholder="@codex 输入任务，回车派发至收件箱"
+          required
+        /><button title="派发任务">↵</button>
+      </form>
+      <section>
+        <div class="bar">
+          <strong>项目大纲</strong><span id="count"></span
+          ><span class="spacer"></span
+          ><label><input type="checkbox" id="direct" /> 直写模式</label
+          ><button id="add">＋ 节点</button>
+        </div>
+        <div id="zoom"></div>
+        <div id="outline"></div>
+      </section>
+      <footer>
+        <span>Tab 缩进</span><span>Ctrl ↵ 运行</span><span>双击文字编辑</span>
+      </footer>
+    </main>
+    <aside hidden>
+      <div class="drawerhead">
+        <strong id="drawerLabel"></strong
+        ><button id="close" aria-label="关闭">×</button>
+      </div>
+      <div id="panel"></div>
+    </aside>
+    <dialog>
+      <form method="dialog">
+        <b id="dialogTitle"></b><button value="cancel">×</button>
+      </form>
+      <div id="modalBody"></div>
+    </dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

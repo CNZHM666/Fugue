@@ -1,0 +1,380 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #263337;
+  background: #f8f9f6;
+  font:
+    14px/1.6 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  border: 1px solid #d8ded8;
+  border-radius: 7px;
+  background: white;
+  padding: 5px 11px;
+}
+button:hover {
+  background: #eef3eb;
+}
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+.row:focus-visible {
+  outline: 2px solid #468469;
+  outline-offset: 2px;
+}
+header,
+.drawerhead,
+.bar,
+.heading,
+.crumb,
+.tabs,
+.controls,
+dialog form,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header {
+  height: 62px;
+  background: #fff;
+  border-bottom: 1px solid #dce1da;
+  padding: 0 4vw;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #1b332c;
+  text-decoration: none;
+  font:
+    600 25px Georgia,
+    serif;
+  letter-spacing: -1px;
+}
+.brand i {
+  display: grid;
+  place-items: center;
+  background: #224e40;
+  color: white;
+  font: italic bold 28px Georgia;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.divider {
+  height: 20px;
+  border-left: 1px solid #dce1da;
+}
+.spacer {
+  flex: 1;
+}
+header button {
+  border: 0;
+}
+kbd,
+.file,
+footer,
+.badge,
+.agent {
+  font:
+    12px/1.6 ui-monospace,
+    Consolas,
+    monospace;
+}
+kbd {
+  color: #6e7770;
+  background: #f2f4f0;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.online,
+.badge,
+.agent {
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: #e6efe6;
+  color: #345d48;
+}
+.online:before {
+  content: '●';
+  font-size: 9px;
+  margin-right: 6px;
+}
+main {
+  width: min(890px, 92vw);
+  margin: 46px auto;
+}
+.crumb {
+  font-size: 12px;
+  color: #718078;
+}
+.crumb b {
+  font-weight: 500;
+}
+.heading {
+  justify-content: space-between;
+  margin: 35px 0 24px;
+}
+.file {
+  color: #65806f;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+}
+h1 {
+  font:
+    600 clamp(32px, 5vw, 48px)/1.2 Georgia,
+    'Microsoft YaHei',
+    serif;
+  letter-spacing: -2px;
+  margin: 8px 0;
+}
+#inbox {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  padding: 9px 13px;
+  border: 1px solid #c9d6ca;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 3px 10px #263c2007;
+}
+#inbox span {
+  color: #42805c;
+  font-size: 24px;
+}
+#inbox input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+section {
+  margin-top: 32px;
+  background: #fff;
+  border: 1px solid #d9ded7;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.bar {
+  border-bottom: 1px solid #e2e6df;
+  background: #f0f3ed;
+  padding: 12px 18px;
+}
+.bar label,
+#count {
+  color: #627069;
+  font-size: 12px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  border-bottom: 1px solid #eff1ec;
+  padding: 6px 14px 6px calc(12px + var(--depth) * 22px);
+}
+.row:last-child {
+  border-bottom: 0;
+}
+.row:hover,
+.row:focus-within {
+  background: #f7faf5;
+}
+.row.root {
+  font-weight: 600;
+}
+.nodeTitle {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.agent {
+  color: #4c5685;
+  background: #eeeff9;
+  margin-right: 7px;
+}
+.row button {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+}
+.row .run {
+  color: #35654d;
+}
+.fold,
+.dot {
+  color: #748578;
+  width: 18px;
+}
+.row .badge {
+  background: #e9efdf;
+}
+.row .edit {
+  width: 100%;
+  border: 1px solid #a7baa8;
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.row.summary {
+  font-size: 12px;
+  color: #67776c;
+}
+footer {
+  margin: 18px 4px;
+  color: #748178;
+  gap: 17px;
+}
+aside {
+  position: fixed;
+  right: 0;
+  top: 0;
+  height: 100dvh;
+  width: min(520px, 100vw);
+  background: white;
+  border-left: 1px solid #d9ded7;
+  box-shadow: -8px 0 40px #24352412;
+  z-index: 2;
+  overflow: auto;
+}
+.drawerhead,
+dialog form {
+  justify-content: space-between;
+  border-bottom: 1px solid #e4e8e1;
+  padding: 17px 20px;
+}
+.drawerhead button,
+dialog form button {
+  border: 0;
+  font-size: 20px;
+}
+#panel,
+#modalBody {
+  padding: 18px 20px;
+}
+h2 {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.tabs,
+.controls {
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.active,
+.primary {
+  background: #265340;
+  color: white;
+}
+.active:hover,
+.primary:hover {
+  background: #34644e;
+}
+pre,
+textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    13px/1.65 Consolas,
+    monospace;
+}
+pre {
+  background: #f2f5ef;
+  border-radius: 7px;
+  padding: 14px;
+  max-height: 52vh;
+  overflow: auto;
+}
+textarea {
+  resize: vertical;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #c9d3ca;
+  border-radius: 6px;
+}
+.error {
+  color: #993e2a;
+}
+.entry {
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+dialog {
+  width: min(730px, 94vw);
+  border: 1px solid #ccd5ca;
+  border-radius: 12px;
+  color: inherit;
+}
+dialog::backdrop {
+  background: #1f312b42;
+}
+#modalBody input {
+  width: 100%;
+  padding: 8px;
+  margin: 10px 0;
+}
+#toast {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #253d32;
+  color: white;
+  padding: 9px 18px;
+  border-radius: 8px;
+  z-index: 5;
+}
+.added {
+  color: #226441;
+}
+.removed {
+  color: #a53b32;
+}
+#zoom:not(:empty) {
+  padding: 10px;
+}
+.hidden,
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 600px) {
+  main {
+    margin-top: 25px;
+  }
+  .row {
+    gap: 3px;
+    padding-left: calc(5px + var(--depth) * 12px);
+  }
+  .bar {
+    gap: 5px;
+    padding: 9px;
+  }
+  .online,
+  kbd {
+    display: none;
+  }
+  header {
+    padding: 0 12px;
+  }
+  .heading {
+    margin: 24px 0;
+  }
+  footer {
+    font-size: 11px;
+  }
+}
