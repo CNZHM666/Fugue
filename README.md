@@ -154,5 +154,6 @@ npm test
 
 - **100% Local-First**: Backend binds strictly to `127.0.0.1`. Configs live in `~/.fugue/`; run logs and worktrees live in `<project>/.agent-runs/` (excluded from Git locally).
 - **Credits**: Inspired by the local CLI workbench aesthetic of [T3 Code](https://github.com/pingdotgg/t3code); the multi-agent orchestration engine, parallel DAG scheduler, verification loop, and Git delivery flow are independently designed and built here.
+- **Community**: Special thanks to the [LINUX DO](https://linux.do) community for feedback and support.
 - **More Docs**: [中文文档](README.zh-CN.md) · [Product Principles](PRODUCT.md) · [Architecture & Design](DESIGN.md) · [Release Guide](RELEASE.md)
 - **License**: [MIT](LICENSE)

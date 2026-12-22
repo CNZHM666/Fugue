@@ -152,5 +152,6 @@ npm test
 
 - **100% 本地优先**：后端仅监听 `127.0.0.1`，配置存放在 `~/.fugue/`，运行记录与隔离工作区存于项目 `.agent-runs/`（自动本地排除，不污染远端仓库）。
 - **致谢**：工作台交互形态参考了 [T3 Code](https://github.com/pingdotgg/t3code)，多 Agent 编排引擎、并行 DAG 调度、验证闭环与 Git 交付系统在本仓库中独立实现。
+- **社区致谢**：特别感谢 [LINUX DO](https://linux.do) 社区的支持与反馈。
 - **更多文档**：[English README](README.md) · [产品原则](PRODUCT.md) · [设计文档](DESIGN.md) · [发布说明](RELEASE.md)
 - **开源协议**：[MIT](LICENSE)
