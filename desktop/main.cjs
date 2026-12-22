@@ -1,0 +1,487 @@
+const guardLogStream = require('./log-stream.cjs')
+guardLogStream(process.stdout)
+guardLogStream(process.stderr)
+
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  Notification,
+  powerSaveBlocker,
+  Tray,
+  utilityProcess,
+} = require('electron')
+const path = require('node:path')
+const fs = require('node:fs')
+
+const isWin = process.platform === 'win32'
+const isMac = process.platform === 'darwin'
+const testing = process.env.FUGUE_DESKTOP_TEST === '1'
+const production = app.isPackaged && !testing
+const base = path.join(__dirname, '..')
+const iconLight = path.join(__dirname, 'fugue-light.ico')
+const iconDark = path.join(__dirname, 'fugue-dark.ico')
+const iconLightPng = path.join(__dirname, 'fugue-light.png')
+const iconDarkPng = path.join(__dirname, 'fugue-dark.png')
+const isDarkTheme = () => nativeTheme.shouldUseDarkColors
+const currentWindowIcon = () => (isWin ? (isDarkTheme() ? iconDark : iconLight) : (isDarkTheme() ? iconDarkPng : iconLightPng))
+const currentNotifyIcon = () => (isDarkTheme() ? iconDarkPng : iconLightPng)
+const currentTrayIcon = () => {
+  if (isWin) return currentWindowIcon()
+  const img = nativeImage.createFromPath(currentNotifyIcon())
+  return isMac ? img.resize({ width: 18, height: 18 }) : img
+}
+const healthDir = process.env.FUGUE_HEALTH_DIR
+const healthVersion = process.env.FUGUE_HEALTH_VERSION
+delete process.env.FUGUE_HEALTH_DIR
+delete process.env.FUGUE_HEALTH_VERSION
+let pendingPackage, updateBackup, checked=false
+let english=false
+let window,
+  worker,
+  tray,
+  origin,
+  quitting = false,
+  upgrading = false,
+  live = 0,
+  sleepBlockerId = null,
+  bootShown = false,
+  bootFallback = null
+
+function syncThemeChrome() {
+  const dark = isDarkTheme()
+  const winIcon = currentWindowIcon()
+  if (window && !window.isDestroyed()) {
+    try { window.setBackgroundColor(dark ? '#191a1d' : '#faf8f4') } catch {}
+    if (!isMac) { try { window.setIcon(winIcon) } catch {} }
+  }
+  if (tray && !tray.isDestroyed?.()) {
+    try { tray.setImage(currentTrayIcon()) } catch {}
+  }
+}
+
+function revealWindow() {
+  if (bootShown || !window || window.isDestroyed()) return
+  bootShown = true
+  if (bootFallback) {
+    clearTimeout(bootFallback)
+    bootFallback = null
+  }
+  window.show()
+  syncThemeChrome()
+}
+
+function syncSleepBlocker() {
+  try {
+    if (live > 0) {
+      if (sleepBlockerId === null || !powerSaveBlocker.isStarted(sleepBlockerId)) {
+        sleepBlockerId = powerSaveBlocker.start('prevent-app-suspension')
+      }
+    } else if (sleepBlockerId !== null) {
+      if (powerSaveBlocker.isStarted(sleepBlockerId)) powerSaveBlocker.stop(sleepBlockerId)
+      sleepBlockerId = null
+    }
+  } catch {}
+}
+
+function initialProject() {
+  if (process.env.FUGUE_PROJECT) return path.resolve(process.env.FUGUE_PROJECT)
+  const root = path.join(app.getPath('userData'), 'Projects', '序曲')
+  fs.mkdirSync(root, { recursive: true })
+  if (!fs.existsSync(path.join(root, 'PLAN.md')))
+    fs.copyFileSync(
+      path.join(__dirname, 'starter.md'),
+      path.join(root, 'PLAN.md'),
+    )
+  return root
+}
+const projects=new Set(), sessions=new Map()
+function releaseShells(){
+  for(const shell of sessions.values())try{shell.kill()}catch{}
+  sessions.clear()
+}
+app.on('before-quit',releaseShells)
+function checkWindow(e){
+  if(e.sender!==window?.webContents || e.senderFrame!==e.sender.mainFrame || e.senderFrame.url!==origin+'/')throw Error('无效窗口')
+}
+function shellDirectory(root,task){
+  if(!projects.has(root)||!path.isAbsolute(root)||task&&!/^[\da-f-]+$/i.test(task))throw Error('无效项目')
+  const dir=task?path.join(root,'.agent-runs','worktrees',task):root
+  try{
+    const real=fs.realpathSync(dir)
+    if(path.relative(dir,real)===''&&fs.statSync(real).isDirectory())return real
+  }catch{}
+  throw Error(task?'任务目录已失效，请新建项目终端':'项目目录不可用，请重新打开项目')
+}
+ipcMain.handle('fugue:show-file',(event,root,task,name)=>{
+  checkWindow(event)
+  const dir=shellDirectory(root,task),file=path.resolve(dir,name)
+  if(!file.startsWith(dir+path.sep)||fs.realpathSync(file)!==file||!fs.statSync(file).isFile())throw Error('文件不可用')
+  require('electron').shell.showItemInFolder(file)
+})
+ipcMain.handle('fugue:project-shell',(event,op,id,data)=>{
+  checkWindow(event)
+  const current=sessions.get(id)
+  if(op==='available'){
+    if(!data?.task)return false
+    try{return !!shellDirectory(data.root,data.task)}catch{return false}
+  }
+  if(op==='open'){
+    if(current||sessions.size>=12||typeof id!=='string'||!/^[\da-f-]{36}$/.test(id))throw Error('请先关闭部分终端')
+    const cwd=shellDirectory(data.root,data.task)
+    const exe=isWin
+      ? path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe')
+      : (process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : (isMac ? '/bin/zsh' : '/bin/bash'))
+    const shellArgs=isWin ? ['-NoLogo','-NoProfile'] : (/(?:zsh|bash)$/.test(path.basename(exe)) ? ['-l'] : [])
+    const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(FUGUE_|ELECTRON_|NODE_OPTIONS$)/i.test(key)))
+    const shell=require('node-pty').spawn(exe,shellArgs,{cwd,env,cols:80,rows:24})
+    sessions.set(id,shell)
+    const send=chunk=>{if(sessions.get(id)===shell&&!event.sender.isDestroyed())event.sender.send('fugue:shell-data',id,chunk)}
+    shell.onData(send)
+    shell.onExit(()=>{send(null);if(sessions.get(id)===shell)sessions.delete(id)})
+  }else if(current){
+    if(op==='write'&&typeof data==='string')current.write(data)
+    if(op==='resize'&&[data.cols,data.rows].every(v=>Number.isInteger(v)&&v>0&&v<=1500))current.resize(data.cols,data.rows)
+    if(op==='close'){sessions.delete(id);current.kill()}
+  }
+})
+function show() {
+  if (!origin) return
+  if (!window || window.isDestroyed()) {
+    window = new BrowserWindow({
+      title: 'Fugue',
+      width: 1190,
+      height: 850,
+      minWidth: 720,
+      minHeight: 540,
+      backgroundColor: isDarkTheme()?'#191a1d':'#faf8f4',
+      icon: currentWindowIcon(),
+      show: false,
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+    window.webContents.on('did-start-loading',releaseShells)
+    window.webContents.on('render-process-gone',releaseShells)
+    window.webContents.on('destroyed',releaseShells)
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    window.webContents.on('will-navigate', (event, url) => {
+      if (url !== origin + '/') event.preventDefault()
+    })
+    window.once('ready-to-show', () => {
+      if (checked) return revealWindow()
+      if (!healthDir) {
+        clearTimeout(bootFallback)
+        bootFallback = setTimeout(revealWindow, 2400)
+      }
+    })
+    let closing = false
+    window.on('close', (event) => {
+      if(upgrading && !quitting)return event.preventDefault()
+      if (closing || quitting || window.webContents.isCrashed()) return
+      event.preventDefault()
+      window.webContents
+        .executeJavaScript('window.fugueFlush?.()')
+        .then(() => {
+          closing = true
+          window?.close()
+        })
+        .catch((err) => dialog.showErrorBox(english?'Unsaved tasks':'任务数据尚未保存', err.message))
+    })
+    window.on('closed', () => {
+      window = null
+      bootShown = false
+      if (bootFallback) {
+        clearTimeout(bootFallback)
+        bootFallback = null
+      }
+    })
+    window.loadURL(origin + '/').catch((err) => {
+      dialog.showErrorBox('Fugue', err.message)
+      app.quit()
+    })
+  } else {
+    if (window.isMinimized()) window.restore()
+    window.show()
+    window.focus()
+  }
+}
+async function start() {
+  if (isWin) app.setAppUserModelId(production ? 'com.squirrel.Fugue.Fugue' : testing ? 'Fugue.Desktop.Test' : 'Fugue.Desktop.Dev')
+  if (isMac) {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+      { role: 'windowMenu' },
+    ]))
+  } else {
+    Menu.setApplicationMenu(null)
+  }
+  nativeTheme.on('updated', () => syncThemeChrome())
+  require('./services.cjs').desktopServices({
+    app,
+    active:()=>live>0 || quitting || upgrading,
+    handle:(name,fn)=>ipcMain.handle('fugue:'+name,(event,...args)=>{
+      if(event.sender!==window?.webContents||event.senderFrame.url!==origin+'/')throw Error('无效窗口')
+      return fn(...args)
+    }),
+    install:async pkg=>{
+      await window.webContents.executeJavaScript('window.fuguePrepareUpdate()')
+      if(live || !worker || quitting || upgrading)throw Error('请稍后重试')
+      pendingPackage=pkg
+      updateBackup=null
+      upgrading=true
+      window.setEnabled(false)
+      worker.postMessage({type:'prepare-update'})
+    }
+  })
+  ipcMain.handle('fugue:healthy', event=>{
+    if(checked || event.sender!==window?.webContents || event.senderFrame.url!==origin+'/')return
+    checked=true
+    if(healthDir){
+      if(healthVersion!==app.getVersion() ||
+         path.dirname(healthDir)!==path.dirname(path.dirname(process.execPath)) ||
+         !/^\.fugue-update-[a-z0-9]+$/i.test(path.basename(healthDir)))return app.exit(1)
+      // The previous updater may read the marker as soon as it exists.
+      const pending=path.join(healthDir,'healthy.tmp')
+      fs.writeFileSync(pending,healthVersion,{flag:'wx'})
+      fs.renameSync(pending,path.join(healthDir,'healthy'))
+    }
+    revealWindow()
+    if(process.env.FUGUE_ROLLED_BACK==='1'){
+      delete process.env.FUGUE_ROLLED_BACK
+      dialog.showMessageBox(window,{message:'更新未完成，已恢复上一版本。'})
+    }
+  })
+  ipcMain.handle('fugue:reveal-output',(event,root,name)=>{
+    if(event.sender!==window?.webContents||event.senderFrame.url!==origin+'/'||
+      !path.isAbsolute(root)||/[:\\/]/.test(name)||path.basename(name)!==name)throw Error('无效的交付路径')
+    const file=path.join(root,'out',name)
+    if(fs.realpathSync(file)!==file||!fs.statSync(file).isFile())throw Error('找不到交付文件')
+    require('electron').shell.showItemInFolder(file)
+  })
+  ipcMain.handle('fugue:open-link', async (event, href) => {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame.url !== origin + '/'
+    )
+      throw Error('无效窗口')
+    const url = new URL(href)
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      throw Error('无效链接')
+    await require('electron').shell.openExternal(url.href)
+  })
+  ipcMain.handle('fugue:capture', async event=>{
+    if(event.sender!==window?.webContents || event.senderFrame.url!==origin+'/')throw Error('无效窗口')
+    if(process.platform!=='win32')throw Error('请用系统截图后粘贴')
+    await require('electron').shell.openExternal('ms-screenclip:')
+  })
+  ipcMain.handle('fugue:materials',async(event,root)=>{
+    if(event.sender!==window?.webContents||event.senderFrame.url!==origin+'/')throw Error('无效窗口')
+    return require('./picker.cjs')(window,root,english)
+  })
+  ipcMain.handle('fugue:folder', async (event) => {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame.url !== origin + '/'
+    )
+      throw Error('无效窗口')
+    const picked = await dialog.showOpenDialog(window, {
+      title: english?'Choose folder':'选择文件夹',
+      properties: ['openDirectory'],
+    })
+    return picked.canceled ? null : picked.filePaths[0]
+  })
+  ipcMain.handle('fugue:cli', async (event, agent) => {
+    if (
+      event.sender !== window?.webContents ||
+      event.senderFrame.url !== origin + '/' ||
+      !/^[a-z][a-z0-9_-]*$/.test(agent)
+    )
+      throw Error('无效请求')
+    const picked = await dialog.showOpenDialog(window, {
+      title: english?'Choose CLI executable for '+agent:'选择 ' + agent + ' 的命令行程序',
+      properties: ['openFile'],
+      filters:
+        process.platform === 'win32'
+          ? [{ name: 'CLI', extensions: ['exe', 'cmd', 'bat'] }]
+          : [],
+    })
+    if (picked.canceled) return false
+    const home =
+      process.env.FUGUE_HOME ||
+      path.join(require('node:os').homedir(), '.fugue')
+    const file = path.join(home, 'agents.json')
+    const commands = fs.existsSync(file)
+      ? JSON.parse(fs.readFileSync(file, 'utf8'))
+      : {}
+    const old = commands[agent]
+    const previous=typeof old==='string'?old:old?.command
+    // Keep linked profiles on the same executable, preserving independent overrides.
+    for(const entry of Object.values(commands)){
+      if(entry?.protocol!==agent||!entry.profileDir)continue
+      if(entry.command===previous||entry.command===agent||!entry.command||(!previous&&typeof entry.command==='string'&&path.isAbsolute(entry.command)&&!fs.existsSync(entry.command)))
+        entry.command=picked.filePaths[0]
+    }
+    commands[agent] = {
+      ...(typeof old === 'object' ? old : {}),
+      command: picked.filePaths[0],
+    }
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(file + '.tmp', JSON.stringify(commands, null, 2))
+    fs.renameSync(file + '.tmp', file)
+    return true
+  })
+  worker = utilityProcess.fork(
+    path.join(base, 'server.mjs'),
+    [initialProject()],
+    {
+      serviceName: 'Fugue workspace',
+      env: { ...process.env, FUGUE_PORT: '0', FUGUE_STARTER: process.env.FUGUE_PROJECT ? '' : '1' },
+      stdio: 'pipe',
+    },
+  )
+  let diagnostic = ''
+  worker.stderr.on('data', (data) => {
+    diagnostic = (diagnostic + data).slice(-5000)
+  })
+  worker.stdout.on('data', () => {})
+  worker.on('message', (msg) => {
+    if(msg.type==='project-open')projects.add(msg.root)
+    if(msg.type==='update-prepared')updateBackup=msg.backup
+    if(msg.type==='update-blocked'){
+      window?.setEnabled(true)
+      upgrading=false
+      dialog.showErrorBox('暂时无法更新',msg.reason)
+    }
+    if(msg.type==='ready'||msg.type==='appearance'){
+      english=msg.language==='en'
+      if (msg.theme) nativeTheme.themeSource=msg.theme
+      if (msg.type === 'ready') {
+        origin = 'http://127.0.0.1:' + msg.port
+        tray = new Tray(currentTrayIcon())
+        tray.on('click', show)
+      }
+      syncThemeChrome()
+      tray?.setToolTip(english?'Fugue workspace':'Fugue 工作台')
+      tray?.setContextMenu(
+        Menu.buildFromTemplate([
+          { label: english?'Open workspace':'打开工作台', click: show },
+          { type: 'separator' },
+          { label: english?'Quit Fugue':'退出 Fugue', click: () => app.quit() },
+        ]),
+      )
+      if(msg.type==='ready')show()
+    }
+    if (msg.type === 'active') {
+      live = msg.count
+      syncSleepBlocker()
+    }
+    if (msg.type === 'notify') {
+      const mode = msg.mode || 'background'
+      if (mode === 'off') return
+      const winAlive = !!(window && !window.isDestroyed())
+      const focused = winAlive && window.isFocused()
+      if (mode !== 'always' && focused) return
+      const wantSound = !testing && msg.sound !== false
+      const playInRenderer = wantSound && winAlive && !window.webContents.isCrashed()
+      if (playInRenderer) {
+        try { window.webContents.send('fugue:notify-sound') } catch {}
+      }
+      if (production && Notification.isSupported()) {
+        try {
+          const note = new Notification({
+            title: String(msg.title || 'Fugue'),
+            body: String(msg.body || ''),
+            icon: currentNotifyIcon(),
+            silent: !wantSound || playInRenderer,
+          })
+          note.on('click', () => {
+            show()
+            if (msg.root || msg.runId) {
+              const dispatchFocus = () => {
+                try {
+                  window?.webContents?.send('fugue:focus-run', {
+                    root: msg.root || '',
+                    runId: msg.runId || '',
+                  })
+                } catch {}
+              }
+              if (window?.webContents?.isLoading()) {
+                window.webContents.once('did-finish-load', dispatchFocus)
+              } else {
+                dispatchFocus()
+              }
+            }
+          })
+          note.show()
+        } catch {}
+      }
+    }
+  })
+  worker.on('exit', (code) => {
+    worker = null
+    live = 0
+    syncSleepBlocker()
+    if (upgrading && code===0 && updateBackup) {
+      quitting=true
+      require('./releases.cjs').launch(pendingPackage,updateBackup)
+        .then(()=>app.exit(0)).catch(err=>{
+          dialog.showErrorBox('无法启动更新，保留当前版本',err.message)
+          app.relaunch()
+          app.exit(1)
+        })
+      return
+    }
+    if (!quitting)
+      dialog.showErrorBox(english?'Workspace service stopped':'工作台服务已停止', diagnostic || '退出码 ' + code)
+    quitting = true
+    app.quit()
+  })
+}
+if ((isWin && require('electron-squirrel-startup')) || !app.requestSingleInstanceLock())
+  app.quit()
+else {
+  app.on('second-instance', show)
+  app.on('activate', show)
+  app.on('window-all-closed', () => {
+    if (!live && !isMac) app.quit()
+  })
+  app.on('before-quit', (event) => {
+    if (!worker) return
+    event.preventDefault()
+    if (quitting || upgrading) return
+    quitting = true
+    live = 0
+    syncSleepBlocker()
+    const saved =
+      window && !window.webContents.isCrashed()
+        ? window.webContents.executeJavaScript('window.fugueFlush?.()')
+        : Promise.resolve()
+    saved
+      .then(() => worker?.postMessage({ type: 'shutdown' }))
+      .catch((err) => {
+        quitting = false
+        dialog.showErrorBox(english?'Unsaved tasks':'任务数据尚未保存', err.message)
+      })
+  })
+  app
+    .whenReady()
+    .then(start)
+    .catch((err) => {
+      dialog.showErrorBox('无法启动 Fugue', err.message)
+      app.quit()
+    })
+}

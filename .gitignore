@@ -1,2 +1,13 @@
 .agent-runs/
 node_modules/
+out/
+out-ci/
+.fugue-checks/
+HANDOFF.md
+logo1.png
+logo1.svg
+logo2.png
+logo2.svg
+*.log
+.DS_Store
+Thumbs.db

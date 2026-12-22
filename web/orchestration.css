@@ -1,0 +1,137 @@
+/* ============================================================================
+   Fugue Orchestration, Execution-Unit Draft, Handoff & Delivery Report Styles
+   Restrained, warm, progressive disclosure, zero horizontal overflow at 390px
+   ============================================================================ */
+
+/* --- P0: Planning Live Progress & Collapsible Activity Log --- */
+.planLiveBox{
+  display:grid;gap:8px;padding:12px 14px;border-radius:12px;
+  border:1px solid var(--soft-line);
+  background:light-dark(#faf8f4,#1d1f25)
+}
+.planLiveBox[hidden]{display:none!important}
+.planLiveHead{display:flex;align-items:center;gap:9px;min-width:0;flex-wrap:wrap}
+.planLiveSpinner{
+  width:13px;height:13px;border-radius:50%;flex:none;
+  border:2px solid color-mix(in srgb,var(--accent) 25%,transparent);
+  border-top-color:var(--accent);
+  animation:fugueSpin .85s linear infinite
+}
+@keyframes fugueSpin{to{transform:rotate(360deg)}}
+.planLivePhase{font:550 13px/18px var(--sans);color:var(--ink)}
+.planLiveDetail{
+  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:400 12px/17px var(--sans);color:var(--muted)
+}
+.planCancelBtn{margin-left:auto;font-size:12px;padding:4px 10px;height:28px;min-height:28px}
+/* Dependency validation and waves */
+.draftGraphAlert{
+  display:flex;align-items:center;gap:7px;padding:8px 11px;border-radius:10px;
+  font:450 12px/17px var(--sans)
+}
+.draftGraphAlert[hidden]{display:none!important}
+.draftGraphAlert[data-tone=error]{
+  background:color-mix(in srgb,#dc2626 11%,transparent);
+  border:1px solid color-mix(in srgb,#dc2626 30%,transparent);
+  color:light-dark(#b91c1c,#f87171)
+}
+.draftGraphAlert[data-tone=info]{
+  background:color-mix(in srgb,#d97706 10%,transparent);
+  border:1px solid color-mix(in srgb,#d97706 25%,transparent);
+  color:light-dark(#92400e,#fbbf24)
+}
+
+/* --- P1/P2: Stage State Badges, Context & Handoff Inspector --- */
+.stepPillState{
+  font:500 10.5px/14px var(--sans);padding:1px 5px;border-radius:999px;white-space:nowrap
+}
+.stepPillState.live{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.stepPillState.warn{background:color-mix(in srgb,#d97706 14%,transparent);color:light-dark(#b45309,#fbbf24)}
+.stepPillState.err{background:color-mix(in srgb,#dc2626 14%,transparent);color:light-dark(#b91c1c,#f87171)}
+
+.stageStateBadge{
+  flex:none;padding:1px 7px;border-radius:999px;font:500 11px/16px var(--sans);
+  background:var(--soft);color:var(--muted);white-space:nowrap
+}
+.stageStateBadge.ok{background:color-mix(in srgb,#16a34a 12%,transparent);color:light-dark(#15803d,#86efac)}
+.stageStateBadge.live{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.stageStateBadge.warn{background:color-mix(in srgb,#d97706 14%,transparent);color:light-dark(#b45309,#fbbf24)}
+.stageStateBadge.err{background:color-mix(in srgb,#dc2626 14%,transparent);color:light-dark(#b91c1c,#f87171)}
+.stageStateSub{font:400 11.5px/16px var(--sans);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stagePendingNote{margin:6px 0 2px;font:400 12.5px/18px var(--sans);color:var(--muted)}
+
+.stepFocusMeta{margin:6px 0 8px}
+.handoffInspector{
+  margin:6px 0 8px;border:1px solid var(--soft-line);border-radius:10px;
+  background:light-dark(#faf8f4,#1c1e24);overflow:hidden
+}
+.handoffSummary{
+  display:flex;align-items:center;gap:7px;padding:7px 11px;cursor:pointer;
+  list-style:none;font:500 12px/17px var(--sans);color:var(--muted);user-select:none
+}
+.handoffSummary:hover{color:var(--ink)}
+.handoffMiniBadge{
+  margin-left:auto;padding:1px 6px;border-radius:999px;font:500 10.5px/15px var(--sans)
+}
+.handoffMiniBadge.warn{background:color-mix(in srgb,#d97706 15%,transparent);color:light-dark(#b45309,#fbbf24)}
+.handoffMiniBadge.muted{background:var(--soft);color:var(--muted)}
+.handoffBody{
+  padding:8px 11px 10px;border-top:1px solid var(--hairline);
+  display:grid;gap:10px
+}
+.handoffSection{display:grid;gap:5px}
+.handoffSection strong{font:600 12px/17px var(--sans);color:var(--ink)}
+.handoffSection.warn{
+  padding:8px 10px;border-radius:8px;
+  background:color-mix(in srgb,#d97706 10%,transparent)
+}
+.handoffSecHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.handoffClaimNote{font:400 11px/15px var(--sans);color:var(--muted)}
+.handoffSubBlock{display:grid;gap:3px}
+.handoffSubLabel{font:550 11px/15px var(--sans);color:var(--muted)}
+.handoffSection ul{margin:0;padding-left:16px;font:400 12.5px/18px var(--sans);color:var(--ink)}
+.handoffSection p{margin:0;font:400 12.5px/18px var(--sans);color:var(--ink)}
+
+.cmPillRow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.cmPill{
+  padding:2px 8px;border-radius:999px;background:var(--surface);
+  border:1px solid var(--soft-line);font:450 11.5px/16px var(--sans);
+  color:var(--muted);font-variant-numeric:tabular-nums
+}
+.cmPill.ok{color:light-dark(#15803d,#86efac);border-color:color-mix(in srgb,#16a34a 24%,transparent)}
+.cmPill.warn{color:light-dark(#b45309,#fbbf24);border-color:color-mix(in srgb,#d97706 30%,transparent)}
+
+.handoffFiles{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.handoffFileChip{
+  display:inline-flex;align-items:center;gap:4px;height:24px;min-height:24px;
+  padding:0 8px;border-radius:6px;border:1px solid var(--soft-line);
+  background:var(--surface);color:var(--ink);font:450 11.5px/16px var(--mono);
+  cursor:pointer;box-shadow:none
+}
+.handoffFileChip:hover{border-color:var(--accent);color:var(--accent)}
+.handoffFileChip.stale{border-style:dashed;color:var(--muted)}
+.handoffFileChip small{font:500 10px/14px var(--sans);color:var(--warn)}
+
+.subtaskList{display:grid;gap:4px}
+.subtaskRow{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:5px 8px;border-radius:7px;background:var(--surface);border:1px solid var(--hairline)
+}
+.subtaskRow strong{font:500 12px/17px var(--sans);color:var(--ink)}
+.subtaskRow small{font:400 11.5px/16px var(--sans);color:var(--muted);white-space:nowrap}
+
+/* --- P2: Delivery & Verification Report Card --- */
+#outline .goalAcceptance{
+  margin:0 0 6px;padding:9px 16px 11px 42px;
+  border:1px solid var(--soft-line);border-top:0;border-radius:0 0 14px 14px;
+  font:400 13px/20px var(--sans);color:var(--ink);background:color-mix(in srgb,var(--soft) 50%,var(--surface));
+  overflow-wrap:anywhere
+}
+#outline .goalAcceptance:has(+ .goalStep){margin-bottom:0;border-radius:0}
+#outline .goalAcceptance li+li{margin-top:4px}
+#outline .goalAcceptance li::marker{color:var(--muted)}
+#usagePage details[data-section=goals]>summary{
+  cursor:pointer;padding:12px 0;font:550 14px/20px var(--sans);color:var(--ink)
+}
+#usagePage #meterPane .meterLine span:last-child{flex:none;font-variant-numeric:tabular-nums}
+

@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<title>Fugue</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#faf8f4,#191a1d);--paper:light-dark(#fffdfa,#222428);--ink:light-dark(#322d29,#eeeae4);--soft:light-dark(#f1eee8,#303237);--line:light-dark(#e7e0d5,#393c41);--tint:light-dark(#f4e8dc,#49342c);--accent:light-dark(#98482f,#f1a786)}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;background:var(--bg);color:var(--ink);display:grid;grid-template:56px 1fr 64px/145px 1fr;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+header,footer{display:flex;align-items:center;gap:10px;padding:10px 16px;grid-column:1/-1}
+header{border-bottom:1px solid var(--line)}footer{border-top:1px solid var(--line)}
+input,button{font:inherit;border:0;background:transparent;color:inherit;border-radius:8px;padding:7px 10px}
+button{cursor:pointer;text-align:left;white-space:nowrap}button:hover{background:var(--soft)}button:disabled{opacity:.5}
+input{flex:1;background:var(--paper);border:1px solid var(--line);min-width:0}
+nav,main{overflow:auto;padding:10px;scrollbar-width:thin}
+main{background:var(--paper);border-left:1px solid var(--line)}
+nav button,main button{display:flex;width:100%;gap:10px;align-items:center}
+main button span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+svg{flex:none;color:var(--accent)}[aria-pressed=true]{background:var(--tint);color:var(--accent)}[aria-pressed=true]::after{content:"✓";margin-left:auto}
+#add{background:var(--accent);color:var(--paper);padding-inline:18px}
+#status{flex:1;font-size:13px;overflow:auto;max-height:45px}
+#up{font-size:21px;padding:0 10px}
+</style>
+<header><button id="up">↑</button><input id="location" spellcheck="false"><button id="go">↵</button></header>
+<nav></nav><main></main>
+<footer><span role="status" id="status"></span><button id="cancel"></button><button id="add" disabled></button></footer>
+<script src="picker.js"></script>

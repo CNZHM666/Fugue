@@ -1,0 +1,196 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0); defaults to package.json version'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Verify test suite
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - id: meta
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v${VERSION}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    name: Build Windows (x64)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build Windows installer & portable app
+        env:
+          FUGUE_BUILD_OUT: out-ci
+        run: npx electron-forge make --platform=win32 --arch=x64
+      - name: Collect Windows artifacts
+        shell: pwsh
+        run: |
+          $ver = "${{ needs.test.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist-assets | Out-Null
+          $squirrel = "out-ci/make/squirrel.windows/x64"
+          Copy-Item "$squirrel/Fugue-Setup.exe" "dist-assets/Fugue-Setup.exe"
+          Copy-Item "$squirrel/Fugue-$ver-full.nupkg" "dist-assets/Fugue-$ver-full.nupkg"
+          Copy-Item "$squirrel/RELEASES" "dist-assets/RELEASES"
+          Compress-Archive -Path "out-ci/Fugue-win32-x64/*" -DestinationPath "dist-assets/Fugue-$ver-win32-x64-portable.zip" -Force
+          Get-ChildItem dist-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-win32-x64
+          path: dist-assets/*
+
+  build-macos:
+    name: Build macOS (${{ matrix.arch }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            os: macos-15
+          - arch: x64
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build macOS bundle & zip
+        env:
+          FUGUE_BUILD_OUT: out-ci
+        run: npx electron-forge make --platform=darwin --arch=${{ matrix.arch }}
+      - name: Package macOS DMG & collect zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${{ needs.test.outputs.version }}"
+          ARCH="${{ matrix.arch }}"
+          mkdir -p dist-assets dmg-stage
+          ZIP_SRC=$(find "out-ci/make/zip/darwin/${ARCH}" -maxdepth 1 -name '*.zip' | head -n 1)
+          cp "$ZIP_SRC" "dist-assets/Fugue-${VER}-darwin-${ARCH}.zip"
+          APP_SRC="out-ci/Fugue-darwin-${ARCH}/Fugue.app"
+          ditto "$APP_SRC" "dmg-stage/Fugue.app"
+          ln -s /Applications "dmg-stage/Applications"
+          hdiutil create -volname "Fugue" -srcfolder dmg-stage -ov -format UDZO "dist-assets/Fugue-${VER}-darwin-${ARCH}.dmg"
+          ls -lh dist-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-darwin-${{ matrix.arch }}
+          path: dist-assets/*
+
+  build-linux:
+    name: Build Linux (x64)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Debian packaging tools
+        run: sudo apt-get update && sudo apt-get install -y dpkg fakeroot
+      - run: npm ci
+      - name: Build Linux deb & zip
+        env:
+          FUGUE_BUILD_OUT: out-ci
+        run: npx electron-forge make --platform=linux --arch=x64
+      - name: Collect Linux artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${{ needs.test.outputs.version }}"
+          mkdir -p dist-assets
+          DEB_SRC=$(find out-ci/make/deb/x64 -maxdepth 1 -name '*.deb' | head -n 1)
+          ZIP_SRC=$(find out-ci/make/zip/linux/x64 -maxdepth 1 -name '*.zip' | head -n 1)
+          cp "$DEB_SRC" "dist-assets/fugue_${VER}_amd64.deb"
+          cp "$ZIP_SRC" "dist-assets/Fugue-${VER}-linux-x64.zip"
+          ls -lh dist-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x64
+          path: dist-assets/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [test, build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.tag }}
+          VER: ${{ needs.test.outputs.version }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          ## Fugue
+
+          本地优先的多 Agent 任务编排工作台（MIT 开源）。
+
+          ### 下载说明
+          - **Windows (x64)**：`Fugue-Setup.exe`（安装版，支持应用内更新与回滚）或 `*-win32-x64-portable.zip`（便携版）。未签名提示请点「更多信息 → 仍要运行」。
+          - **macOS (Apple Silicon / Intel)**：下载对应架构的 `.dmg` 或 `.zip`。首次打开若提示未验证开发者，请运行：
+            ```bash
+            xattr -cr /Applications/Fugue.app
+            ```
+          - **Linux (x64)**：Ubuntu / Debian 下载 `.deb`（`sudo apt install ./fugue_*.deb`），其他发行版可用 `.zip`。
+
+          校验文件见 `SHA256SUMS.txt`。
+          EOF
+          FLAGS=(--title "Fugue ${TAG}" --notes-file release-notes.md)
+          if [[ "$TAG" == *-* ]]; then
+            FLAGS+=(--prerelease)
+          fi
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" release-assets/* "${FLAGS[@]}" --repo "${{ github.repository }}"
+          fi
