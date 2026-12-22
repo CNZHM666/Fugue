@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 356" width="880" height="356" role="img" aria-label="ParcelFlow Benchmark: Quality, Latency, and Token Efficiency">
+  <defs>
+    <style>
+      .bg { fill: #16181C; stroke: #2B2F38; stroke-width: 1; }
+      .panel { fill: #1D2026; stroke: #2D323C; stroke-width: 1; }
+      .title { font: 700 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F3EFE9; }
+      .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #9DA4B0; }
+      .sec { font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #E2DDD5; }
+      .label { font: 600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ECE8E1; }
+      .meta { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #8D95A3; }
+      .val { font: 600 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #E5E0D8; }
+      .val-accent { font: 700 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #E69A75; }
+      .track { fill: #292D36; }
+      .bar-muted { fill: #4C5361; }
+      .bar-mid { fill: #6F7787; }
+      .bar-warm { fill: #B87455; }
+      .bar-accent { fill: #E69A75; }
+      .badge-fail-bg { fill: #3A1F22; }
+      .badge-fail-tx { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #F79088; }
+      .badge-pass-bg { fill: #173426; }
+      .badge-pass-tx { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #6CE9A6; }
+      .pill-bg { fill: #33231D; stroke: #6C4231; stroke-width: 1; }
+      .pill-tx { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #E69A75; }
+      .foot { font: 400 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #848C99; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="355" rx="14" class="bg"/>
+
+  <text x="24" y="34" class="title">Real Benchmark · ParcelFlow (684 External Contract Checks + 2 Iterator Tests)</text>
+  <text x="24" y="53" class="subtitle">Same frozen repo &amp; external grader. Uncached input + output tokens measured across full end-to-end runs.</text>
+
+  <rect x="646" y="18" width="210" height="28" rx="14" class="pill-bg"/>
+  <text x="751" y="36" text-anchor="middle" class="pill-tx">v0.0.93: -41% time · -42% tokens</text>
+
+  <!-- Left Panel -->
+  <rect x="24" y="70" width="406" height="248" rx="11" class="panel"/>
+  <text x="42" y="96" class="sec">End-to-End Latency &amp; Strict Quality</text>
+  <text x="412" y="96" text-anchor="end" class="meta">Lower is faster</text>
+
+  <text x="42" y="126" class="label">Direct CLI (1-shot)</text>
+  <rect x="164" y="114" width="114" height="17" rx="8.5" class="badge-fail-bg"/>
+  <text x="221" y="126" text-anchor="middle" class="badge-fail-tx">662/684 · 0/2 FAIL</text>
+  <rect x="42" y="135" width="290" height="12" rx="6" class="track"/>
+  <rect x="42" y="135" width="91" height="12" rx="6" class="bar-muted"/>
+  <text x="342" y="145" class="val">113.5s</text>
+
+  <text x="42" y="176" class="label">Manual 3-Step</text>
+  <rect x="164" y="164" width="114" height="17" rx="8.5" class="badge-pass-bg"/>
+  <text x="221" y="176" text-anchor="middle" class="badge-pass-tx">684/684 · 2/2 PASS</text>
+  <rect x="42" y="185" width="290" height="12" rx="6" class="track"/>
+  <rect x="42" y="185" width="290" height="12" rx="6" class="bar-mid"/>
+  <text x="342" y="195" class="val">360.1s</text>
+
+  <text x="42" y="226" class="label">Fugue Smart (v0.0.78)</text>
+  <rect x="184" y="214" width="114" height="17" rx="8.5" class="badge-pass-bg"/>
+  <text x="241" y="226" text-anchor="middle" class="badge-pass-tx">684/684 · 2/2 PASS</text>
+  <rect x="42" y="235" width="290" height="12" rx="6" class="track"/>
+  <rect x="42" y="235" width="280" height="12" rx="6" class="bar-warm"/>
+  <text x="342" y="245" class="val">348.1s</text>
+
+  <text x="42" y="276" class="label">Fugue Smart (v0.0.93)</text>
+  <rect x="184" y="264" width="114" height="17" rx="8.5" class="badge-pass-bg"/>
+  <text x="241" y="276" text-anchor="middle" class="badge-pass-tx">684/684 · 2/2 PASS</text>
+  <rect x="42" y="285" width="290" height="12" rx="6" class="track"/>
+  <rect x="42" y="285" width="170" height="12" rx="6" class="bar-accent"/>
+  <text x="342" y="295" class="val-accent">211.5s</text>
+
+  <!-- Right Panel -->
+  <rect x="450" y="70" width="406" height="248" rx="11" class="panel"/>
+  <text x="468" y="96" class="sec">Uncached Input + Output Tokens</text>
+  <text x="838" y="96" text-anchor="end" class="meta">Lower costs less quota</text>
+
+  <text x="468" y="126" class="label">Direct CLI (1-shot)</text>
+  <text x="838" y="126" text-anchor="end" class="meta">Misses 22 edge checks every run</text>
+  <rect x="468" y="135" width="280" height="12" rx="6" class="track"/>
+  <rect x="468" y="135" width="77" height="12" rx="6" class="bar-muted"/>
+  <text x="758" y="145" class="val">19.6k</text>
+
+  <text x="468" y="176" class="label">Manual 3-Step</text>
+  <text x="838" y="176" text-anchor="end" class="meta">Baseline strict pass</text>
+  <rect x="468" y="185" width="280" height="12" rx="6" class="track"/>
+  <rect x="468" y="185" width="280" height="12" rx="6" class="bar-mid"/>
+  <text x="758" y="195" class="val">71.7k</text>
+
+  <text x="468" y="226" class="label">Fugue Smart (v0.0.78)</text>
+  <text x="838" y="226" text-anchor="end" class="meta">Remote plan + full review (-14.8%)</text>
+  <rect x="468" y="235" width="280" height="12" rx="6" class="track"/>
+  <rect x="468" y="235" width="239" height="12" rx="6" class="bar-warm"/>
+  <text x="758" y="245" class="val">61.1k</text>
+
+  <text x="468" y="276" class="label">Fugue Smart (v0.0.93)</text>
+  <text x="838" y="276" text-anchor="end" class="pill-tx">0 plan turns · 1st-pass PASS (-41.6%)</text>
+  <rect x="468" y="285" width="280" height="12" rx="6" class="track"/>
+  <rect x="468" y="285" width="164" height="12" rx="6" class="bar-accent"/>
+  <text x="758" y="295" class="val-accent">41.9k</text>
+
+  <text x="24" y="340" class="foot">Data: verified runs from v0.0.78 (Direct/Manual/Smart) &amp; v0.0.93 (2-run mean: 203.2s / 219.9s; 41,251 / 42,565 uncached+output tokens). Zero out-of-scope edits.</text>
+</svg>

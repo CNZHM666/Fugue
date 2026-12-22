@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 308" width="880" height="308" role="img" aria-label="Parallel DAG Speedup and Warm Review Token Savings">
+  <defs>
+    <style>
+      .bg { fill: #16181C; stroke: #2B2F38; stroke-width: 1; }
+      .panel { fill: #1D2026; stroke: #2D323C; stroke-width: 1; }
+      .title { font: 700 15.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F3EFE9; }
+      .subtitle { font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #9DA4B0; }
+      .sec { font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #E2DDD5; }
+      .label { font: 600 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ECE8E1; }
+      .bar-tx { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #16181C; }
+      .bar-tx-light { font: 600 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F3EFE9; }
+      .meta { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #8D95A3; }
+      .val { font: 600 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #E5E0D8; }
+      .val-accent { font: 700 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #E69A75; }
+      .track { fill: #292D36; }
+      .serial-a { fill: #5E6675; }
+      .serial-b { fill: #757E8F; }
+      .par-a { fill: #E69A75; }
+      .par-b { fill: #4CC39A; }
+      .gw { fill: #5C82A8; }
+      .save-bg { fill: #173426; stroke: #285C42; stroke-width: 1; }
+      .save-tx { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #6CE9A6; }
+      .cold { fill: #626A79; }
+      .warm { fill: #E69A75; }
+      .rebut { fill: #4CC39A; }
+      .foot { font: 400 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #848C99; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="307" rx="14" class="bg"/>
+
+  <text x="24" y="34" class="title">Orchestration Efficiency · Parallel DAG Execution &amp; Warm Incremental Review</text>
+  <text x="24" y="52" class="subtitle">Measured on MeshFlow (3-module monorepo, v0.0.94) and real rework/rebuttal reviews (v0.0.91).</text>
+
+  <!-- Left Panel -->
+  <rect x="24" y="68" width="460" height="202" rx="11" class="panel"/>
+  <text x="42" y="93" class="sec">MeshFlow Wave 0 Parallelism (Isolated Worktrees)</text>
+  <rect x="358" y="78" width="110" height="22" rx="11" class="save-bg"/>
+  <text x="413" y="93" text-anchor="middle" class="save-tx">-46.3% wall time</text>
+
+  <text x="42" y="122" class="label">Serial Baseline (Wave 0 + Gateway)</text>
+  <text x="468" y="122" text-anchor="end" class="val">236.3s dev</text>
+  <rect x="42" y="130" width="136" height="22" rx="5" class="serial-a"/>
+  <text x="110" y="145" text-anchor="middle" class="bar-tx-light">Pricing 77.1s</text>
+  <rect x="180" y="130" width="118" height="22" rx="5" class="serial-b"/>
+  <text x="239" y="145" text-anchor="middle" class="bar-tx-light">Routing 66.7s</text>
+  <rect x="300" y="130" width="164" height="22" rx="5" class="gw"/>
+  <text x="382" y="145" text-anchor="middle" class="bar-tx-light">Gateway 92.5s</text>
+
+  <text x="42" y="177" class="label">Fugue Parallel DAG (0 merge conflicts · 12/12 PASS)</text>
+  <text x="468" y="177" text-anchor="end" class="val-accent">169.7s dev</text>
+  <rect x="42" y="185" width="136" height="20" rx="5" class="par-a"/>
+  <text x="110" y="199" text-anchor="middle" class="bar-tx">Pricing 77.1s</text>
+  <rect x="42" y="209" width="118" height="20" rx="5" class="par-b"/>
+  <text x="101" y="223" text-anchor="middle" class="bar-tx">Routing 66.7s</text>
+  <rect x="181" y="196" width="164" height="22" rx="5" class="gw"/>
+  <text x="263" y="211" text-anchor="middle" class="bar-tx-light">Gateway 92.5s</text>
+
+  <rect x="352" y="196" width="112" height="22" rx="5" class="save-bg"/>
+  <text x="408" y="211" text-anchor="middle" class="save-tx">Saved 66.6s</text>
+  <text x="42" y="253" class="meta">Wave 0 serial sum 143.8s → parallel span 77.2s (incl. 69ms merge overhead).</text>
+
+  <!-- Right Panel -->
+  <rect x="502" y="68" width="354" height="202" rx="11" class="panel"/>
+  <text x="520" y="93" class="sec">Warm-Session Re-Review Cost</text>
+  <text x="838" y="93" text-anchor="end" class="meta">Uncached + output</text>
+
+  <text x="520" y="124" class="label">Cold Full Re-Review (baseline)</text>
+  <rect x="520" y="132" width="246" height="14" rx="7" class="track"/>
+  <rect x="520" y="132" width="246" height="14" rx="7" class="cold"/>
+  <text x="776" y="143" class="val">12.3–13.2k</text>
+
+  <text x="520" y="174" class="label">Warm Repair Diff (vs 12.3k)</text>
+  <text x="838" y="174" text-anchor="end" class="val-accent">-68.2%</text>
+  <rect x="520" y="182" width="246" height="14" rx="7" class="track"/>
+  <rect x="520" y="182" width="73" height="14" rx="7" class="warm"/>
+  <text x="776" y="193" class="val-accent">3.9k</text>
+
+  <text x="520" y="224" class="label">Warm Rebuttal (vs 13.2k)</text>
+  <text x="838" y="224" text-anchor="end" class="save-tx">-84.0%</text>
+  <rect x="520" y="232" width="246" height="14" rx="7" class="track"/>
+  <rect x="520" y="232" width="40" height="14" rx="7" class="rebut"/>
+  <text x="776" y="243" class="save-tx">2.1k</text>
+
+  <text x="24" y="292" class="foot">Cross-language verified in v0.0.93–v0.0.94: ParcelFlow (Node 684/684 + 2/2) · MeshFlow (Node 12/12) · TaskFlow (Node 11/11) · LogPulse (Python 6/6).</text>
+</svg>
