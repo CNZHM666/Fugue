@@ -112,8 +112,10 @@ function shellDirectory(root,task){
   if(!projects.has(root)||!path.isAbsolute(root)||task&&!/^[\da-f-]+$/i.test(task))throw Error('无效项目')
   const dir=task?path.join(root,'.agent-runs','worktrees',task):root
   try{
+    const expectedRoot=fs.realpathSync(root)
+    const expected=task?path.join(expectedRoot,'.agent-runs','worktrees',task):expectedRoot
     const real=fs.realpathSync(dir)
-    if(path.relative(dir,real)===''&&fs.statSync(real).isDirectory())return real
+    if(real===expected&&fs.statSync(real).isDirectory())return real
   }catch{}
   throw Error(task?'任务目录已失效，请新建项目终端':'项目目录不可用，请重新打开项目')
 }
@@ -264,7 +266,7 @@ async function start() {
   ipcMain.handle('fugue:reveal-output',(event,root,name)=>{
     if(event.sender!==window?.webContents||event.senderFrame.url!==origin+'/'||
       !path.isAbsolute(root)||/[:\\/]/.test(name)||path.basename(name)!==name)throw Error('无效的交付路径')
-    const file=path.join(root,'out',name)
+    const file=path.join(fs.realpathSync(root),'out',name)
     if(fs.realpathSync(file)!==file||!fs.statSync(file).isFile())throw Error('找不到交付文件')
     require('electron').shell.showItemInFolder(file)
   })
