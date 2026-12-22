@@ -34,15 +34,35 @@ export function accountControl(ids, current, change) {
     name.textContent = agentLabel(current)
     return name
   }
+  const brand = brandOf(current)
+  const brandName = agentLabel(brand)
+  const stripBrand = (raw) => {
+    let s = String(raw || '').trim()
+    for (const prefix of [brandName + ' · ', 'Cursor Agent · ']) {
+      if (s.startsWith(prefix)) s = s.slice(prefix.length).trim()
+    }
+    return s
+  }
+  const isGenericName = (name) => {
+    const low = name.toLowerCase()
+    const bLow = brandName.toLowerCase()
+    return !name || low === bLow || new RegExp('^' + bLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\d+$', 'i').test(name)
+  }
   const select = document.createElement('select')
   select.className = 'modelAccount'
-  select.setAttribute('aria-label', agentLabel(brandOf(current)) + ' 账号')
-  for (const id of group) {
+  select.setAttribute('aria-label', brandName + ' 账号')
+  for (let i = 0; i < group.length; i++) {
+    const id = group[i]
     const snap = getClientQuotaSnapshot(id)
-    const parts = [agentLabel(id)]
-    if (snap && Number.isFinite(snap.remaining)) parts.push(Math.round(snap.remaining) + '%')
-    if (snap?.email) parts.push(snap.email)
-    select.add(new Option(parts.join(' · '), id))
+    const shortName = stripBrand(agentLabel(id))
+    const email = (snap?.email || '').trim()
+    const primary = !isGenericName(shortName)
+      ? shortName
+      : email || (id === brand ? '主账号' : shortName || `账号 ${i + 1}`)
+    const pct = snap && Number.isFinite(snap.remaining) ? Math.round(snap.remaining) + '%' : ''
+    const opt = new Option([primary, pct].filter(Boolean).join(' · '), id)
+    opt.title = [shortName, email, pct].filter((v, idx, arr) => v && arr.indexOf(v) === idx).join(' · ')
+    select.add(opt)
   }
   select.value = current
   select.onchange = () => change(select.value)

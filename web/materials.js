@@ -305,8 +305,9 @@ export function materials({field,button,host,api,report,project,locked,change,on
     }
   })
   field.addEventListener('paste',e=>{
-    const files=Array.from(e.clipboardData.files)
-    if(files.length){e.preventDefault();add(files.map(file=>({file,name:file.name})))}
+    const files=Array.from(e.clipboardData?.files||[])
+    const plain=e.clipboardData?.getData('text/plain')||''
+    if(files.length&&!plain){e.preventDefault();add(files.map(file=>({file,name:file.name})))}
   })
   host.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();e.stopPropagation()}})
   host.addEventListener('drop',async e=>{

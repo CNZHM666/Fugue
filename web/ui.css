@@ -2633,6 +2633,7 @@ aside.reviewWide > .drawerhead{
   flex:none;color:var(--ink);cursor:pointer;overflow:hidden;
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
 }
+#taskStage:has(.planStopBtn) #panel > h2{margin-right:92px}
 #taskStage #panel > h2.fullTitle{display:block;max-height:20vh;overflow:auto}
 #taskStage #panel > .meta{
   margin:2px 0 6px;padding-bottom:8px;flex:none;gap:6px 8px;
@@ -2779,7 +2780,9 @@ aside.reviewWide > .drawerhead{
 }
 #followupModelMenu .providerTab:hover{background:var(--soft)}
 #followupModelMenu .providerTab[aria-pressed=true]{background:var(--tint)}
-#followupModelMenu .plannerModels{max-height:240px;overflow-y:auto;scrollbar-width:thin;display:grid;gap:2px;align-content:start}
+#followupModelMenu .plannerModels{min-height:200px;max-height:240px;overflow-y:auto;scrollbar-width:thin;display:grid;gap:2px;align-content:start}
+#dispatchOptions{overflow-y:auto;scrollbar-width:thin}
+#dispatchOptions .modelList{min-height:190px}
 #followupModelMenu .plannerAgentHead{
   display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:2px 6px 6px
 }
@@ -4938,8 +4941,9 @@ dialog:has(.routineReportModal){width:min(780px,calc(100vw - 32px))}
 .routineReportEmpty small{font:400 12px/18px var(--sans);color:var(--muted)}
 
 #panel .flowBody .answerActions{display:flex;justify-content:flex-start;align-items:center;gap:3px;height:30px;opacity:1}
-.taskStageActions > button{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;color:var(--muted);border:0;background:transparent}
-.taskStageActions > button:hover{background:var(--soft);color:var(--ink)}
+.taskStageActions > button:not(.planStopBtn){display:inline-grid;place-items:center;width:28px;height:28px;padding:0;color:var(--muted);border:0;background:transparent}
+.taskStageActions > button:not(.planStopBtn):hover{background:var(--soft);color:var(--ink)}
+.taskStageActions > button.planStopBtn{display:inline-flex;width:auto;height:28px;padding:0 11px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
 
 #routines.filteredOut,#outline.filteredOut,.activityTabs[hidden]{display:none!important}
 #taskFilterBar .taskFilterPill:not(.tagPill){border:0;box-shadow:none}

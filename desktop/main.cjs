@@ -174,6 +174,25 @@ function show() {
     window.webContents.on('did-start-loading',releaseShells)
     window.webContents.on('render-process-gone',releaseShells)
     window.webContents.on('destroyed',releaseShells)
+    window.webContents.on('context-menu', (event, params) => {
+      const items = []
+      if (params.isEditable) {
+        items.push(
+          { role: 'undo', label: english ? 'Undo' : '撤销', enabled: params.editFlags.canUndo },
+          { role: 'redo', label: english ? 'Redo' : '重做', enabled: params.editFlags.canRedo },
+          { type: 'separator' },
+          { role: 'cut', label: english ? 'Cut' : '剪切', enabled: params.editFlags.canCut },
+          { role: 'copy', label: english ? 'Copy' : '复制', enabled: params.editFlags.canCopy },
+          { role: 'paste', label: english ? 'Paste' : '粘贴', enabled: params.editFlags.canPaste },
+          { type: 'separator' },
+          { role: 'selectAll', label: english ? 'Select All' : '全选', enabled: params.editFlags.canSelectAll },
+        )
+      } else if (params.selectionText) {
+        items.push({ role: 'copy', label: english ? 'Copy' : '复制' })
+      }
+      if (items.length) Menu.buildFromTemplate(items).popup({ window })
+    })
+    if (!isMac) window.setMenuBarVisibility(false)
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.webContents.on('will-navigate', (event, url) => {
       if (url !== origin + '/') event.preventDefault()
@@ -225,7 +244,9 @@ async function start() {
       { role: 'windowMenu' },
     ]))
   } else {
-    Menu.setApplicationMenu(null)
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'editMenu' },
+    ]))
   }
   nativeTheme.on('updated', () => syncThemeChrome())
   require('./services.cjs').desktopServices({

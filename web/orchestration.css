@@ -10,7 +10,7 @@
   background:light-dark(#faf8f4,#1d1f25)
 }
 .planLiveBox[hidden]{display:none!important}
-.planLiveHead{display:flex;align-items:center;gap:9px;min-width:0;flex-wrap:wrap}
+.planLiveHead{display:flex;align-items:center;gap:9px;min-width:0;min-height:28px;flex-wrap:wrap}
 .planLiveSpinner{
   width:13px;height:13px;border-radius:50%;flex:none;
   border:2px solid color-mix(in srgb,var(--accent) 25%,transparent);
@@ -23,7 +23,22 @@
   flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   font:400 12px/17px var(--sans);color:var(--muted)
 }
-.planCancelBtn{margin-left:auto;font-size:12px;padding:4px 10px;height:28px;min-height:28px}
+.planStopBtn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:28px;min-height:28px;padding:0 11px;border-radius:999px;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  font:500 13px/18px var(--sans);cursor:pointer;white-space:nowrap;box-shadow:none;
+  transition:background-color .14s ease,border-color .14s ease,color .14s ease
+}
+.planStopBtn svg{width:11px;height:11px;flex:none;color:var(--accent)}
+.planStopBtn:hover:not(:disabled){
+  background:light-dark(#fdeceb,#3a1f22);
+  border-color:light-dark(#f2b8b5,#6e3236);
+  color:light-dark(#b42318,#f79088)
+}
+.planStopBtn:hover:not(:disabled) svg{color:currentColor}
+.planStopBtn:disabled{opacity:.5;cursor:default}
+.planCancelBtn{margin-left:auto}
 /* Dependency validation and waves */
 .draftGraphAlert{
   display:flex;align-items:center;gap:7px;padding:8px 11px;border-radius:10px;

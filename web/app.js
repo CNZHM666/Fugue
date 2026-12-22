@@ -2546,14 +2546,17 @@ function showPlanning(job){
   activeWorkTab=job.id
   $("#consoleStage").hidden=true
   $("#taskStage").hidden=false
-  $(".taskStageActions")?.replaceChildren()
-  const stop=btn('停止',async()=>{
+  const stop=btn('',async()=>{
     stop.disabled=true
     try{await api('plan-cancel',{root:job.root})}catch(error){report(error);stop.disabled=false}
-  },'textButton')
+  },'planStopBtn','停止规划')
+  stop.append(icon('stop',11),el('span','停止'))
+  const topActions=$(".taskStageActions")
+  if(topActions)topActions.replaceChildren(stop)
   const row=el('div','','planLiveHead')
-  job.statusText=el('span',job.phase,'meta')
-  row.append(el('i','','planLiveSpinner'),job.statusText,stop)
+  job.statusText=el('span',job.phase,'planLivePhase')
+  row.append(el('i','','planLiveSpinner'),job.statusText)
+  if(!topActions)row.append(stop)
   $("#panel").replaceChildren(el('h2',job.title),row)
   paintWorkTabs()
 }
@@ -3352,7 +3355,9 @@ function openLaunchPicker(){
     if(canFast)fastCtrl.syncVisual()
     const list=el('div','','modelList')
     const loadingHead=el('div','','plannerHeader')
-    loadingHead.append(mark(id),accountControl(agents,id,show))
+    const refreshStub=decorate(btn('',()=>{},'modelRefresh'),'refresh','刷新模型')
+    refreshStub.disabled=true
+    loadingHead.append(mark(id),accountControl(agents,id,show),refreshStub)
     body.replaceChildren(loadingHead,list)
     const note=text=>list.replaceChildren(el('small',text))
     if(!available.includes(id))return note('未检测到 CLI，请在设置中配置。')
@@ -3369,18 +3374,33 @@ function openLaunchPicker(){
   }
   const {bar,auto}=plannerControls(project)
   dispatchOptions.replaceChildren(launchTabs('plan',dispatchOptions),bar,grid,effortBar,auto,fastCtrl.bar)
+  dispatchOptions.style.visibility='hidden'
   dispatchOptions.showPopover()
+  const initRect=plannerButton.getBoundingClientRect()
+  const estHeight=Math.max(dispatchOptions.offsetHeight,380)
+  const spaceBelow=innerHeight-initRect.bottom-14
+  const spaceAbove=initRect.top-14
+  const placeAbove=spaceBelow<estHeight&&spaceAbove>spaceBelow
   function position(){
-  if(!live())return
-  const r=plannerButton.getBoundingClientRect()
-  const top=r.bottom+dispatchOptions.offsetHeight+10>innerHeight?r.top-dispatchOptions.offsetHeight-6:r.bottom+6
-  dispatchOptions.style.top=Math.max(8,top)+'px'
-  dispatchOptions.style.left=Math.max(8,Math.min(innerWidth-dispatchOptions.offsetWidth-8,r.left))+'px'
+    if(!live())return
+    const r=plannerButton.getBoundingClientRect()
+    if(!r.width&&!r.height)return
+    if(placeAbove){
+      dispatchOptions.style.top='auto'
+      dispatchOptions.style.bottom=Math.max(8,innerHeight-r.top+6)+'px'
+      dispatchOptions.style.maxHeight=Math.max(220,r.top-14)+'px'
+    }else{
+      dispatchOptions.style.bottom='auto'
+      dispatchOptions.style.top=Math.max(8,r.bottom+6)+'px'
+      dispatchOptions.style.maxHeight=Math.max(220,innerHeight-r.bottom-14)+'px'
+    }
+    dispatchOptions.style.left=Math.max(8,Math.min(innerWidth-dispatchOptions.offsetWidth-8,r.left))+'px'
   }
   position()
+  dispatchOptions.style.visibility=''
   const observer=new ResizeObserver(position)
   observer.observe(dispatchOptions)
-  dispatchOptions.addEventListener('beforetoggle',()=>observer.disconnect(),{once:true})
+  dispatchOptions.addEventListener('beforetoggle',()=>{observer.disconnect();dispatchOptions.style.bottom='';dispatchOptions.style.maxHeight='';dispatchOptions.style.visibility=''},{once:true})
   show(owner)
   dispatchOptions.querySelector('[data-launch=plan]').focus({preventScroll:true})
 }
@@ -4204,23 +4224,40 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
     onSelect('')
   },'plannerAuto'+(!pinned?' selected':''))
   popoverEl.replaceChildren(...[controls,headerBar,auto,grid,fastCtrl.bar,effortBar].filter(Boolean));
+  popoverEl.style.visibility = "hidden";
   popoverEl.showPopover();
   showProvider(chosenAgent);
+  const initRect = anchor.getBoundingClientRect();
+  const estHeight = Math.max(popoverEl.offsetHeight, 340);
+  const spaceBelow = innerHeight - initRect.bottom - 14;
+  const spaceAbove = initRect.top - 14;
+  const placeAbove = spaceBelow < estHeight && spaceAbove > spaceBelow;
   const position = () => {
     if (!live()) return;
     const r = anchor.getBoundingClientRect();
-    const top =
-      r.bottom + popoverEl.offsetHeight + 10 > innerHeight
-        ? Math.max(8, r.top - popoverEl.offsetHeight - 6)
-        : r.bottom + 6;
+    if (!r.width && !r.height) return;
+    if (placeAbove) {
+      popoverEl.style.top = "auto";
+      popoverEl.style.bottom = Math.max(8, innerHeight - r.top + 6) + "px";
+      popoverEl.style.maxHeight = Math.max(220, r.top - 14) + "px";
+    } else {
+      popoverEl.style.bottom = "auto";
+      popoverEl.style.top = Math.max(8, r.bottom + 6) + "px";
+      popoverEl.style.maxHeight = Math.max(220, innerHeight - r.bottom - 14) + "px";
+    }
     const left = Math.max(8, Math.min(innerWidth - popoverEl.offsetWidth - 8, r.left));
-    popoverEl.style.top = top + "px";
     popoverEl.style.left = left + "px";
   };
   position();
+  popoverEl.style.visibility = "";
   const obs = new ResizeObserver(position);
   obs.observe(popoverEl);
-  popoverEl.addEventListener("beforetoggle", () => obs.disconnect(), { once: true });
+  popoverEl.addEventListener("beforetoggle", () => {
+    obs.disconnect();
+    popoverEl.style.bottom = "";
+    popoverEl.style.maxHeight = "";
+    popoverEl.style.visibility = "";
+  }, { once: true });
 }
 function openForkPicker(anchor, runObj) {
   if (!runObj || !anchor) return;

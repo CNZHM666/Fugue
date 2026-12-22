@@ -116,10 +116,16 @@ export function iconButton(name, label, onClick) {
 export function actionMenu(label, actions, report) {
   const wrapper = document.createElement("span");
   wrapper.className = "uiMenu";
-  const trigger = iconButton("more", label, () => popup.showPopover());
   const popup = document.createElement("div");
   popup.className = "uiPopup";
   popup.popover = "auto";
+  const trigger = iconButton("more", label, () => {
+    if (popup.matches(":popover-open")) return popup.hidePopover();
+    popup.style.visibility = "hidden";
+    popup.showPopover();
+    popup.reposition();
+    popup.style.visibility = "";
+  });
   trigger.setAttribute("aria-haspopup", "true");
   for (const [name, title, fn, disabledReason] of actions) {
     const item = document.createElement("button");
@@ -135,8 +141,10 @@ export function actionMenu(label, actions, report) {
     };
     popup.append(item);
   }
-  popup.onbeforetoggle = (e) =>
+  popup.onbeforetoggle = (e) => {
     trigger.setAttribute("aria-expanded", String(e.newState === "open"));
+    if (e.newState !== "open") popup.style.visibility = "";
+  };
   popup.reposition = () => {
     const r = trigger.getBoundingClientRect();
     const bounds = trigger.closest(".flowBody")?.getBoundingClientRect();
@@ -154,6 +162,7 @@ export function actionMenu(label, actions, report) {
   popup.ontoggle = e => {
     if (e.newState !== "open") return;
     popup.reposition();
+    popup.style.visibility = "";
     popup.querySelector("button:enabled")?.focus({ preventScroll: true });
   };
   popup.onkeydown = (e) => {

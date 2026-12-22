@@ -288,7 +288,7 @@ export function goalPlanner({
     const liveSpinner = el('span', '', 'planLiveSpinner')
     const livePhase = el('strong', '正在理解需求', 'planLivePhase')
 
-    const cancelPlan = btn('停止', async () => {
+    const cancelPlan = btn('', async () => {
       cancelPlan.disabled = true
       try {
         await api('plan-cancel', { root })
@@ -297,7 +297,8 @@ export function goalPlanner({
       } finally {
         cancelPlan.disabled = false
       }
-    }, 'textButton planCancelBtn')
+    }, 'planStopBtn planCancelBtn', '停止规划')
+    cancelPlan.append(icon('stop', 11), el('span', '停止'))
     cancelPlan.hidden = true
     liveHead.append(liveSpinner, livePhase, cancelPlan)
     liveBox.append(liveHead)

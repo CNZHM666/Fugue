@@ -131,11 +131,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  row(habits,'动画效果','Animations',motion)
  for(const input of [language,density,motion])input.onchange=()=>appearance(input.id,input.value)
 
- // Dots-style single plain-text instructions card (global across all projects)
- const userPrefsGroup=group(general,'个人说明','Personal instructions')
- const userPrefsHost=el('div','plainNoteHost')
- userPrefsGroup.append(userPrefsHost)
- let userPrefsSaved=''
+ // Shared Dots-style plain-text note card helper (used by Personal instructions & Project instructions)
  function buildPlainNoteCard(host,{textValue,maxLen,placeholder,placeholderEn,helper,helperEn,disabled,onSave}){
    host.replaceChildren()
    host.classList.toggle('isDisabled',!!disabled)
@@ -283,10 +279,13 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      finally{busy=check.disabled=false;paint()}
    }
  }
- const routingHint=text('p','以下调度策略、模型擅长、额度防线与自动压缩对所有项目生效。','Routing, model strengths, quota guardrails, and compaction apply globally.')
+ const routingHint=text('p','以下分工策略、个人说明、模型擅长、额度防线与自动压缩对所有项目生效。','Routing, personal instructions, model strengths, quota guardrails, and compaction apply globally.')
  routingHint.className='prefsProjectName'
  routing.append(routingHint)
  const globalStrategyGroup=group(routing,'分工与额度防线','Allocation & quota guardrails')
+ const userPrefsGroup=group(routing,'个人说明','Personal instructions')
+ const userPrefsHost=el('div','plainNoteHost')
+ userPrefsGroup.append(userPrefsHost)
  const modelStrengthGroup=group(routing,'模型擅长','Model strengths')
  const modelStrengthHost=el('div','modelStrengthPanel')
  modelStrengthGroup.append(modelStrengthHost)

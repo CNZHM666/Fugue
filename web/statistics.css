@@ -293,32 +293,36 @@
 .level2CliHeading .agentMark,.level2CliHeading .agentMark :is(img,svg){width:24px;height:24px}
 .level2CliHeading h2{margin:0;font:600 22px/1.3 var(--sans);letter-spacing:-.02em}
 .level2Actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.policySwitch{
-  display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border-radius:999px;
-  background:var(--surface);border:1px solid var(--line);font:500 12.5px/18px var(--sans);
-  color:var(--muted);cursor:pointer
+#usagePage .level2Actions .policySwitch{
+  display:inline-flex;align-items:center;gap:8px;height:32px;min-height:32px;box-sizing:border-box;
+  margin:0;padding:0 12px;border-radius:999px;
+  background:var(--surface);border:1px solid var(--line);
+  font:500 13px/18px var(--sans);letter-spacing:normal;
+  color:var(--ink);cursor:pointer;white-space:nowrap;user-select:none
 }
-.policySwitch input{
-  appearance:none;width:28px;height:16px;padding:2px;border-radius:999px;margin:0;
+#usagePage .level2Actions .policySwitch:hover{background:var(--soft)}
+#usagePage .level2Actions .policySwitch span{font:inherit;color:inherit;line-height:18px}
+#usagePage .level2Actions .policySwitch input{
+  appearance:none;width:28px;height:16px;padding:2px;border-radius:999px;margin:0;flex:none;
   background:var(--line);cursor:pointer;position:relative;transition:background .15s ease
 }
-.policySwitch input:checked{background:var(--accent)}
-.policySwitch input::after{
+#usagePage .level2Actions .policySwitch input:checked{background:var(--accent)}
+#usagePage .level2Actions .policySwitch input::after{
   content:"";display:block;width:12px;height:12px;border-radius:50%;background:white;
   transition:transform .15s ease
 }
-.policySwitch input:checked::after{transform:translateX(12px)}
+#usagePage .level2Actions .policySwitch input:checked::after{transform:translateX(12px)}
 #usagePage .accHeaderBtn{
-  display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 12px;
-  border-radius:999px;background:var(--surface);border:1px solid var(--line);
-  color:var(--ink);font:500 12.5px/18px var(--sans);cursor:pointer
+  display:inline-flex;align-items:center;gap:6px;height:32px;min-height:32px;box-sizing:border-box;
+  padding:0 12px;border-radius:999px;background:var(--surface);border:1px solid var(--line);
+  color:var(--ink);font:500 13px/18px var(--sans);cursor:pointer;white-space:nowrap
 }
 #usagePage .accHeaderBtn:hover{background:var(--soft);color:var(--ink)}
 #usagePage .accHeaderBtn.spinning svg{animation:fugueRefresh .85s linear infinite}
 #usagePage .level2Actions .addAccount{
-  display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:5px 14px;
-  border-radius:999px;background:light-dark(#191b1d,#f5f5f4);color:light-dark(#fff,#191b1d);
-  font:600 13px/20px var(--sans);cursor:pointer
+  display:inline-flex;align-items:center;gap:5px;height:32px;min-height:32px;box-sizing:border-box;
+  padding:0 14px;border-radius:999px;background:light-dark(#191b1d,#f5f5f4);color:light-dark(#fff,#191b1d);
+  font:600 13px/18px var(--sans);cursor:pointer;white-space:nowrap
 }
 #usagePage .level2Actions .addAccount:hover{opacity:.9}
 
