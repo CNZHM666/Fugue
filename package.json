@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test",
+    "test": "node --test \"test/*.test.mjs\"",
     "desktop": "electron .",
     "package": "electron-forge package",
     "make": "node scripts/make-release.mjs",
