@@ -82,7 +82,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            os: macos-latest
+            os: macos-15-intel
           - arch: x64
             os: macos-15-intel
     runs-on: ${{ matrix.os }}
@@ -97,6 +97,20 @@ jobs:
         env:
           FUGUE_BUILD_OUT: out-ci
         run: npx electron-forge make --platform=darwin --arch=${{ matrix.arch }}
+      - name: Verify macOS binary architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCH="${{ matrix.arch }}"
+          EXPECT=$( [ "$ARCH" = "arm64" ] && echo "arm64" || echo "x86_64" )
+          APP_BIN="out-ci/Fugue-darwin-${ARCH}/Fugue.app/Contents/MacOS/Fugue"
+          file "$APP_BIN"
+          file "$APP_BIN" | grep -q "$EXPECT"
+          PTY_BIN=$(find "out-ci/Fugue-darwin-${ARCH}/Fugue.app/Contents/Resources/app/node_modules/node-pty" -name 'pty.node' | head -n 1)
+          if [ -n "$PTY_BIN" ]; then
+            file "$PTY_BIN"
+            file "$PTY_BIN" | grep -q "$EXPECT"
+          fi
       - name: Package macOS DMG & collect zip
         shell: bash
         run: |

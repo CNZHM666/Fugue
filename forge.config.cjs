@@ -53,6 +53,7 @@ module.exports = {
       config: {
         options: {
           name: 'fugue',
+          bin: 'Fugue',
           productName: 'Fugue',
           genericName: 'Multi-Agent Workbench',
           description: '本地优先的多 Agent 任务编排工作台',
