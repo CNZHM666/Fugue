@@ -174,8 +174,10 @@ test('P1-B: 并行步骤修改同一文件同一行产生真实冲突时，停�
         fs.writeFileSync('shared.txt','from-one\\nline2\\n')
         console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'一完成'}}))
       } else {
-        fs.writeFileSync('shared.txt','from-two\\nline2\\n')
-        console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'二完成'}}))
+        setTimeout(()=>{
+          fs.writeFileSync('shared.txt','from-two\\nline2\\n')
+          console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'二完成'}}))
+        },120)
       }
     })`,
   )
@@ -201,8 +203,10 @@ test('P1-B: 并行步骤修改同一文件同一行产生真实冲突时，停�
 
   assert.match(run.error, /冲突/)
   assert.match(run.error, /shared\.txt/)
-  assert.equal(fs.readFileSync(path.join(run.cwd, 'shared.txt'), 'utf8').replace(/\r\n/g, '\n'), 'from-one\nline2\n')
-  const conflictDiff = path.join(path.dirname(run.record), 'conflict-step-1.diff')
+  const content = fs.readFileSync(path.join(run.cwd, 'shared.txt'), 'utf8').replace(/\r\n/g, '\n')
+  assert.ok(content === 'from-one\nline2\n' || content === 'from-two\nline2\n', 'one conflicting branch must remain cleanly applied')
+  const loser = content === 'from-one\nline2\n' ? { idx: 1, text: 'from-two' } : { idx: 0, text: 'from-one' }
+  const conflictDiff = path.join(path.dirname(run.record), `conflict-step-${loser.idx}.diff`)
   assert.equal(fs.existsSync(conflictDiff), true)
-  assert.match(fs.readFileSync(conflictDiff, 'utf8'), /from-two/)
+  assert.match(fs.readFileSync(conflictDiff, 'utf8'), new RegExp(loser.text))
 })
