@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 366" width="880" height="366" role="img" aria-label="v0.1.20 Cross-Agent Benchmark: LedgerHub 3-Package Monorepo">
+  <defs>
+    <style>
+      .bg { fill: #16181C; stroke: #2B2F38; stroke-width: 1; }
+      .panel { fill: #1D2026; stroke: #2D323C; stroke-width: 1; }
+      .title { font: 700 15.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F3EFE9; }
+      .subtitle { font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #9DA4B0; }
+      .sec { font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #E2DDD5; }
+      .label { font: 600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ECE8E1; }
+      .meta { font: 400 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #8D95A3; }
+      .val { font: 600 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #E5E0D8; }
+      .val-accent { font: 700 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #E69A75; }
+      .track { fill: #292D36; }
+      .bar-muted { fill: #4C5361; }
+      .bar-mid { fill: #6F7787; }
+      .bar-warm { fill: #B87455; }
+      .bar-accent { fill: #E69A75; }
+      .seg-core { fill: #5C82A8; }
+      .seg-adjust { fill: #E09B5A; }
+      .seg-review { fill: #D96B5F; }
+      .seg-rework { fill: #757E8F; }
+      .badge-fail-bg { fill: #3A1F22; }
+      .badge-fail-tx { font: 600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #F79088; }
+      .badge-warn-bg { fill: #382A16; }
+      .badge-warn-tx { font: 600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #F6B96E; }
+      .badge-pass-bg { fill: #173426; }
+      .badge-pass-tx { font: 600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #6CE9A6; }
+      .pill-bg { fill: #33231D; stroke: #6C4231; stroke-width: 1; }
+      .pill-tx { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #E69A75; }
+      .note-bg { fill: #242830; stroke: #343A46; stroke-width: 1; }
+      .note-tx { font: 500 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #C8CED8; }
+      .foot { font: 400 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #848C99; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="365" rx="14" class="bg"/>
+
+  <text x="24" y="33" class="title">v0.1.20 Cross-Agent Benchmark · LedgerHub (3-Package Monorepo)</text>
+  <text x="24" y="52" class="subtitle">Codex (gpt-6.2-sol) + Antigravity (Claude Sonnet 5.5) · Parallel Wave 0 + Adaptive Review Gate + 11 Hidden Checks</text>
+
+  <rect x="614" y="17" width="242" height="28" rx="14" class="pill-bg"/>
+  <text x="735" y="35" text-anchor="middle" class="pill-tx">v0.1.20: -58.6% time · -68.3% tokens</text>
+
+  <!-- Left Panel: Execution Time & Delivery -->
+  <rect x="24" y="70" width="406" height="258" rx="11" class="panel"/>
+  <text x="42" y="95" class="sec">End-to-End Execution Time &amp; Status</text>
+  <text x="412" y="95" text-anchor="end" class="meta">Lower is faster</text>
+
+  <!-- Row 1: Round 1 -->
+  <text x="42" y="122" class="label">Round 1 (Baseline)</text>
+  <rect x="276" y="110" width="136" height="17" rx="8.5" class="badge-fail-bg"/>
+  <text x="344" y="122" text-anchor="middle" class="badge-fail-tx">9/11 · failed</text>
+  <rect x="42" y="130" width="282" height="12" rx="6" class="track"/>
+  <rect x="42" y="130" width="59" height="12" rx="6" class="bar-muted"/>
+  <text x="334" y="140" class="val">127.1s</text>
+  <text x="42" y="155" class="meta">Aborted on Step 3 · 0 files preserved</text>
+
+  <!-- Row 2: Round 2 -->
+  <text x="42" y="174" class="label">Round 2 (Hardened)</text>
+  <rect x="276" y="162" width="136" height="17" rx="8.5" class="badge-fail-bg"/>
+  <text x="344" y="174" text-anchor="middle" class="badge-fail-tx">11/11 · failed</text>
+  <rect x="42" y="182" width="282" height="12" rx="6" class="track"/>
+  <rect x="42" y="182" width="210" height="12" rx="6" class="bar-mid"/>
+  <text x="334" y="192" class="val">449.0s</text>
+  <text x="42" y="207" class="meta">40 tools · blocked on unavailable reviewer</text>
+
+  <!-- Row 3: Round 3 -->
+  <text x="42" y="226" class="label">Round 3 (Pre-v0.1.20)</text>
+  <rect x="276" y="214" width="136" height="17" rx="8.5" class="badge-warn-bg"/>
+  <text x="344" y="226" text-anchor="middle" class="badge-warn-tx">11/11 · interrupted</text>
+  <rect x="42" y="234" width="282" height="12" rx="6" class="track"/>
+  <rect x="42" y="234" width="282" height="12" rx="6" class="bar-warm"/>
+  <text x="334" y="244" class="val">603.2s</text>
+  <text x="42" y="259" class="meta">7 turns · 49 tools · forced review + cascading rework</text>
+
+  <!-- Row 4: Round 4 -->
+  <text x="42" y="278" class="label">Round 4 (v0.1.20)</text>
+  <rect x="276" y="266" width="136" height="17" rx="8.5" class="badge-pass-bg"/>
+  <text x="344" y="278" text-anchor="middle" class="badge-pass-tx">10/11 · review_ready</text>
+  <rect x="42" y="286" width="282" height="12" rx="6" class="track"/>
+  <rect x="42" y="286" width="117" height="12" rx="6" class="bar-accent"/>
+  <text x="334" y="296" class="val-accent">249.8s</text>
+  <text x="42" y="311" class="pill-tx">3 turns · 16 tools (-67%) · 53.1s parallel overlap</text>
+
+  <!-- Right Panel: Total Tokens & Breakdown -->
+  <rect x="450" y="70" width="406" height="258" rx="11" class="panel"/>
+  <text x="468" y="95" class="sec">Total Tokens &amp; Overhead Eliminated</text>
+  <text x="838" y="95" text-anchor="end" class="meta">Lower costs less quota</text>
+
+  <!-- Round 3 Stacked Breakdown -->
+  <text x="468" y="124" class="label">Round 3 Total (7 turns · 9 files)</text>
+  <text x="838" y="124" text-anchor="end" class="meta">57% overhead</text>
+  <rect x="468" y="133" width="292" height="14" rx="7" class="track"/>
+  <rect x="468" y="133" width="125" height="14" rx="4" class="seg-core"/>
+  <rect x="594" y="133" width="42" height="14" rx="2" class="seg-adjust"/>
+  <rect x="637" y="133" width="112" height="14" rx="2" class="seg-review"/>
+  <rect x="750" y="133" width="10" height="14" rx="4" class="seg-rework"/>
+  <text x="770" y="144" class="val">652.2k</text>
+
+  <!-- Legend for Stacked Bar -->
+  <circle cx="473" cy="161" r="4" class="seg-core"/>
+  <text x="481" y="165" class="meta">Core 280k</text>
+  <circle cx="556" cy="161" r="4" class="seg-adjust"/>
+  <text x="564" y="165" class="meta">Adjust 95k</text>
+  <circle cx="644" cy="161" r="4" class="seg-review"/>
+  <text x="652" y="165" class="meta">Review 253k</text>
+  <circle cx="745" cy="161" r="4" class="seg-rework"/>
+  <text x="753" y="165" class="meta">Rework 24k</text>
+
+  <!-- Round 2 -->
+  <text x="468" y="198" class="label">Round 2 Total (3 turns)</text>
+  <text x="838" y="198" text-anchor="end" class="meta">40 tools · failed gate</text>
+  <rect x="468" y="207" width="292" height="14" rx="7" class="track"/>
+  <rect x="468" y="207" width="141" height="14" rx="7" class="bar-mid"/>
+  <text x="770" y="218" class="val">315.2k</text>
+
+  <!-- Round 4 -->
+  <text x="468" y="249" class="label">Round 4 (v0.1.20 · 3 turns · 9 files)</text>
+  <text x="838" y="249" text-anchor="end" class="pill-tx">-68.3% vs R3</text>
+  <rect x="468" y="258" width="292" height="14" rx="7" class="track"/>
+  <rect x="468" y="258" width="93" height="14" rx="7" class="bar-accent"/>
+  <text x="770" y="269" class="val-accent">206.8k</text>
+  <text x="468" y="286" class="meta">0 spurious adjust · 0 forced review · auto episodic memory recorded</text>
+
+  <!-- On-demand review callout -->
+  <rect x="468" y="295" width="370" height="22" rx="6" class="note-bg"/>
+  <text x="653" y="310" text-anchor="middle" class="note-tx">Need a 2nd pair of eyes? 1-click "Request independent review" on every card.</text>
+
+  <text x="24" y="349" class="foot">Real end-to-end runs on frozen LedgerHub fixture (11 hidden checks). Round 4 missed 1 web Buffer check — demonstrating the fast-default + on-demand review trade-off.</text>
+</svg>

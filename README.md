@@ -70,9 +70,37 @@ flowchart LR
 
 ## Real Benchmark Results
 
-All numbers below come from frozen, reproducible end-to-end runs with external graders (counting **all** uncached input + output tokens, retries, and reviews — zero cherry-picking).
+All numbers below come from frozen, reproducible end-to-end runs with external graders (counting **all** execution, retry, and review turns — zero cherry-picking).
 
-### 1. Quality vs. Cost: Direct CLI vs. Manual vs. Fugue Smart Orchestration
+### 1. Latest v0.1.20 Cross-Agent Benchmark: LedgerHub 3-Package Parallel + Adaptive Review
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/charts/cross-agent-benchmark-dark.svg" />
+    <img src="docs/charts/cross-agent-benchmark-light.svg" alt="v0.1.20 Cross-Agent Benchmark: LedgerHub 3-Package Monorepo" width="100%" />
+  </picture>
+</p>
+
+Measured across 4 consecutive live rounds on the frozen 3-package full-stack monorepo **LedgerHub** (`packages/ledger`, `packages/analytics`, `packages/web` with 11 hidden external assertions, orchestrated across `Codex gpt-6.2-sol` + `Antigravity Claude Sonnet 5.5`):
+
+| Round | Plan Steps | Exec Time | Total Tokens | Tools | Turns | Parallel Overlap | External Grade | Final Status | Files |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Round 1 (Baseline)** | 1 | 127.1s | 170.3k | 8 | 3 | 42.9s | 9/11 | `failed` | 0 |
+| **Round 2 (Hardened)** | 1 | 449.0s | 315.2k | 40 | 3 | 40.8s | 11/11 | `failed` | 0 |
+| **Round 3 (Pre-v0.1.20)** | 3 | 603.2s | 652.2k | 49 | 7 | 41.9s | 11/11 | `interrupted` | 9 |
+| **Round 4 (v0.1.20)** | **3** | **249.8s (-58.6%)** | **206.8k (-68.3%)** | **16 (-67.3%)** | **3** | **53.1s** | **10/11** | **`review_ready`** | **9** |
+
+- **Eliminating 57% orchestration overhead**: In Round 3, spurious `adjust` turns (`95.1k` / `55.6s`), mandatory optional review (`253.2k` / `80.0s`), and cascading reworks dominated runtime and spend. With `v0.1.20`'s **adaptive review gate + targeted rework + 180s idle-hang watchdog**, wall-clock execution dropped **-58.6%**, total tokens dropped **-68.3%**, tool calls dropped **-67.3%**, and all 9 files reached `review_ready` with automatic episodic memory recorded.
+- **Honest speed vs. safety trade-off**: Round 4 missed 1 hidden web check (`GET /` serialized a `Buffer` as JSON, which the model's own test did not assert). That is why `v0.1.20` pairs the fast test-backed default with a 1-click **Request independent review** button on every `review_ready` card whenever you want a cross-model second opinion.
+
+### 2. Parallel DAG Speedup & Strict Contract Baselines
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/charts/parallel-dag-dark.svg" />
+    <img src="docs/charts/parallel-dag-light.svg" alt="MeshFlow Parallel DAG Speedup and Warm Review Savings" width="100%" />
+  </picture>
+</p>
 
 <p align="center">
   <picture>
@@ -81,21 +109,9 @@ All numbers below come from frozen, reproducible end-to-end runs with external g
   </picture>
 </p>
 
-- **Direct 1-shot CLI** finishes fast but silently misses **22 / 684** tricky edge-case contract checks and **2 / 2** iterator tests on every run (`0%` strict pass).
-- **Fugue Smart Orchestration** achieves **684/684 + 2/2 first-pass strict quality** while cutting end-to-end time by **41.3%** (`360.1s → 211.5s`) and uncached + output tokens by **41.6%** (`71.7k → 41.9k`) compared to a manual 3-step pipeline — with **0 remote planning turns** and **0 out-of-scope edits**.
-
-### 2. Parallel DAG Speedup & Adaptive Review Savings
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/charts/parallel-dag-dark.svg" />
-    <img src="docs/charts/parallel-dag-light.svg" alt="Parallel DAG Speedup and Warm Review Savings" width="100%" />
-  </picture>
-</p>
-
-- **MeshFlow (3-module monorepo)**: Independent modules (`pricing` + `routing`) run simultaneously in isolated worktrees, cutting Wave 0 wall-clock time from **143.8s → 77.2s (-46.3%)** with **0 merge conflicts** and **12/12** external checks passing.
-- **Adaptive Review & Targeted Rework (3-package cross-agent eval)**: Skipping redundant optional reviews when real tests pass after the final edit and eliminating cascading reworks cut wall-clock time from **603.2s → 249.8s (-58.6%)** and total tokens from **652.2k → 206.8k (-68.3%)** — while keeping 1-click **Request independent review** available on every `review_ready` card.
-- **Multi-Scenario Benchmark Suite**: `benchmarks/multi-task/` covers `quickfix` (single-file Node bugfix), `taskflow` (multi-file Node), `logpulse` (Python CLI), and `meshflow` (3-package parallel monorepo), wired into `npm run bench:dry` and `npm run bench:compare`.
+- **MeshFlow (3-module monorepo)**: Independent modules (`pricing` + `routing`) run simultaneously in isolated worktrees, cutting Wave 0 wall-clock time from **143.8s → 77.2s (-46.3%)** with **0 merge conflicts** and **12/12** external checks passing; warm-session incremental re-review cuts re-review tokens by **68.2%–84.0%**.
+- **ParcelFlow strict contract baseline**: Direct 1-shot CLI silently misses **22 / 684** edge-case contract checks every run; Fugue Smart Orchestration achieves **684/684 + 2/2 first-pass quality** while cutting latency by **41.3%** (`360.1s → 211.5s`) and uncached + output tokens by **41.6%** (`71.7k → 41.9k`) vs. a manual 3-step workflow.
+- **4-Scenario Regression Suite**: `benchmarks/multi-task/` covers `quickfix` (single-file Node bugfix), `taskflow` (multi-file Node), `logpulse` (Python CLI), and `meshflow` (3-package parallel monorepo), wired into `npm run bench:dry` and `npm run bench:compare`.
 
 ---
 
