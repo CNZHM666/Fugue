@@ -4,6 +4,7 @@ import { statisticsPanel } from './statistics.js'
 import {
   isMeasurable,
   quotaState,
+  classifyWindow,
   sortWindows,
   windowLabel,
   shortWindowLabel,
@@ -20,7 +21,7 @@ import {
   formatPlanLabel,
   accountIdentity,
   shortAccountName,
-  updateClientQuotaSnapshots,
+  updateClientQuotaSnapshots, accountRows, mergeReadings,
 } from '/quota-ui.js'
 
 const fmt = (n) => (n == null ? '—' : n.toLocaleString('zh-CN'))
@@ -212,7 +213,7 @@ export function usageView({
       name.append(
         el(
           'small',
-          agentLabel(item.agent) +
+          (item.accountLabel || agentLabel(item.agent)) +
             (item.model && !item.confirmed ? ' · 按指定模型归类' : ''),
         ),
       )
@@ -309,7 +310,7 @@ export function usageView({
     const byProject = new Map()
     for (const r of range) {
       const k = JSON.stringify([r.agent, r.model])
-      if (!models.has(k)) models.set(k, { model: r.model, agent: r.agent, total: 0, confirmed: true })
+      if (!models.has(k)) models.set(k, { model: r.model, agent: r.agent, accountLabel:r.accountLabel, total: 0, confirmed: true })
       const item = models.get(k)
       item.total += r.tokens
       for (const field of ['input', 'output', 'read', 'write', 'thought'])
@@ -529,6 +530,7 @@ export function usageView({
   // Refresh a single account's quota & email in-place.
   async function syncSingleAccount(r, buttonEl) {
     if (syncingIds.has(r.agent)) return
+    const seq=version
     syncingIds.add(r.agent)
     if (buttonEl) {
       buttonEl.disabled = true
@@ -541,15 +543,10 @@ export function usageView({
         refresh: r.agent,
         background: false,
       })
-      const updated = data.resources?.find((x) => x.agent === r.agent)
-      if (updated && manager) {
-        if (updated.login === 'unknown' && r.login !== 'unknown') updated.login = r.login
-        Object.assign(r, updated, {
-          cached: !!updated.cached,
-          unavailable: !!updated.unavailable,
-        })
-        updateClientQuotaSnapshots([r])
-      }
+      syncingIds.delete(r.agent)
+      if(seq!==version || page.hidden)return
+      if(manager && manager.bindingRevision!==data.bindingRevision)return render()
+      if(manager)mergeReadings(manager.resources,data.resources)
       if (!page.hidden && activeTab === 'accounts') drawAccounts()
     } catch (err) {
       report(err)
@@ -564,7 +561,7 @@ export function usageView({
 
   // Refresh all measurable accounts in a specific CLI family.
   async function syncFamilyAccounts(group, buttonEl) {
-    const targets = group.filter((r) => r.available && isMeasurable(r))
+    const targets = group.flatMap(r=>r.profiles||[r]).filter((r) => r.available && isMeasurable(r))
     if (!targets.length) return
     if (buttonEl) {
       buttonEl.disabled = true
@@ -593,13 +590,13 @@ export function usageView({
     const wrap = el('div', '', 'accQuotaWrap')
     const list = canManage(r) ? sortWindows(freshWindows(r)) : []
     if (!list.length) {
-      const msg = !isMeasurable(r)
-        ? '仅统计 Token 用量（该 CLI 不提供额度接口）'
+      const msg = !r.available
+        ? '未找到本地 CLI'
         : r.login === 'signed-out'
-          ? '账号未登录，登录后可查看额度'
-          : syncingIds.has(r.agent)
-            ? '正在读取实时额度…'
-            : '暂无额度读数，点击同步刷新'
+          ? canLogin(r) ? '需要登录' : '请检查账号凭据'
+          : !isMeasurable(r)
+            ? '仅统计 Token 用量'
+            : syncingIds.has(r.agent) ? '正在读取额度…' : '暂未获取额度'
       wrap.append(el('div', msg, 'accQuotaEmpty'))
       return wrap
     }
@@ -611,22 +608,42 @@ export function usageView({
       groups.get(gName).push(w)
     }
 
+    // Compact rows compare the same periods without repeating headings.
+    const periods = ['5h', 'weekly']
+    const comparable = groups.size > 1 && [...groups].every(([name, wins]) =>
+      name && wins.every(w => periods.includes(classifyWindow(w))) &&
+      new Set(wins.map(classifyWindow)).size === wins.length)
+    if (comparable) wrap.classList.add('quotaRows')
     for (const [gName, wins] of groups) {
       const block = el('div', '', 'accQuotaGroup')
       if (gName && (groups.size > 1 || r.protocol === 'antigravity')) {
         block.append(el('div', gName, 'accQuotaGroupTitle'))
       }
-      const grid = el('div', '', 'accBarGrid' + (wins.length === 1 ? ' single' : ''))
-      for (const w of wins.slice(0, 2)) {
+      const grid = el('div', '', 'accBarGrid' + (!comparable && wins.length === 1 ? ' single' : ''))
+      const cells = comparable ? periods.map(kind => wins.find(w => classifyWindow(w) === kind) || {window:kind, missing:true}) : wins
+      for (const w of cells) {
         const item = el('div', '', 'accBarItem')
+        item.dataset.period = classifyWindow(w)
         const state = quotaState(w.remaining)
         const head = el('div', '', 'accBarHead')
-        head.append(el('span', shortWindowLabel(w), 'accBarLabel'))
+        head.append(el('span', comparable ? windowLabel(w) : shortWindowLabel(w), 'accBarLabel'))
+        if (w.missing) {
+          const missing = el('span', '—', 'accMissingWindow')
+          missing.title = '暂无额度读数'
+          head.append(missing)
+          item.append(head)
+          grid.append(item)
+          continue
+        }
         const valText = Number.isFinite(w.remaining)
           ? Math.round(w.remaining) + '%'
           : fmt(w.count) + ' 次'
         const valEl = el('strong', valText, 'accBarVal')
         valEl.dataset.state = state
+        if (comparable) {
+          item.setAttribute('role','group')
+          item.setAttribute('aria-label', `${gName}，${windowLabel(w)}剩余 ${valText}`)
+        }
         head.append(valEl)
         item.append(head)
 
@@ -640,15 +657,20 @@ export function usageView({
         }
 
         const resetStr = w.reset
-          ? formatResetRelative(w.reset) + '重置'
+          ? formatResetRelative(w.reset).replace(/重置$/, '') + '重置'
           : w.resetLabel
             ? w.resetLabel
-            : Number.isFinite(w.remaining) && w.remaining >= 99.9
+            : !comparable && Number.isFinite(w.remaining) && w.remaining >= 99.9
               ? '已满额'
               : ''
         if (resetStr) {
-          const sub = el('small', resetStr, 'accBarReset')
-          if (w.reset) sub.title = `${windowLabel(w)} · ${formatDateTime(w.reset)} 重置`
+          const detail = w.reset ? formatDateTime(w.reset) + ' 重置' : resetStr
+          const sub = el('span', resetStr, 'accBarReset')
+          if (comparable) {
+            item.tabIndex = 0
+            item.setAttribute('aria-description', detail)
+            if (w.reset) sub.append(el('span', formatDateTime(w.reset)))
+          } else if (w.reset) sub.title = windowLabel(w) + ' · ' + detail
           item.append(sub)
         }
         grid.append(item)
@@ -659,29 +681,43 @@ export function usageView({
     return wrap
   }
 
-  function buildMoreMenu(r, group) {
+  const hasRelay = r => (r.profiles||[r]).some(p=>manager.settings.relay?.[p.agent]===true)
+  const isPreferred = r => (r.profiles||[r]).some(p=>manager.settings.accountPolicy?.[p.family]?.default===p.agent)
+  function cliOptions(r) {
+    const items = [['refresh', '重新检测 CLI', () => accounts.detect(r.agent, 'refresh')]]
+    if (window.fugueDesktop?.chooseCLI)
+      items.push(['reveal', '选择 CLI 位置', () => accounts.detect(r.protocol || r.agent, 'choose')])
+    return ['terminal', 'CLI 设置', items]
+  }
+
+  function buildMoreMenu(r, group, compact, empty) {
     const id = r.agent
     const proto = r.protocol || id
-    const en = document.documentElement.lang === 'en'
+    const settings = []
     const nativeLogin = ['codebuddy', 'cursoragent'].includes(proto) && !accounts.profile(id)?.keyProfile
     const actions = []
+    if (compact && !empty && r.available && r.login !== 'signed-out' && isMeasurable(r))
+      actions.push(['refresh','同步额度',()=>syncSingleAccount(r)])
+    if (compact && canManage(r) && withSkills(r))
+      actions.push(['skills','插件与技能',()=>openSkillsModal(r)])
 
     if (canManage(r) && group.length > 1) {
-      const isDefault = manager.settings.accountPolicy?.[r.family]?.default === id
-      const included = manager.settings.pool?.includes(id) || manager.owner === id
+      const isDefault = isPreferred(r)
+      const eligible=(r.profiles||[r]).filter(p=>manager.settings.pool?.includes(p.agent)||manager.owner===p.agent)
+      const included=eligible.length>0
       if (included || isDefault) {
-        actions.push([
+        settings.push([
           isDefault ? 'passed' : 'pin',
           isDefault ? '取消默认账号' : '设为默认账号',
-          () => changeAccount('account-policy', id, { preferred: !isDefault }),
+          () => changeAccount('account-policy', eligible.some(p=>p.agent===id)?id:eligible[0]?.agent||id, { preferred: !isDefault }),
         ])
       }
     }
 
-    const relay = manager.settings.relay?.[id] === true
+    const relay = hasRelay(r)
     if (relay || canManage(r)) {
       actions.push([
-        relay ? 'passed' : 'plus',
+        'accountSwitch',
         relay ? '关闭自动接力' : '开启自动接力',
         async () => {
           await changeAccount('relay-member', id, { enabled: !relay })
@@ -703,11 +739,11 @@ export function usageView({
       (nativeLogin || ['codex', 'claude', 'pi', 'opencode'].includes(proto)) &&
       r.login === 'ready'
     ) {
-      actions.push([
+      settings.push([
         'accountLogin',
         '重新登录',
         async () => {
-          await accounts.login(id, el('button'))
+          await accounts.login(id, entry)
         },
       ])
     }
@@ -729,16 +765,14 @@ export function usageView({
       ])
     }
 
-    if (accounts.profile(id) && id !== proto) {
-      actions.push(['edit', '修改昵称', () => accounts.rename(id)])
+    if (r.verifiedAccount) settings.unshift(['edit',r.nickname?'修改账号备注':'添加账号备注',()=>accounts.note(id,r.nickname)])
+    if (!r.profiles && accounts.profile(id) && id !== proto) {
+      if (!r.verifiedAccount) settings.unshift(['edit', '修改昵称', () => accounts.rename(id)])
+      settings.push(['trash', '移除账号', () => accounts.remove(id)])
     }
-    actions.push(['refresh', '重新检测 CLI', () => accounts.detect(id, 'refresh')])
-    if (window.fugueDesktop?.chooseCLI) {
-      actions.push(['reveal', '选择 CLI 位置', () => accounts.detect(proto, 'choose')])
-    }
-    if (accounts.profile(id) && id !== proto) {
-      actions.push(['trash', '移除账号', () => accounts.remove(id)])
-    }
+    if (settings.length === 1) actions.push(settings[0])
+    else if (settings.length) actions.push(['sliders', '账号设置', settings])
+    if (!compact) actions.push(cliOptions(r))
 
     return actions.length ? actionMenu('更多操作', actions, report) : null
   }
@@ -748,8 +782,8 @@ export function usageView({
     const id = r.agent
     const proto = r.protocol || id
     const isActive = id === accounts.active()
-    const isDefault = group.length > 1 && manager.settings.accountPolicy?.[r.family]?.default === id
-    const isRelay = manager.settings.relay?.[id] === true
+    const isDefault = group.length > 1 && isPreferred(r)
+    const isRelay = hasRelay(r)
     const email = accountIdentity(r)
     const planLabel = formatPlanLabel(r.plan)
     const syncTs = lastSyncAt(r)
@@ -767,19 +801,17 @@ export function usageView({
     const head = el('div', '', 'accCardHead')
     const titleBox = el('div', '', 'accCardTitleBox')
     if (!isGrid) titleBox.append(mark(id))
-    const nameEl = el('strong', shortAccountName(r, agentLabel), 'accCardName')
-    nameEl.title = agentLabel(id)
-    titleBox.append(nameEl)
+    const label=shortAccountName(r,agentLabel)
+    const useEmail=isGrid && email && canManage(r) && !r.nickname && /^Codex(?:\s*\d+)?$/i.test(label)
+    if(!useEmail){
+      const nameEl=el('strong',label,'accCardName')
+      nameEl.title=agentLabel(id)
+      titleBox.append(nameEl)
+    }
 
     let statusText = '就绪'
     let statusTone = 'ready'
-    if (!r.available) {
-      statusText = '未安装'
-      statusTone = 'muted'
-    } else if (r.login === 'signed-out') {
-      statusText = '未登录'
-      statusTone = 'warn'
-    } else if (r.waiting?.length) {
+    if (r.waiting?.length) {
       statusText = '等待额度'
       statusTone = 'warn'
     } else if (isActive) {
@@ -788,17 +820,20 @@ export function usageView({
     }
     const statusPill = el('span', statusText, 'accStatusPill')
     statusPill.dataset.tone = statusTone
-    head.append(titleBox, statusPill)
-    card.append(head)
+    head.append(titleBox)
+    const disconnected=!r.available||r.login==='signed-out'
+    if (!disconnected && (!isGrid || statusTone==='warn')) head.append(statusPill)
+    const identity = isGrid ? el('div','','accountIdentity') : card
+    if (isGrid) card.append(identity)
+    identity.append(head)
 
     // 2. Identity (Email) + Tags (Plan, Region, Default, Relay, Shared)
     const meta = el('div', '', 'accCardMeta')
     if (email && canManage(r)) {
-      const emailBtn = btn('', () => copyIdentity(email), 'accEmailBtn', '点击复制邮箱')
+      const emailBtn = btn('', () => copyIdentity(email), 'accEmailBtn', email+' · 点击复制邮箱')
       emailBtn.append(el('span', email), icon('copy', 12))
-      meta.append(emailBtn)
-    } else if (r.available && r.login === 'signed-out' && !canLogin(r)) {
-      meta.append(el('small', '请检查账号凭据配置', 'accMetaNote'))
+      if(useEmail)titleBox.append(emailBtn)
+      else meta.append(emailBtn)
     }
 
     const tags = el('div', '', 'accTagRow')
@@ -811,32 +846,42 @@ export function usageView({
       tags.append(el('span', r.region === 'intl' ? '国际版' : '国内版', 'accPill subtle'))
     }
     if (isDefault) tags.append(el('span', '默认', 'accPill subtle'))
-    if (isRelay) tags.append(el('span', '自动接力', 'accPill relay'))
-    if (r.sharedWith?.length) {
+    if (isRelay && !disconnected) tags.append(el('span', '自动接力', 'accPill relay'))
+    if (!r.profiles && r.sharedWith?.length) {
       const peers = r.sharedWith.map((x) => agentLabel(x)).join('、')
       const sharedPill = el('span', '共享额度', 'accPill warn')
-      sharedPill.title = `与 ${peers} 为同一账号，共享额度上限`
+      sharedPill.title = `与 ${peers} 共用额度上限`
       tags.append(sharedPill)
     }
-    if (tags.childElementCount) meta.append(tags)
-    if (meta.childElementCount) card.append(meta)
+    if (isGrid && !disconnected && r.week > 0) {
+      const recent = el('span', '7 天 ' + fmtCompact(r.week), 'accWeekStat')
+      recent.title = '近 7 天消耗 ' + fmt(r.week) + ' Tokens'
+      tags.append(recent)
+    }
+    if (tags.childElementCount) {
+      if (!isGrid && tags.childElementCount === 1 && tags.firstChild.classList.contains('relay') && !meta.childElementCount) titleBox.append(tags)
+      else meta.append(tags)
+    }
+    if (meta.childElementCount) identity.append(meta)
 
     // 3. Quota Progress Bars
-    card.append(renderQuotaBars(r))
+    const quota=renderQuotaBars(r)
+    const empty=!!quota.querySelector('.accQuotaEmpty')
+    if(isGrid && empty){
+      card.classList.add('noReading')
+      identity.append(quota)
+    }else card.append(quota)
 
-    // 4. Inset Info Bar (7-day tokens + waiting runs + reminder bell)
-    const infoBar = el('div', '', 'accInfoBar')
-    const leftInfo = el('div', '', 'accInfoLeft')
+    // Standalone cards share one footer for recent usage and sync information.
+    const infoBar = el('div', '', 'accFootStats')
+    const actions = el('div', '', 'accFootActions')
     const weekTokens = r.week != null ? `近 7 天 ${fmtCompact(r.week)} Tokens` : '近 7 天暂无用量'
     const weekSpan = el('span', weekTokens, 'accWeekStat')
     if (r.week != null) weekSpan.title = `近 7 天消耗 ${fmt(r.week)} Tokens`
-    leftInfo.append(weekSpan)
-    infoBar.append(leftInfo)
-
-    const rightInfo = el('div', '', 'accInfoRight')
+    if (!isGrid) infoBar.append(weekSpan)
     if (canManage(r)) {
       const reset = earliestReset(r)
-      const reminder = manager.reminders?.[id]
+      const reminder = (r.profiles||[r]).map(p=>p.reminder).filter(Boolean).sort((a,b)=>a-b)[0]
       if (reset || reminder) {
         const title = reminder ? '取消重置提醒' : '开启重置提醒'
         const bell = btn(
@@ -848,11 +893,10 @@ export function usageView({
         bell.setAttribute('aria-pressed', String(!!reminder))
         bell.setAttribute('aria-label', title)
         bell.append(icon('bell', 14))
-        rightInfo.append(bell)
+        if (isGrid) actions.append(bell)
+        else head.append(bell)
       }
     }
-    infoBar.append(rightInfo)
-    card.append(infoBar)
 
     if (r.waiting?.length) {
       const waitBox = el('details', '', 'accWaitBox')
@@ -879,24 +923,30 @@ export function usageView({
 
     // 5. Footer: Sync timestamp + Direct Actions
     const foot = el('div', '', 'accCardFoot')
-    const syncLabel = syncTs
-      ? (stale ? '缓存 · ' : '') + formatSyncTime(syncTs)
-      : r.login === 'signed-out'
-        ? '需登录'
-        : isMeasurable(r)
-          ? '未同步'
-          : '已连接'
-    const syncNote = el('span', syncLabel, 'accSyncNote' + (stale ? ' stale' : ''))
-    if (syncTs) syncNote.title = '上次读数：' + formatDateTime(syncTs)
-    foot.append(syncNote)
+    if (!empty && syncTs) {
+      const syncLabel=(stale?'缓存 · ':'')+formatSyncTime(syncTs)
+      const syncNote=el('span',syncLabel,'accSyncNote'+(stale?' stale':''))
+      syncNote.title='上次读数：'+formatDateTime(syncTs)
+      if (!isGrid) infoBar.append(syncNote)
+      else if (stale) identity.append(syncNote)
+      else quota.title=syncNote.title
+    }
+    if (!isGrid) foot.append(infoBar)
 
-    const actions = el('div', '', 'accFootActions')
-    if (canManage(r) && withSkills(r)) {
+    if (!isGrid && canManage(r) && withSkills(r)) {
       const skillsBtn = btn('', () => openSkillsModal(r), 'accFootBtn', '管理插件与技能')
       skillsBtn.append(icon('skills', 14), el('span', '技能'))
       actions.append(skillsBtn)
     }
-    if (r.available && r.login !== 'signed-out' && isMeasurable(r)) {
+    if (!r.available) {
+      const detect=btn('',async()=>{
+        detect.disabled=true
+        try{await accounts.detect(id,'refresh')}finally{detect.disabled=false}
+      },'accFootBtn','重新检测 '+label+' 的 CLI')
+      detect.append(icon('refresh',14),el('span','重新检测'))
+      actions.append(detect)
+    }
+    if ((!isGrid || empty) && !disconnected && isMeasurable(r)) {
       const syncBtn = btn('', () => syncSingleAccount(r, syncBtn), 'accFootBtn', '刷新此账号额度')
       syncBtn.append(icon('refresh', 14), el('span', '同步'))
       if (syncingIds.has(id)) {
@@ -942,32 +992,14 @@ export function usageView({
       )
     }
 
-    const menu = buildMoreMenu(r, group)
+    if (isGrid && statusTone === 'active' && !empty) {
+      statusPill.prepend(icon('check', 14))
+      actions.append(statusPill)
+    }
+    const menu = buildMoreMenu(r, group, isGrid, empty)
     if (menu) actions.append(menu)
     foot.append(actions)
     card.append(foot)
-
-    // Silent native login identity check (e.g. codebuddy / cursoragent)
-    const nativeLogin = ['codebuddy', 'cursoragent'].includes(proto) && !accounts.profile(id)?.keyProfile
-    if (
-      r.available &&
-      canLogin(r) &&
-      !r._identityChecked &&
-      (nativeLogin || (repair.detect && ['codex', 'claude'].includes(proto)) || r.login === 'unknown')
-    ) {
-      r._identityChecked = true
-      api('login-status', { root: project, agent: id })
-        .then(({ status, name, email: mail, plan }) =>
-          afterMenu(card, () => {
-            if (!card.isConnected) return
-            if (mail || name) r.email = mail || name
-            if (plan) r.plan = plan
-            if (['ready', 'signed-out'].includes(status)) r.login = status
-            drawAccounts()
-          }),
-        )
-        .catch(() => {})
-    }
 
     return card
   }
@@ -976,8 +1008,7 @@ export function usageView({
   function renderFamilySummaryCard(family, group) {
     const activeId = accounts.active()
     const activeItem = group.find((r) => r.agent === activeId)
-    const defaultId = manager.settings.accountPolicy?.[family]?.default
-    const primary = activeItem || group.find((r) => r.agent === defaultId) || group[0]
+    const primary = activeItem || group.find((r) => isPreferred(r)) || group[0]
 
     const readyList = group.filter((r) => canManage(r))
     const signedOutCount = group.filter((r) => r.available && r.login === 'signed-out').length
@@ -1023,7 +1054,7 @@ export function usageView({
 
     // Active / primary preview line
     const sub = el('div', '', 'cliSummarySub')
-    const leadTag = activeItem ? '当前使用' : defaultId === primary.agent ? '默认账号' : '主账号'
+    const leadTag = activeItem ? '当前使用' : isPreferred(primary) ? '默认账号' : '主账号'
     const leadEmail = accountIdentity(primary)
     sub.append(
       el('span', leadTag, 'cliLeadTag' + (activeItem ? ' active' : '')),
@@ -1141,6 +1172,12 @@ export function usageView({
     return row
   }
 
+  function statsController(view) {
+    if (!statsApi) statsApi = statisticsPanel(view, api, () => document.documentElement.lang === 'en', breakdown,
+      () => accountRows(manager.resources, accounts.active(), manager.settings))
+    return statsApi
+  }
+
   function openTrendsFor(agentId) {
     activeTab = 'stats'
     const main = page.querySelector('.prefsMain')
@@ -1155,17 +1192,7 @@ export function usageView({
     quotaTab?.removeAttribute('aria-current')
     trendsTab?.setAttribute('aria-current', 'page')
     if (main) main.scrollTop = 0
-    if (!statsApi) {
-      statsApi = statisticsPanel(
-        statsView,
-        api,
-        () => document.documentElement.lang === 'en',
-        breakdown,
-      )
-      statsApi.load({ agent: agentId || '' })
-    } else if (agentId !== undefined) {
-      statsApi.setFilters?.({ agent: agentId || '' })
-    }
+    statsController(statsView).load(agentId ? {agent:agentId,scope:'',model:''} : undefined)
   }
 
   function groupBrands(resources) {
@@ -1181,6 +1208,29 @@ export function usageView({
     return brands
   }
 
+  // A login probe must not depend on the card being rendered. Unknown logins
+  // start in the catalog, and a native account may also be inside a family.
+  function checkLogins(data) {
+    for (const r of data.resources) {
+      const proto = r.protocol || r.agent
+      if (!r.available || !r.canCheckLogin || !canLogin(r) || r._identityChecked) continue
+      const native = ['codebuddy', 'cursoragent'].includes(proto)
+      if (!native && r.login !== 'unknown' && !(repair.detect && ['codex','claude'].includes(proto))) continue
+      r._identityChecked = true
+      const previous = r.login
+      api('login-status', {root: project, agent: r.agent}).then(({status,name,email,plan})=>{
+        if (manager !== data || root() !== project || page.hidden || r.login !== previous) return
+        if (email || name) r.email = email || name
+        if (plan) r.plan = plan
+        if (['ready','signed-out'].includes(status)) r.login = status
+        if (r.login === previous && !email && !name && !plan) return
+        afterMenu(page, ()=>{
+          if (manager === data && !page.hidden && activeTab === 'accounts') drawAccounts()
+        })
+      }).catch(()=>{})
+    }
+  }
+
   // Draw Level 1 or Level 2 inside #prefs-accounts without rebuilding the outer shell.
   function drawAccounts() {
     const section = page.querySelector('#prefs-accounts')
@@ -1188,11 +1238,11 @@ export function usageView({
     const main = page.querySelector('.prefsMain')
     const prevScroll = main?.scrollTop || 0
     const { resources, settings } = manager
-    const brands = groupBrands(resources)
+    checkLogins(manager)
+    const brands = groupBrands(accountRows(resources,accounts.active(),settings))
 
     if (selectedFamily && !brands.has(selectedFamily)) selectedFamily = null
 
-    section.classList.toggle('wideWorkspace', !!selectedFamily)
     section.replaceChildren()
 
     if (selectedFamily) {
@@ -1200,7 +1250,7 @@ export function usageView({
       const proto = group[0]?.protocol || selectedFamily
 
       // Level 2 Header
-      const header = el('div', '', 'level2Header')
+      const header = el('div', '', 'usageHeaderRow level2Header')
       const left = el('div', '', 'level2TitleGroup')
       const backBtn = btn(
         '',
@@ -1212,7 +1262,8 @@ export function usageView({
         'level2BackBtn',
         '返回账号管理',
       )
-      backBtn.append(icon('back', 16), el('span', '账号管理'))
+      backBtn.setAttribute('aria-label',backBtn.title)
+      backBtn.append(icon('back', 17))
       const titleBadge = el('div', '', 'level2CliHeading')
       titleBadge.append(
         mark(group[0].agent),
@@ -1223,53 +1274,35 @@ export function usageView({
 
       const right = el('div', '', 'level2Actions')
       if (group.length > 1) {
-        const readyIds = group.filter((r) => canManage(r)).map((r) => r.agent)
-        if (readyIds.length >= 2) {
-          const allRelayed = readyIds.every((aid) => manager.settings.relay?.[aid] === true)
-          const batchRelay = btn(
-            allRelayed ? '关闭全部接力' : '全部设为接力',
-            async () => {
-              batchRelay.disabled = true
-              try {
-                for (const aid of readyIds) {
-                  await api('relay-member', { root: project, agent: aid, enabled: !allRelayed })
-                }
-                report(allRelayed ? '已关闭该平台全部自动接力' : '已为该平台可用账号开启自动接力')
-                await render()
-              } catch (err) {
-                report(err)
-              } finally {
-                if (batchRelay.isConnected) batchRelay.disabled = false
+        const ready = group.filter(canManage)
+        const policy = !!settings.accountPolicy?.[selectedFamily]?.auto
+        const options = [[policy ? 'check' : 'sliders', policy ? '取消优先高额度' : '优先高额度', () =>
+          changeAccount('account-policy', group[0].agent, { auto: !policy })]]
+        if (ready.length >= 2) {
+          const enabled = ready.every(hasRelay)
+          const target = project
+          options.push(['accountSwitch', enabled ? '关闭全部接力' : '开启全部接力', async () => {
+            try {
+              for (const row of ready) {
+                if (hasRelay(row) !== enabled) continue
+                await api('relay-member', {root:target, agent:row.agent, enabled:!enabled})
               }
-            },
-            'accHeaderBtn',
-            allRelayed ? '关闭同平台所有可用账号的自动接力' : '为同平台所有可用账号开启自动接力',
-          )
-          right.append(batchRelay)
+              report(enabled ? '已关闭全部接力' : '已开启全部接力')
+            } finally {
+              if (!page.hidden && target===project) await render()
+            }
+          }])
         }
-        const autoLabel = el('label', '', 'policySwitch')
-        autoLabel.title = '自动编排时优先选用剩余额度更高的同平台账号'
-        const autoToggle = el('input')
-        autoToggle.type = 'checkbox'
-        autoToggle.checked = !!settings.accountPolicy?.[selectedFamily]?.auto
-        autoToggle.onchange = async () => {
-          autoToggle.disabled = true
-          try {
-            await changeAccount('account-policy', group[0].agent, { auto: autoToggle.checked })
-          } catch (err) {
-            autoToggle.checked = !autoToggle.checked
-            report(err)
-          } finally {
-            autoToggle.disabled = false
-          }
-        }
-        autoLabel.append(el('span', '优先高额度'), autoToggle)
-        right.append(autoLabel)
+        options.push(cliOptions(group[0]))
+        const policies = actionMenu('账号与 CLI 设置', options, report, 'sliders')
+        if (policy) policies.classList.add('preferQuota')
+        right.append(policies)
       }
 
       if (group.some((r) => r.available && isMeasurable(r))) {
         const syncAllBtn = btn('', () => syncFamilyAccounts(group, syncAllBtn), 'accHeaderBtn', '同步全部账号额度')
-        syncAllBtn.append(icon('refresh', 15), el('span', '全部同步'))
+        syncAllBtn.setAttribute('aria-label',syncAllBtn.title)
+        syncAllBtn.append(icon('refresh', 16))
         right.append(syncAllBtn)
       }
 
@@ -1278,16 +1311,6 @@ export function usageView({
       right.append(addBtn)
       header.append(left, right)
       section.append(header)
-      if (group.length > 1) {
-        section.append(
-          el(
-            'p',
-            '调度规则：开启「优先高额度」时自动选择剩余额度更高的账号；关闭时优先默认账号，耗尽后按已开启「自动接力」的账号顺延。',
-            'level2PolicyHint',
-          ),
-        )
-      }
-
       // Compact Toolbar: Search + Simple Filter Pills + Sort
       const toolbar = el('div', '', 'level2Toolbar')
       const searchBox = el('label', '', 'level2Search')
@@ -1341,7 +1364,7 @@ export function usageView({
       }
 
       toolbar.append(searchBox, filterBar, sortSelect)
-      section.append(toolbar)
+      if(group.length>3 || filterQuery || filterStatus!=='all' || sortBy!=='default')section.append(toolbar)
 
       const activeChips = el('div', '', 'level2ActiveChips')
       const grid = el('div', '', 'accountCardGrid')
@@ -1365,7 +1388,7 @@ export function usageView({
           if (q) {
             const hay = [
               agentLabel(r.agent),
-              shortAccountName(r, agentLabel),
+              shortAccountName(r, agentLabel), ...(r.profiles||[]).map(p=>agentLabel(p.agent)),
               accountIdentity(r),
               formatPlanLabel(r.plan),
             ]
@@ -1378,7 +1401,7 @@ export function usageView({
             const worst = worstRemaining(r)
             return r.login === 'signed-out' || (worst != null && worst <= 35)
           }
-          if (filterStatus === 'relay') return manager.settings.relay?.[r.agent] === true
+          if (filterStatus === 'relay') return hasRelay(r)
           return true
         })
 
@@ -1442,9 +1465,9 @@ export function usageView({
     section.append(top)
 
     // Relay onboarding review prompt (if pending)
-    const review = resources.filter(
+    const review = accountRows(resources.filter(
       (r) => manager.relayReview?.includes(r.agent) && r.available && r.login !== 'signed-out',
-    )
+    ),accounts.active())
     if (review.length) {
       const box = el('div', '', 'relayReview')
       const choices = el('div')
@@ -1567,7 +1590,7 @@ export function usageView({
 
       const back = btn('', close, 'prefsBack usageBack', '返回工作区')
       back.setAttribute('aria-label', '返回工作区')
-      back.append(icon('back', 20), el('span', '返回工作区'))
+      back.append(icon('back', 17), el('span', '返回工作区'))
       side.append(back, el('h1', '用量与额度'))
 
       const positions = new Map()
@@ -1596,15 +1619,7 @@ export function usageView({
         document.documentElement.lang === 'en' ? 'Usage trends' : '使用趋势',
         () => {
           selectTab(true)
-          if (!statsApi) {
-            statsApi = statisticsPanel(
-              statsView,
-              api,
-              () => document.documentElement.lang === 'en',
-              breakdown,
-            )
-            statsApi.load()
-          }
+          statsController(statsView).resume()
         },
         'prefsTab',
       )
@@ -1622,14 +1637,12 @@ export function usageView({
     }
 
     // Background refresh for measurable accounts needing fresh readings
-    const pool = new Set([data.owner, ...(data.settings.pool || [])])
     const toRefresh = data.resources.filter(
       (r) =>
         (options.manual || r.autoRefresh) &&
         !options.refresh &&
         r.available &&
-        isMeasurable(r) &&
-        (pool.has(r.agent) || data.settings.relay?.[r.agent] || !r.custom || options.manual),
+        isMeasurable(r),
     )
     if (toRefresh.length) {
       const queue = [...toRefresh]
@@ -1645,20 +1658,14 @@ export function usageView({
               background: !options.manual,
             })
             if (seq !== version || page.hidden) return
-            const updated = res.resources?.find((x) => x.agent === r.agent)
-            if (updated) {
-              if (updated.login === 'unknown' && r.login !== 'unknown') updated.login = r.login
-              Object.assign(r, updated, {
-                cached: !!updated.cached,
-                unavailable: !!updated.unavailable,
-              })
-              updateClientQuotaSnapshots([r])
-            }
+            mergeReadings(manager.resources,res.resources)
           } catch {
             /* keep cached reading on background refresh failure */
           } finally {
             syncingIds.delete(r.agent)
           }
+          if (seq === version && !page.hidden && activeTab === 'stats')
+            afterMenu(page, () => statsApi?.updateAccounts())
           if (seq === version && !page.hidden && activeTab === 'accounts') {
             afterMenu(page, () => {
               if (seq === version && !page.hidden && activeTab === 'accounts') drawAccounts()
@@ -1671,21 +1678,6 @@ export function usageView({
       })
     }
 
-    if (options.initial) {
-      const missing = data.resources.filter((r) => !r.available).map((r) => r.protocol || r.agent)
-      if (missing.length) {
-        api('discover-cli', { agents: [...new Set(missing)] })
-          .then(({ found }) => {
-            if (found.length) {
-              afterMenu(page, () => {
-                if (seq === version && activeTab === 'accounts' && !page.hidden)
-                  render().catch(report)
-              })
-            }
-          })
-          .catch(report)
-      }
-    }
   }
 
   entry.prepend(icon('usage', 17))
@@ -1739,6 +1731,18 @@ export function usageView({
   return {
     close,
     open,
+    async refreshReadings() {
+      if(page.hidden||activeTab!=='accounts'||!manager)return
+      const seq=version
+      try {
+        const {resources,bindingRevision}=await api('usage',{root:project,readingsOnly:true})
+        if(page.hidden||seq!==version||activeTab!=='accounts')return
+        if(bindingRevision!==manager.bindingRevision)return render()
+        mergeReadings(manager.resources,resources)
+        scheduleExpiry()
+        afterMenu(page,()=>{if(!page.hidden&&seq===version&&activeTab==='accounts')drawAccounts()})
+      }catch{/* retain last valid readings */}
+    },
     refresh: () => {
       if (!page.hidden && activeTab === 'accounts') return render().catch(report)
     },

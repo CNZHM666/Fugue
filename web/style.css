@@ -250,15 +250,6 @@ main {
   flex-shrink: 0;
   opacity: 0.92;
 }
-#inbox {
-  background: var(--surface);
-  border: 1px solid light-dark(#d8ccbc,#484950);
-  border-radius: 16px;
-  box-shadow:
-    0 5px 16px #55412a07,
-    0 1px 3px #55412a04;
-  padding: 16px 20px 12px;
-}
 #inbox:focus-within {
   border-color: light-dark(#bd8b73,#ac8874);
   box-shadow: 0 0 0 3px #bf85640f;
@@ -268,15 +259,6 @@ main {
   color: var(--accent);
   font-weight: 650;
   letter-spacing: 0.08em;
-}
-#quick {
-  display: block;
-  width: 100%;
-  height: 42px;
-  background: transparent;
-  border: 0;
-  outline: none;
-  font: 17px/1.5 var(--sans);
 }
 #quick::placeholder {
   color: light-dark(#898178,#bebbb7);
@@ -603,15 +585,19 @@ dialog::backdrop {
 }
 #toast {
   position: fixed;
-  bottom: 22px;
+  top: auto;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  width: max-content;
+  box-sizing: border-box;
   left: 50%;
   transform: translateX(-50%);
   background: #403830;
   color: #fff;
   padding: 9px 16px;
   border-radius: 8px;
-  z-index: 10;
-  max-width: min(540px, 92vw);
+  z-index: 150;
+  max-width: min(540px, calc(100vw - 32px));
   overflow-wrap: anywhere;
   box-shadow: var(--popup-shadow);
 }
@@ -793,9 +779,6 @@ main {
 .controls button:hover {
   border-color: light-dark(#c5ab98,#484950);
 }
-#inbox {
-  margin-bottom: 22px;
-}
 #panel textarea {
   margin-top: 8px;
 }
@@ -829,14 +812,6 @@ dialog > form[method='dialog'] {
   font: 600 22px/1.4 var(--serif);
   letter-spacing: -0.03em;
   overflow-wrap: anywhere;
-}
-body:has(aside:not([hidden])) #toast {
-  bottom: auto;
-  top: 12px;
-  pointer-events: none;
-}
-#toast .undo {
-  pointer-events: auto;
 }
 #modalBody {
   padding: 5px 25px 23px;
@@ -1253,8 +1228,9 @@ dialog > form[method='dialog'] {
   width: 15px;
   height: 15px;
 }
-#toast .undo {
-  color: white;
+#toast button {
+  pointer-events: auto;
+  color: inherit;
   background: none;
   border: 0;
   text-decoration: underline;

@@ -26,7 +26,7 @@ function delegation(line, agents, options) {
 
 // Keep model selection independent from workspace access and prompt length.
 export function launchMode(settings, text='', workspaceWrite=false){
-  if(workspaceWrite || /^(?:请|帮我)?直接(?:执行|运行)(?:[：:\s]|$)/.test(text))return 'direct'
+  if(workspaceWrite || /^(?:请|帮我)?(?:手动编排|直接执行|直接运行)(?:[：:\s]|$)/.test(text))return 'direct'
   return settings?.launchMode==='direct'?'direct':'plan'
 }
 

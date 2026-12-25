@@ -85,6 +85,7 @@ test('流程由项目选择决定，需求复杂度和措辞不会隐式切换',
    assert.equal(launchMode({launchMode:'direct'},text),'direct')
  }
  assert.equal(launchMode({},'直接执行：优化项目'),'direct')
+ assert.equal(launchMode({},'手动编排：优化项目'),'direct')
  assert.equal(launchMode({},'优化',true),'direct')
 })
 test('多行分工保留正文、模型锁定与强度，模糊提及不触发',()=>{

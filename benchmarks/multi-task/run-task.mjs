@@ -18,11 +18,12 @@ import { estimate } from '../../lib/context-budget.mjs'
 import { catalog } from '../../lib/planning.mjs'
 import { readLimits } from '../../lib/models.mjs'
 import { runReport } from '../../lib/report.mjs'
+import * as quickfix from './quickfix/case.mjs'
 import * as taskflow from './taskflow/case.mjs'
 import * as logpulse from './logpulse/case.mjs'
 import * as meshflow from './meshflow/case.mjs'
 
-const TASKS = { taskflow, logpulse, meshflow }
+const TASKS = { quickfix, taskflow, logpulse, meshflow }
 const modeArg = process.argv[2]
 
 function materialize(task) {
@@ -59,7 +60,7 @@ function parseJsonSafe(raw) {
 }
 
 function gradeTask(taskName, dir) {
-  if (taskName === 'taskflow' || taskName === 'meshflow') {
+  if (taskName === 'quickfix' || taskName === 'taskflow' || taskName === 'meshflow') {
     const r = spawnSync(process.execPath, [path.join(import.meta.dirname, taskName, 'grade.mjs'), dir], { encoding: 'utf8' })
     return { exitCode: r.status, report: parseJsonSafe(r.stdout), stderr: r.stderr }
   }
@@ -91,7 +92,7 @@ if (isMain && modeArg === '--dry-run') {
       // 1. Starter tests pass, external grade fails (proves non-trivial benchmark)
       const baseCmd = key === 'logpulse'
         ? spawnSync('python', ['-m', 'unittest', 'discover', '-s', 'tests', '-v'], { cwd: root, encoding: 'utf8' })
-        : key === 'taskflow'
+        : key === 'quickfix' || key === 'taskflow'
           ? spawnSync(process.execPath, ['--test', 'tests/existing.test.mjs'], { cwd: root, encoding: 'utf8' })
           : key === 'meshflow'
             ? spawnSync(process.execPath, ['--test', 'packages/pricing/pricing.test.mjs', 'packages/routing/routing.test.mjs', 'packages/gateway/gateway.test.mjs'], { cwd: root, encoding: 'utf8' })
@@ -202,8 +203,9 @@ if (isMain && modeArg === '--live') {
   const taskName = process.argv[3]
   const tier = process.argv[4] || 'low'
   const outDir = path.resolve(process.argv[5] || path.join(import.meta.dirname, 'out', `${taskName}-${tier}`))
+  const policyArg = process.argv.find((a) => a.startsWith('--policy='))?.split('=')[1] || 'adaptive'
   const task = TASKS[taskName]
-  if (!task || !/^(?:low|med)$/.test(tier)) throw Error('Usage: node run-task.mjs --live <taskflow|logpulse|meshflow> <low|med> <outDir>')
+  if (!task || !/^(?:low|med)$/.test(tier)) throw Error('Usage: node run-task.mjs --live <quickfix|taskflow|logpulse|meshflow> <low|med> <outDir> [--policy=adaptive|strict]')
   if (fs.existsSync(outDir)) throw Error('Output dir already exists: ' + outDir)
   const speedLowFirst = tier === 'low'
   const planner = '@codex:gpt-6-luna~low'
@@ -238,7 +240,7 @@ if (isMain && modeArg === '--live') {
       const steps = req.steps.map((s) => ({ ...s, assignment: devToken, hint: { ...s.hint, token: devToken, backup: undefined, upgrade: undefined } }))
       const review = { token: planner, reason: req.review?.reason || '按规则独立复核' }
       const { reviewChosen, reviewer, ...rest } = req
-      return workflow(e, { ...rest, steps, review, reviewRequired: true }, ticket)
+      return workflow(e, { ...rest, steps, review, reviewRequired: policyArg === 'strict' }, ticket)
     }
     const draft = { title: task.title, originalRequest: task.title, assignment: '@codex', plannerChoice: planner, mode: 'speed', retry: true, usageId: randomUUID() }
     const res = await autoPlan(engine, { draft, revision }, { auto: true }, { workflow: pinnedWorkflow, start, notify: (p) => console.log('[phase]', p) })
@@ -299,4 +301,4 @@ if (isMain && modeArg === '--live') {
   process.exit(0)
 }
 
-if (isMain) console.log('Usage: node run-task.mjs --dry-run | --live <taskflow|logpulse|meshflow> <low|med> <outDir>')
+if (isMain) console.log('Usage: node run-task.mjs --dry-run | --live <quickfix|taskflow|logpulse|meshflow> <low|med> <outDir> [--policy=adaptive|strict]')

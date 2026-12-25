@@ -140,10 +140,6 @@ aside.reviewWide #panel > .meta {
   margin: 0;
   overflow: visible;
 }
-#panel .flowBody .executionContext {
-  margin: 0;
-}
-#panel .executionContext > summary,
 .flowBody .batchReport > summary,
 .flowBody :is(.toolList, .pastRound, .toolItem) > summary {
   cursor: pointer;
@@ -162,7 +158,7 @@ aside.reviewWide #panel > .meta {
 }
 #panel
   .flowBody
-  :is(.toolList, .pastRound, .toolItem, .executionContext, .batchReport)
+  :is(.toolList, .pastRound, .toolItem, .batchReport)
   > summary:before {
   display: block;
   content: "";
@@ -176,11 +172,10 @@ aside.reviewWide #panel > .meta {
 }
 #panel
   .flowBody
-  :is(.toolList, .pastRound, .toolItem, .executionContext, .batchReport)[open]
+  :is(.toolList, .pastRound, .toolItem, .batchReport)[open]
   > summary:before {
   transform: rotate(45deg);
 }
-#panel .executionContext > summary:after,
 .stageItem .stageLine:before {
   display: none;
 }
@@ -254,7 +249,7 @@ aside.reviewWide #panel > .meta {
   border-radius: 12px;
   background: light-dark(#f4efe7,#2e3036);
   white-space: pre-wrap;
-  font-size: 14px;
+  font:400 var(--chat-size,16px)/1.6 var(--sans);
 }
 .flowBody .liveText {
   color: var(--muted);

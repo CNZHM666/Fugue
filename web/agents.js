@@ -1,5 +1,5 @@
 import { icon as glyph } from '/ui.js'
-import { getClientQuotaSnapshot } from '/quota-ui.js'
+import { getClientQuotaSnapshot,quotaState } from '/quota-ui.js'
 // Historical usage and imported conversations retain their original display names.
 const names={amp:'Amp',codebuddy:'CodeBuddy',droid:'Factory Droid',pi:'Pi',opencode:'OpenCode',gemini:'Gemini CLI',copilot:'GitHub Copilot',cursor:'Cursor Agent',qwen:'Qwen Code'}
 const brands = {
@@ -27,6 +27,38 @@ export function brandAccounts(ids, current) {
   }
   return [...brands.values()]
 }
+function paintAccount(node) {
+  const {account,alias,fallback,brand}=node.dataset
+  const {email,remaining,nickname}=getClientQuotaSnapshot(account)||{}
+  const primary=nickname||alias||email||fallback
+  const pct=Number.isFinite(remaining)?Math.round(remaining)+'%':''
+  const quota=node.querySelector('.accountRemaining')
+  node.querySelector('.accountName').textContent=primary
+  quota.dataset.level=quotaState(remaining)
+  quota.textContent=pct
+  quota.title=pct?'最低剩余额度 '+pct:''
+  node.title=[...new Set([primary,email,quota.title].filter(Boolean))].join(' · ')
+  if(brand)node.setAttribute('aria-label',brand+' 账号 · '+node.title)
+}
+function showAccounts(wrapper) {
+  const options=[...wrapper.querySelectorAll('[role=option]')]
+  const selected=options.find(o=>o.getAttribute('aria-selected')==='true')
+  const seen=new Set()
+  for(const opt of [selected,...options]){
+    if(!opt||seen.has(opt))continue
+    const id=opt.dataset.account
+    opt.hidden=[...seen].some(other=>getClientQuotaSnapshot(other.dataset.account)?.aliases?.includes(id)
+      && getClientQuotaSnapshot(id)?.aliases?.includes(other.dataset.account))
+    seen.add(opt)
+  }
+  const button=wrapper.querySelector('.modelAccount')
+  button.disabled=options.filter(o=>!o.hidden).length<2
+  if(button.disabled&&wrapper.lastChild.matches(':popover-open'))wrapper.lastChild.hidePopover()
+}
+document.addEventListener('fugue:quota-updated',()=>{
+  for(const node of document.querySelectorAll('.accountPicker button[data-account]'))paintAccount(node)
+  for(const wrapper of document.querySelectorAll('.accountPicker'))showAccounts(wrapper)
+})
 export function accountControl(ids, current, change) {
   const group = ids.filter(id => brandOf(id) === brandOf(current))
   if (group.length < 2) {
@@ -35,7 +67,7 @@ export function accountControl(ids, current, change) {
     return name
   }
   const brand = brandOf(current)
-  const brandName = agentLabel(brand)
+  const brandName = brands[brand]?.[0] || agentLabel(brand)
   const stripBrand = (raw) => {
     let s = String(raw || '').trim()
     for (const prefix of [brandName + ' · ', 'Cursor Agent · ']) {
@@ -48,25 +80,72 @@ export function accountControl(ids, current, change) {
     const bLow = brandName.toLowerCase()
     return !name || low === bLow || new RegExp('^' + bLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\d+$', 'i').test(name)
   }
-  const select = document.createElement('select')
-  select.className = 'modelAccount'
-  select.setAttribute('aria-label', brandName + ' 账号')
+  const wrapper=document.createElement('div')
+  wrapper.className='accountPicker'
+  const button=document.createElement('button')
+  button.type='button'
+  button.className='modelAccount'
+  button.setAttribute('aria-expanded','false')
+  button.setAttribute('aria-haspopup','listbox')
+  const menu=document.createElement('div')
+  menu.className='accountChoices'
+  menu.popover='auto'
+  menu.setAttribute('role','listbox')
+  menu.setAttribute('aria-label',brandName+' 账号')
+  wrapper.append(button,menu)
+  menu.ontoggle=()=>button.setAttribute('aria-expanded',String(menu.matches(':popover-open')))
+  const position=()=>{
+    if(!menu.matches(':popover-open'))return
+    const r=button.getBoundingClientRect()
+    menu.style.minWidth=Math.min(innerWidth-16,Math.max(276,r.width))+'px'
+    menu.style.maxHeight=Math.min(278,Math.max(r.top,innerHeight-r.bottom)-14)+'px'
+    menu.style.left=Math.max(8,Math.min(r.left,innerWidth-menu.offsetWidth-8))+'px'
+    menu.style.top=Math.max(8,r.bottom+6+menu.offsetHeight<innerHeight?r.bottom+4:r.top-menu.offsetHeight-4)+'px'
+  }
+  button.onclick=()=>{
+    if(!menu.togglePopover())return
+    position()
+    // The parent picker can grow upward when its models arrive.
+    const observer=new ResizeObserver(position)
+    observer.observe(wrapper.closest('[popover]')||wrapper)
+    menu.addEventListener('beforetoggle',()=>observer.disconnect(),{once:true})
+    const selected=menu.querySelector('[aria-selected=true]')
+    selected?.focus({preventScroll:true})
+    selected?.scrollIntoView({block:'nearest'})
+  }
+  menu.onkeydown=e=>{
+    if(!['ArrowUp','ArrowDown'].includes(e.key))return
+    e.preventDefault()
+    const items=[...menu.children].filter(n=>!n.hidden),i=items.indexOf(document.activeElement)
+    items[(i+(e.key==='ArrowUp'?-1:1)+items.length)%items.length].focus()
+  }
   for (let i = 0; i < group.length; i++) {
     const id = group[i]
-    const snap = getClientQuotaSnapshot(id)
     const shortName = stripBrand(agentLabel(id))
-    const email = (snap?.email || '').trim()
-    const primary = !isGenericName(shortName)
-      ? shortName
-      : email || (id === brand ? '主账号' : shortName || `账号 ${i + 1}`)
-    const pct = snap && Number.isFinite(snap.remaining) ? Math.round(snap.remaining) + '%' : ''
-    const opt = new Option([primary, pct].filter(Boolean).join(' · '), id)
-    opt.title = [shortName, email, pct].filter((v, idx, arr) => v && arr.indexOf(v) === idx).join(' · ')
-    select.add(opt)
+    const alias=isGenericName(shortName)?'':shortName
+    const fallback=id===brand?'主账号':shortName||'账号 '+(i+1)
+    const opt=document.createElement('button')
+    opt.type='button'
+    opt.setAttribute('role','option')
+    opt.setAttribute('aria-selected',String(current===id))
+    const label=document.createElement('span'),quota=document.createElement('small')
+    label.className='accountName'
+    quota.className='accountRemaining'
+    Object.assign(opt.dataset,{account:id,alias,fallback})
+    const check=glyph('check',15)
+    check.classList.add('accountCheck')
+    opt.append(check,label,quota)
+    paintAccount(opt)
+    if(current===id){
+      Object.assign(button.dataset,{account:id,alias,fallback,brand:brandName})
+      button.append(mark(current),label.cloneNode(true),quota.cloneNode(true),glyph('down',14))
+      paintAccount(button)
+    }
+    opt.onclick=()=>{menu.hidePopover();button.focus();if(id!==current)change(id)}
+    menu.append(opt)
   }
-  select.value = current
-  select.onchange = () => change(select.value)
-  return select
+  showAccounts(wrapper)
+  return wrapper
 }
 export function setProfiles(values) {
   profiles = values || {}

@@ -1,6 +1,6 @@
 {
   "name": "fugue-outliner",
-  "version": "0.1.0",
+  "version": "0.1.20",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -15,7 +15,9 @@
     "make": "node scripts/make-release.mjs",
     "build:plan": "esbuild scripts/plan-kit.js --bundle --format=esm --target=chrome130 --minify --outfile=web/plan-kit.js",
     "build:media": "node scripts/media-assets.mjs",
-    "build:reader": "node scripts/build-reader.mjs"
+    "build:reader": "node scripts/build-reader.mjs",
+    "bench:dry": "node benchmarks/multi-task/run-task.mjs --dry-run",
+    "bench:compare": "node scripts/bench-compare.mjs"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "11.12.0",

@@ -1,7 +1,7 @@
 import {icon} from '/ui.js'
 import { agentLabel, agentSummary, assignmentInfo, mark } from '/agents.js'
 export async function importDialog(ui) {
-  const { api, modal, btn, el, flush, locateImport } = ui
+  const { api, modal, btn, el, flush } = ui
   await flush()
   const chosen = new Set()
   const sheet = el('div', '', 'importSheet'),
@@ -21,30 +21,24 @@ export async function importDialog(ui) {
   file.hidden = true
   file.setAttribute('aria-label', '选择对话文件')
   const confirm = btn(
-    '导入对话',
+    '引用外部对话',
     async () => {
-      confirm.disabled = true
-      try {
-        await flush()
-        const { ids, added } = await api('chat-batch', {
-          root: ui.root,
-          sessions: [...chosen],
-        })
-        await locateImport(added[0] ?? ids[0], sheet)
-      } catch (error) {
-        status.hidden=false
-      status.textContent = error.message
-        confirm.disabled = false
-      }
+      confirm.disabled=true
+      try{
+        const selected=sessions.filter(s=>chosen.has(s.key))
+        if(selected.length>ui.referenceSlots())throw Error('引用总数不能超过 6 项。')
+        const refs=await Promise.all(selected.map(stage))
+        if(visible())attach(refs)
+      }finally{tally()}
     },
     'primary',
   )
-  const fallback = btn('导入对话文件', () => file.click(), 'importFile')
+  const fallback = btn('选择对话文件', () => file.click(), 'importFile')
   fallback.prepend(icon('upload',15))
   actions.append(fallback, file, confirm)
   const tabs = el('div', '', 'historyTabs')
   sheet.append(filter, tabs, status, list, actions)
-  const title = '历史对话 · ' + ui.root.split(/[\\/]/).at(-1)
+  const title = '引用外部对话 · ' + ui.root.split(/[\\/]/).at(-1)
   const dock = ui.chatPane
   if (ui.currentRoot() !== ui.root) return
   if (dock) dock.replaceChildren(sheet)
@@ -54,14 +48,14 @@ export async function importDialog(ui) {
   const visible = () => sheet.isConnected && (dock ? !dock.hidden : document.querySelector('dialog').open)
   let sessions = [],
     source = ''
-  function renderBriefCard(brief, compact = false) {
+  function renderBriefCard(brief, provider, compact = false) {
     if (!brief || (!brief.goal && !brief.conclusion && !brief.files?.length)) return null
     const card = el('section', '', 'chatBriefCard' + (compact ? ' compact' : ''))
     const head = el('div', '', 'chatBriefHead')
     head.append(
       icon('sparkle', 14),
       el('strong', '交接简报'),
-      el('small', `${brief.rounds || 0} 轮对话 · 仅提炼关键上下文，避免灌入长篇噪音`),
+      el('small', `${agentLabel(provider)} · ${brief.rounds || 0} 轮`),
     )
     card.append(head)
     if (brief.goal) {
@@ -69,11 +63,20 @@ export async function importDialog(ui) {
       row.append(el('span', '原目标', 'chatBriefKey'), el('p', brief.goal, 'chatBriefVal'))
       card.append(row)
     }
-    if (brief.followups?.length && !compact) {
+    const classified=Object.values(brief.signals||{}).flat()
+    const recent=brief.followups?.filter(value=>!classified.includes(value))
+    if (recent?.length) {
       const row = el('div', '', 'chatBriefRow')
       const list = el('ul', '', 'chatBriefList')
-      for (const item of brief.followups) list.append(el('li', item))
+      for (const item of recent) list.append(el('li', item))
       row.append(el('span', '近期调整', 'chatBriefKey'), list)
+      card.append(row)
+    }
+    for(const [key,label] of Object.entries({constraints:'明确要求',rejected:'方案调整',done:'已报告进展',pending:'待处理'})){
+      const lines=brief.signals?.[key]
+      if(!lines?.length)continue
+      const row=el('div','','chatBriefRow')
+      row.append(el('span',label,'chatBriefKey'),el('p',lines.join('\n'),'chatBriefVal pre'))
       card.append(row)
     }
     if (brief.files?.length) {
@@ -83,7 +86,7 @@ export async function importDialog(ui) {
       row.append(el('span', '涉及文件', 'chatBriefKey'), chips)
       card.append(row)
     }
-    if (brief.conclusion) {
+    if (brief.conclusion&&!classified.includes(brief.conclusion)) {
       const row = el('div', '', 'chatBriefRow')
       const text = brief.conclusion
       const clipped = text.length > (compact ? 220 : 420)
@@ -103,73 +106,52 @@ export async function importDialog(ui) {
     }
     return card
   }
-  async function stageAndAttach(session) {
-    const request = { root: ui.root, provider: session.provider, key: session.key }
-    const staged = await api('chat-stage', request)
-    ui.attachChatRef?.(staged)
+  const requestFor=s=>s.archive?{root:ui.root,archive:s.archive}:{root:ui.root,provider:s.provider,key:s.key}
+  const stage=s=>api('chat-stage',requestFor(s))
+  function attach(ref){
+    if(ui.currentRoot()!==ui.root)throw Error('项目已切换，请重新选择。')
+    ui.attachChatRef(ref)
     document.querySelector('dialog')?.close()
     ui.closeTools?.()
   }
-  async function preview(session) {
-    const request = {
-      root: ui.root,
-      provider: session.provider,
-      key: session.key,
+  function showPreview(data,save){
+    const controls=el('div','','sheetActions')
+    const submit=async scope=>{
+      const ref=await save()
+      if(controls.isConnected&&document.querySelector('dialog').open)attach({...ref,scope})
     }
-    const data = await api('chat-preview', request)
-    if (!visible()) return
-    const controls = el('div', '', 'sheetActions')
-    const attachTask = btn(
-      '承接为任务上下文',
-      async () => {
-        attachTask.disabled = true
-        try {
-          await flush()
-          await stageAndAttach(session)
-        } finally {
-          attachTask.disabled = false
-        }
-      },
-      'primary',
-    )
-    const resume = btn(
-      '导入并展开续接',
-      async () => {
-        resume.disabled = true
-        try {
-          await flush()
-          const { id } = await api('chat-import', request)
-          await ui.sync()
-          if (controls.isConnected && document.querySelector('dialog').open)
-            { ui.closeTools?.(); await conversation(id, ui) }
-        } finally {
-          resume.disabled = false
-        }
-      },
-      'textButton',
-    )
-    controls.append(
-      backButton(),
-      resume,
-      attachTask,
-    )
-    const briefCard = renderBriefCard(data.brief, true)
-    modal(
-      data.title,
-      el(
-        'small',
-        agentLabel(data.provider) +
-          ' · ' +
-          (data.rounds || 0) + ' 轮 · 共 ' +
-          data.count +
-          ' 条消息' +
-          (data.canResume ? ' · 支持原生续接' : ''),
-        'meta',
-      ),
-      ...(briefCard ? [briefCard] : []),
-      messages(el, data.messages),
-      controls,
-    )
+    controls.append(backButton())
+    if(data.canResume&&ui.canNative&&ui.available?.includes(data.provider)){
+      const native=btn('原生续接',()=>{
+        const field=el('textarea','','chatBridgeInput')
+        field.placeholder='接下来希望原 Agent 做什么？'
+        const launch=btn('确认直写并续接',async()=>{
+          if(!field.value.trim()||launch.disabled)return
+          launch.disabled=true
+          try{
+            await flush()
+            const ref=await save()
+            if(!field.isConnected||!document.querySelector('dialog').open||ui.currentRoot()!==ui.root)return
+            const run=await api('chat-follow',{root:ui.root,id:ref.id,agent:data.provider,input:field.value.trim(),resume:true})
+            document.querySelector('dialog').close()
+            await ui.sync()
+            if(ui.currentRoot()===ui.root)await ui.openRun(run.id)
+          }finally{launch.disabled=false}
+        },'primary')
+        modal('原生续接',el('strong',data.title),el('p',agentLabel(data.provider)+' 将在当前项目目录直接继续原会话，修改不会经过隔离工作区。'),field,launch)
+        field.focus()
+      },'textButton')
+      controls.append(native)
+    }
+    if(data.rounds>1)controls.append(btn('仅最后一轮',()=>submit('last'),'textButton'))
+    controls.append(btn('引用摘要',()=>submit('brief'),'primary'))
+    const details=el('details','','chatHistoryDrawer')
+    details.append(el('summary','最近消息 · '+Math.min(data.count,6)+' / '+data.count),messages(el,data.messages))
+    modal(data.title,renderBriefCard(data.brief,data.provider,true)||el('span'),details,controls)
+  }
+  async function preview(session){
+    const data=await api('chat-preview',requestFor(session))
+    if(visible())showPreview(data,()=>stage(session))
   }
   function drawTabs() {
     tabs.replaceChildren()
@@ -185,32 +167,32 @@ export async function importDialog(ui) {
   }
   function tally() {
     confirm.textContent = chosen.size
-      ? '导入 ' + chosen.size + ' 条'
-      : '导入对话'
+      ? '引用 ' + chosen.size + ' 条'
+      : '引用外部对话'
     confirm.disabled = chosen.size === 0
   }
   function draw() {
     drawTabs()
     const term = search.value.trim().toLowerCase()
-    const visible = sessions.filter(
+    const matches = sessions.filter(
       (session) =>
         (!source || session.provider === source) &&
         (session.name + ' ' + agentLabel(session.provider))
           .toLowerCase()
           .includes(term),
     )
-    status.textContent = visible.length + ' 条本机会话'
+    status.textContent = matches.length + ' 条本机会话'
     list.replaceChildren()
-    for (const session of visible) {
+    for (const session of matches) {
       const row = el('div', '', 'sessionRow')
       const box = el('input')
       box.type = 'checkbox'
       box.setAttribute('aria-label', '选择 ' + session.name)
       box.checked = chosen.has(session.key)
       box.onchange = () => {
-        if (box.checked && chosen.size >= 100) {
+        if (box.checked && chosen.size >= 6) {
           box.checked = false
-          status.textContent = '一次最多导入 100 条。'
+          status.textContent = '一次最多引用 6 条。'
           return
         }
         if (box.checked) chosen.add(session.key)
@@ -225,23 +207,24 @@ export async function importDialog(ui) {
       const info = [
         agentLabel(session.provider),
         session.rounds == null ? '' : session.rounds + ' 轮',
-        session.archived ? '已归档' : '',
+        session.archive?'已保存':session.archived ? '已归档' : '',
       ].filter(Boolean)
       const headLine = el('div', '', 'sessionTitleRow')
       headLine.append(mark(session.provider), el('strong', session.name))
       title.append(headLine, el('small', info.join(' · ')))
-      const quickAttach = btn('承接为任务', async (e) => {
+      const quickAttach = btn('引用', async (e) => {
         e?.stopPropagation?.()
         quickAttach.disabled = true
         try {
           await flush()
-          await stageAndAttach(session)
+          const ref=await stage(session)
+          if(visible())attach(ref)
         } catch (err) {
           ui.report?.(err)
         } finally {
           if (quickAttach.isConnected) quickAttach.disabled = false
         }
-      }, 'sessionAttachBtn', '直接挂载为新任务的上下文来源（不写入收件箱）')
+      }, 'sessionAttachBtn', '引用摘要到输入框')
       quickAttach.type = 'button'
       const time = new Date(session.date)
       row.append(
@@ -270,22 +253,22 @@ export async function importDialog(ui) {
       drop.append(
         icon('upload', 18),
         el('strong', '拖入对话文件，或点击选择'),
-        el('small', '支持 .jsonl / .json / .md / .txt，导入后将以结构化交接简报承接为任务'),
+        el('small', '支持 JSONL、JSON、Markdown 和文本'),
       )
       empty.append(
         badge,
-        el('h3', '暂无可承接的外部会话'),
-        el('p', '会自动扫描当前项目下的 Codex、Claude Code 与 Pi 外部工作会话（已自动过滤 Fugue 内部任务记录）。'),
+        el('h3', '还没有可引用的对话'),
+        el('p', '只显示当前项目的本机会话和已保存记录。'),
         drop,
       )
       list.append(empty)
     } else {
       if (!actions.contains(fallback)) actions.prepend(fallback)
-      if (!visible.length)
+      if (!matches.length)
         list.append(
           el(
             'p',
-            term ? '没有匹配的会话。' : '当前筛选下没有可导入的本机会话。',
+            term ? '没有匹配的会话。' : '当前筛选下没有可引用的对话。',
             'emptyState',
           ),
         )
@@ -328,31 +311,7 @@ export async function importDialog(ui) {
     try {
       const data = await readFile(f, 'preview')
       if (!visible()) return
-      const controls = el('div', '', 'sheetActions')
-      const importFile = btn(
-        '导入对话',
-        async () => {
-          importFile.disabled = true
-          try {
-            await flush()
-            const { id } = await readFile(f, 'import')
-            await locateImport(id, controls)
-          } finally {
-            importFile.disabled = false
-          }
-        },
-        'primary',
-      )
-      controls.append(
-        backButton(),
-        importFile,
-      )
-      modal(
-        '预览对话',
-        el('h3', data.title),
-        messages(el, data.messages),
-        controls,
-      )
+      showPreview(data,()=>readFile(f,'stage'))
     } catch (error) {
       status.hidden=false
       status.textContent = error.message

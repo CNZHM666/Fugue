@@ -91,34 +91,18 @@ test('单步计划省略文档名时沿用目标的明确指示，独立分工�
   run.index=0
   const built=dispatchPrompt(run,step,[])
   assert.equal(built.metrics.contractFile,'contract.md')
-  assert.match(built.prompt,/补断言/)
+  assert.equal(built.metrics.boundaryFocus,false)
   run.steps.splice(1,0,{goal:step.goal})
   assert.equal(readContract(run,step),undefined)
 })
 
-test('按公开函数输入类型提示推演反例，复核定位独立于用例名和通过记录',t=>{
-  const {run,step}=setup(t)
-  const spec=readContract(run,step)
-  assert.match(boundaryFocus(step,spec),/原型.*可迭代性.*嵌套.*断言/)
-  assert.match(boundaryFocus({...step,review:true},spec,{}),/反例.*ISSUE/)
-  assert.equal(boundaryFocus(step,{content:'仅接受 JSON 文本，解析数组'}),'')
-  assert.equal(boundaryFocus(step,{content:'当前任务不涉及清洗。'}),'')
-  assert.equal(boundaryFocus({...step,originalRequest:'读取 Python 规范',node:{title:'测试'}},spec),'')
-  assert.equal(reviewNavigation({mode:'full'}),'')
-  assert.match(reviewNavigation({mode:'indexed'}),/索引行号/)
-})
-
-test('边界提示以分工和明确的特殊类型契约为准，集成步骤不重复清洗策略',t=>{
+test('复核定位独立于用例名和通过记录，退役旧 JS 原型特化提示',t=>{
   const {step}=setup(t)
   const spec={content:'函数接收普通记录数组，需要稳定排序'}
-  const build={...step,testPass:false,node:{title:'实现核心清洗'}}
-  const integration={...build,node:{title:'接入 HTTP 和 CLI'}}
-  const focus=boundaryFocus(build,spec)
-  assert.match(focus,/普通记录.*避免逐项抛异常/)
-  assert.doesNotMatch(focus,/弱引用|内置平台|特殊对象/)
-  assert.doesNotMatch(boundaryFocus(integration,spec),/逐项抛异常|同值输入/)
-  assert.match(boundaryFocus(integration,{content:spec.content+'，拒绝修改原型的容器'}),/特殊对象/)
-  assert.match(boundaryFocus({...integration,review:true},spec,true),/普通记录.*独立验证/)
+  assert.equal(boundaryFocus(step,spec),'')
+  assert.equal(boundaryFocus({...step,review:true},spec,{}),'')
+  assert.equal(reviewNavigation({mode:'full'}),'')
+  assert.match(reviewNavigation({mode:'indexed'}),/索引行号/)
 })
 
 test('单一实现步骤内联用户指定套件的小文件，多个命令和否定指令不推测范围',t=>{

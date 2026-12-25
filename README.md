@@ -27,42 +27,43 @@
 
 ## Not Another CLI Chat Wrapper
 
-Most desktop AI wrappers (like multi-tab GUI shells over a single CLI) stop at giving your terminal a prettier chat box.
+Most desktop AI wrappers stop at giving a single CLI a multi-tab chat shell.
 
-**Fugue is an orchestration and verification engine** for the local AI CLIs you already pay for — **Codex, Claude Code, Antigravity, Grok Build, OpenCode, Pi, CodeBuddy**, and more. You state the goal; Fugue routes the work, isolates every edit in its own Git worktree, runs independent read-only review against real test evidence, and learns how to spend less quota over time.
+**Fugue is a local multi-agent orchestration and verification workbench** for the AI CLIs you already pay for — **Codex, Claude Code, Antigravity, Grok Build, OpenCode, Pi, CodeBuddy**, and more. You state the goal and constraints; Fugue combines a three-layer conversation workspace, main-agent-first orchestration, isolated Git worktrees, adaptive + on-demand cross-model review, and white-box quota routing.
 
 | Capability | Typical CLI GUI Wrapper | **Fugue** |
 | :--- | :--- | :--- |
-| **Execution model** | Single-thread chat tabs | **Smart orchestration**: zero-LLM local fast-path for clear tasks, automatic parallel DAG for multi-module work |
-| **Workspace safety** | Agents edit your live branch directly | **Automatic Git worktrees** (or snapshot isolation for non-Git folders), selective per-file merge & turn-level rollback |
-| **Quality assurance** | Trust the model when it says "done" | **Evidence-backed read-only review** (`PASS / REWORK / UNVERIFIED`) with automatic escalation & warm-session re-review |
-| **Quota & cost control** | Manual switching when a limit hits | **Live quota radar**, prompt-cache-safe prefixes, **auto-relay across accounts**, auto-resume on window reset |
-| **Learning & preferences** | Static markdown walls or black-box routing | **Plain-text instructions** (`Personal` + `FUGUE.md`) + **white-box editable model strengths** that improve with real outcomes |
+| **Workspace architecture** | Disconnected chat tabs | **3-layer conversations**: Overview Chat (`@project` cross-project Q&A & dispatch) + Project Chat + Independent Task Tabs (`Ctrl+T`) |
+| **Orchestration** | Single-thread manual prompting | **Main-agent-first + parallel DAG**: high-coupling work stays in one strong agent; independent modules parallelize cleanly with targeted rework |
+| **Workspace safety** | Agents edit your live branch directly | **Automatic Git worktrees** (or snapshot isolation for non-Git folders), selective per-file merge, undo & turn-level rollback |
+| **Quality assurance** | Trust the model when it says "done" | **Adaptive + on-demand read-only review**: fast delivery when real tests pass, automatic review on high-risk work, plus 1-click **Request independent review** on any `review_ready` card |
+| **Quota & resilience** | Manual switching on limits or hangs | **Live quota radar**, auto-relay across accounts, auto-resume on reset, plus **180s silent-hang watchdog** with automatic failover |
+| **Memory & search** | Static prompt walls or black-box routing | **4-layer memory** (Personal + `FUGUE.md`/local-only + automatic episodic memory index + white-box model strengths) and `Ctrl+K` quick search |
 
 ---
 
 ## Philosophy: Radical Simplicity (大道至简)
 
-We built Fugue around three convictions:
-
-1. **Unlock models instead of handcuffing them.** Bloated prompt frameworks slow models down and burn tokens on ceremony. Fugue gives each step only the contract, files, and constraints it truly needs — then verifies results through real test output and independent read-only review.
-2. **Simple to operate, transparent to steer.** No YAML jungles or opaque auto-routing. Write preferences in plain text, toggle any model's strengths (`UI / Backend / Test / Docs / Review`) with one click, and inspect every routing decision.
-3. **Faster and cheaper the more you use it.** Clear single-module tasks skip remote planning entirely (0 planning turns). Re-reviews reuse the warm review session instead of resending full context. Real delivery outcomes and manual overrides continuously refine model selection toward your highest-efficiency choices.
+1. **Unlock models instead of handcuffing them.** Strip away ceremony and over-defensive prompt loops. Give models lean contracts, live quota tools, and on-demand memory recall — then verify outcomes with real test runs and independent read-only review when needed.
+2. **Three conversation layers, four memory layers.** Keep global habits in Personal Instructions, project conventions in `FUGUE.md` (or local-only storage), and let episodic delivery/decision memory index itself at zero permanent context cost.
+3. **Faster and cheaper the more you use it.** Clear tasks skip remote planning; passing test suites skip redundant optional reviews; targeted rework only reruns flagged modules without cascading completed downstream work; real latency and uncached token outcomes continuously refine routing.
 
 ```mermaid
 flowchart LR
-  Goal["1. State Goal"] --> Route{"Smart Router"}
-  Route -->|"Clear scope"| Fast["Local Fast-Path (0 LLM plan turns)"]
-  Route -->|"Cross-module"| DAG["Parallel DAG Planner"]
-  Fast --> Work["Isolated Git Worktree"]
+  Goal["1. State Goal / Confirm Plan"] --> Route{"Main-Agent-First Orchestration"}
+  Route -->|"High coupling / clear scope"| Fast["Single Strong Main Agent"]
+  Route -->|"Independent packages"| DAG["Parallel DAG Waves"]
+  Fast --> Work["Isolated Worktree + Real Tests"]
   DAG --> WorkA["Worktree A"]
   DAG --> WorkB["Worktree B"]
-  WorkA --> Merge["Auto Merge-Tree"]
+  WorkA --> Merge["Auto Merge + Full Suite"]
   WorkB --> Merge
-  Work --> Review["Read-Only Independent Review"]
-  Merge --> Review
-  Review -->|"REWORK (warm session)"| Work
-  Review -->|"PASS + Test Evidence"| Ship["Diff Review · Commit · Push · PR"]
+  Work --> Gate{"Adaptive Review Gate"}
+  Merge --> Gate
+  Gate -->|"Tests green (standard risk)"| Ship["review_ready · Diff / On-Demand Review / Merge"]
+  Gate -->|"High risk / quality / on-demand"| Review["Cross-Model Read-Only Review"]
+  Review -->|"REWORK (targeted)"| Work
+  Review -->|"PASS"| Ship
 ```
 
 ---
@@ -81,9 +82,9 @@ All numbers below come from frozen, reproducible end-to-end runs with external g
 </p>
 
 - **Direct 1-shot CLI** finishes fast but silently misses **22 / 684** tricky edge-case contract checks and **2 / 2** iterator tests on every run (`0%` strict pass).
-- **Fugue Smart Orchestration (`v0.0.93`)** achieves **684/684 + 2/2 first-pass strict quality** while cutting end-to-end time by **41.3%** (`360.1s → 211.5s`) and uncached + output tokens by **41.6%** (`71.7k → 41.9k`) compared to a manual 3-step pipeline — with **0 remote planning turns** and **0 out-of-scope edits**.
+- **Fugue Smart Orchestration** achieves **684/684 + 2/2 first-pass strict quality** while cutting end-to-end time by **41.3%** (`360.1s → 211.5s`) and uncached + output tokens by **41.6%** (`71.7k → 41.9k`) compared to a manual 3-step pipeline — with **0 remote planning turns** and **0 out-of-scope edits**.
 
-### 2. Parallel DAG Speedup & Warm-Session Re-Review Savings
+### 2. Parallel DAG Speedup & Adaptive Review Savings
 
 <p align="center">
   <picture>
@@ -92,17 +93,18 @@ All numbers below come from frozen, reproducible end-to-end runs with external g
   </picture>
 </p>
 
-- **MeshFlow (3-module monorepo, `v0.0.94`)**: Independent modules (`pricing` + `routing`) run simultaneously in isolated worktrees, cutting Wave 0 wall-clock time from **143.8s → 77.2s (-46.3%)** with **0 merge conflicts** and **12/12** external checks passing.
-- **Warm incremental review (`v0.0.91`)**: Reusing the live review thread cuts rework review tokens by **68.2%** (`12.3k → 3.9k`) and zero-edit rebuttal reviews by **84.0%** (`13.2k → 2.1k`).
-- **Cross-language verified**: **ParcelFlow** (Node `684/684 + 2/2`), **MeshFlow** (Node `12/12`), **TaskFlow** (Node `11/11`), **LogPulse** (Python `6/6`) — all reaching automatic `review_ready`.
+- **MeshFlow (3-module monorepo)**: Independent modules (`pricing` + `routing`) run simultaneously in isolated worktrees, cutting Wave 0 wall-clock time from **143.8s → 77.2s (-46.3%)** with **0 merge conflicts** and **12/12** external checks passing.
+- **Adaptive Review & Targeted Rework (3-package cross-agent eval)**: Skipping redundant optional reviews when real tests pass after the final edit and eliminating cascading reworks cut wall-clock time from **603.2s → 249.8s (-58.6%)** and total tokens from **652.2k → 206.8k (-68.3%)** — while keeping 1-click **Request independent review** available on every `review_ready` card.
+- **Multi-Scenario Benchmark Suite**: `benchmarks/multi-task/` covers `quickfix` (single-file Node bugfix), `taskflow` (multi-file Node), `logpulse` (Python CLI), and `meshflow` (3-package parallel monorepo), wired into `npm run bench:dry` and `npm run bench:compare`.
 
 ---
 
 ## Built-In Highlights
 
 - **11 Local CLIs, Native Auth**: Codex, Claude Code, Antigravity, Grok Build (ACP), OpenCode, Pi, WorkBuddy / CodeBuddy, DeepSeek Harness, ZCode, Qoder, TRAE. Zero credential copying — reuses your existing CLI logins.
+- **3-Layer Conversations & `Ctrl+K` Quick Search**: Use Overview Chat for `@project` cross-project analysis, batch dispatch, and creating new projects; Project Chat for ongoing architecture decisions; Independent Task Tabs for isolated delivery. Press `Ctrl+K` to jump across projects, tasks, chats, files, and episodic memory.
 - **Git & GitHub End-to-End**: One-click local Git init, isolated worktrees, per-file diff review & selective merge, AI commit messages, **1-click GitHub repo creation & push (`gh`)**, and Draft/Ready PR creation — with automatic `.env` / key protection.
-- **Quota Radar & Unattended Continuity**: Track 5-hour & 7-day quota windows across accounts, auto-relay when one account hits its reserve floor, or pause and auto-resume once quota resets.
+- **Transparent Context & Compaction**: Live context rings show real cache-read/input/output breakdowns, configurable `60% / 75% / 85%` auto-compact thresholds, and one-click compaction or cross-platform switch without losing key decisions.
 - **Cross-Tool Session Import**: Pick up existing local Codex, Claude Code, Pi, or OpenCode conversations directly as structured Fugue tasks.
 
 ---
@@ -144,8 +146,12 @@ npm run desktop
 # Or run local web UI (http://127.0.0.1:4317)
 npm start -- "/path/to/your/project"
 
-# Run full zero-quota regression suite (mock CLIs, 450+ tests)
+# Run full zero-quota regression suite (mock CLIs, 580+ tests)
 npm test
+
+# Run zero-quota multi-scenario benchmark preflight / compare reports
+npm run bench:dry
+npm run bench:compare -- report-a.json report-b.json
 ```
 
 ---
@@ -155,5 +161,5 @@ npm test
 - **100% Local-First**: Backend binds strictly to `127.0.0.1`. Configs live in `~/.fugue/`; run logs and worktrees live in `<project>/.agent-runs/` (excluded from Git locally).
 - **Credits**: Inspired by the local CLI workbench aesthetic of [T3 Code](https://github.com/pingdotgg/t3code); the multi-agent orchestration engine, parallel DAG scheduler, verification loop, and Git delivery flow are independently designed and built here.
 - **Community**: Special thanks to the [LINUX DO](https://linux.do) community for feedback and support.
-- **More Docs**: [中文文档](README.zh-CN.md) · [Product Principles](PRODUCT.md) · [Architecture & Design](DESIGN.md) · [Release Guide](RELEASE.md)
+- **More Docs**: [中文文档](README.zh-CN.md) · [Product Principles](PRODUCT.md) · [Architecture & Design](DESIGN.md) · [Roadmap](ROADMAP.md) · [Release Guide](RELEASE.md)
 - **License**: [MIT](LICENSE)

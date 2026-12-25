@@ -1,7 +1,7 @@
 import { icon } from "/ui.js";
 import { brandAccounts, brandOf, accountControl, agentLabel, mark, effortLabel } from "/agents.js";
 
-export function mentions(getState, api, report, onPreference) {
+export function mentions(getState, api, report, onPreference, openAccounts) {
   const menu = document.createElement("div");
   menu.className = "mentionMenu modelMenu";
   menu.hidden = true;
@@ -116,7 +116,9 @@ export function mentions(getState, api, report, onPreference) {
     paint(view);
     try {
       const agent = view.agent;
-      view.result = await api("models", { agent, refresh });
+      const result = await api("models", { agent, refresh });
+      if(agent!==view.agent||view!==active)return
+      view.result=result
       if (view.result.models.length)
         modelLabels.set(
           agent,
@@ -191,7 +193,7 @@ export function mentions(getState, api, report, onPreference) {
       accounts.onpointerdown = e => e.preventDefault();
       accounts.onclick = () => {
         close();
-        document.querySelector("#agentCheck").click();
+        openAccounts().catch(report);
       };
       head.append(accounts);
     }
@@ -200,7 +202,12 @@ export function mentions(getState, api, report, onPreference) {
     list.setAttribute("aria-label", agent ? "模型" : "Agent");
     list.className = "modelList";
     if (view.levels) list.setAttribute("aria-label", "思考强度");
-    menu.replaceChildren(head, list);
+    const openPicker=menu.querySelector('.accountPicker:has(.accountChoices:popover-open) .modelAccount')
+    if(openPicker&&openPicker.dataset.account===agent&&head.querySelector('.accountPicker')){
+      menu.querySelector('.inheritOption')?.remove()
+      menu.querySelector('.modelList').replaceWith(list)
+      menu.querySelector('.mentionTitle .modelRefresh:not(.switchProvider)').disabled=view.loading
+    }else menu.replaceChildren(head, list);
     view.items = [];
     view.selected = 0;
     function option(label, pick, { markAgent, model } = {}) {
@@ -271,9 +278,10 @@ export function mentions(getState, api, report, onPreference) {
       list.append(row);
       view.items.push(button);
     }
-    const options =
-      view.result?.models ?? state.modelOptions[agent]?.models ?? [];
-    if (view.levels) {
+    const reason = view.result?.reason ?? (!view.result ? state.modelOptions[agent]?.reason : undefined)
+    const blocked = reason==='sign_in'||reason==='not_found'
+    const options = blocked ? [] : view.result?.models ?? state.modelOptions[agent]?.models ?? [];
+    if (view.levels&&!blocked) {
       const { id, levels, chosen } = view.levels;
       const choices = ["", ...levels];
       for (const level of choices)
@@ -298,9 +306,8 @@ export function mentions(getState, api, report, onPreference) {
           model: model.id,
         });
       }
-      if (!view.query)
+      if (!view.query && !view.loading && !blocked && (options.length||view.result?.cliDefault))
         option("使用 CLI 默认模型", () => insert(view, agent, ""));
-      const reason = view.result?.reason;
       const diagnostic = {
         not_found:
           agent === "antigravity"
@@ -535,6 +542,13 @@ export function mentions(getState, api, report, onPreference) {
     );
   };
   attach.close = close;
+  attach.updateModels = (id,models)=>{
+    modelLabels.set(id,new Map(models.map(model=>[model.id,model.label])))
+    if(active?.agent===id&&!active.loading){
+      active.result={models,source:'cache'}
+      paint(active)
+    }
+  }
   attach.modelLabel = (agent, model) =>
     modelLabels.get(agent)?.get(model) ||
     getState()?.modelOptions[agent]?.models.find(

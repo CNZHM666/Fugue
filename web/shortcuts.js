@@ -7,9 +7,10 @@ export const SHORTCUT_GROUPS = [
       { id: 'toggleSettings', def: 'Ctrl+,', zh: '打开或关闭设置', en: 'Toggle settings' },
       { id: 'searchProjects', def: 'Ctrl+K', zh: '搜索项目、任务和文件', en: 'Search projects, tasks and files' },
       { id: 'searchFiles', def: 'Ctrl+P', zh: '快速打开项目文件', en: 'Quick open project file' },
-      { id: 'closePreview', def: 'Ctrl+W', zh: '关闭右侧预览 / 审阅面板', en: 'Close side preview or review' },
+      { id: 'newSideTab', def: 'Ctrl+T', zh: '新建侧栏标签页', en: 'New side tab' },
+      { id: 'closePreview', def: 'Ctrl+W', zh: '关闭当前侧栏标签页', en: 'Close side tab' },
       { id: 'toggleSidebar', def: 'Ctrl+B', zh: '展开或收起左侧项目栏', en: 'Toggle project sidebar' },
-      { id: 'newTaskFocus', def: 'Ctrl+N', zh: '回到总控台并聚焦输入框', en: 'Back to console & focus composer' },
+      { id: 'newTaskFocus', def: 'Ctrl+N', zh: '总览', en: 'Overview' },
     ],
   },
   {

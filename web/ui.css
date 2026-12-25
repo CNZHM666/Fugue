@@ -139,8 +139,7 @@ button[aria-pressed=true]:has(.ui-pauseRun) {
   margin-right: 4px;
 }
 #outline .nodeField,
-dialog :is(input:not([type="checkbox"]), textarea),
-.workSheet .inputReading {
+dialog :is(input:not([type="checkbox"]), textarea) {
   font-size: var(--body-size);
 }
 #outline :is(.taskAssignment, .modeChip, .nodeKind, .stepRole, .badge),
@@ -162,7 +161,7 @@ dialog :is(input:not([type="checkbox"]), textarea),
   ),
 #panel
   .flowBody
-  :is(.executionContext, .pastRound, .toolItem, .toolList, .batchReport)
+  :is(.pastRound, .toolItem, .toolList, .batchReport)
   > summary {
   font-size: var(--caption);
 }
@@ -243,14 +242,6 @@ dialog input[type="checkbox"]:checked:after,
 }
 #panel .flowBody .toolItem summary:before {
   display: none;
-}
-#panel .executionContext > summary {
-  padding-inline: 2px;
-  color: var(--muted);
-  background: none;
-}
-#panel .batchReport .executionContext {
-  margin-left: 6px;
 }
 #panel .batchDigest p {
   font: 14px/1.7 var(--sans);
@@ -460,9 +451,6 @@ aside.reviewWide #panel > .meta {
 #panel .toolList:not([open]) {
   margin: 0 0 6px;
 }
-#panel .executionContext:not([hidden]) + .flowWarnings:empty {
-  display: none;
-}
 #panel .reviewFileKind {
   font-size: var(--caption);
 }
@@ -553,7 +541,7 @@ aside.reviewWide #panel > .meta {
 }
 #panel
   .flowBody
-  :is(.executionContext, .toolItem, .toolList, .batchReport)
+  :is(.toolItem, .toolList, .batchReport)
   > summary {
   display: flex;
   align-items: center;
@@ -567,7 +555,7 @@ aside.reviewWide #panel > .meta {
 }
 #panel
   .flowBody
-  :is(.executionContext, .toolList, .batchReport)
+  :is(.toolList, .batchReport)
   > summary:before {
   width: 16px;
   height: 16px;
@@ -580,7 +568,7 @@ aside.reviewWide #panel > .meta {
 }
 #panel
   .flowBody
-  :is(.executionContext, .toolList, .batchReport)[open]
+  :is(.toolList, .batchReport)[open]
   > summary:before {
   transform: rotate(90deg);
 }
@@ -878,7 +866,7 @@ aside.reading #panel {
   flex: none; font: 500 12px/20px var(--sans); font-variant-numeric: tabular-nums;
   color: var(--muted); white-space: nowrap; display: inline-flex; gap: 8px; align-items: center;
 }
-#outline .goalProgress::before {
+#outline span.goalProgress[style*="--portion"]::before {
   content: ""; width: 48px; height: 4px; border-radius: 2px;
   background: linear-gradient(to right, #528466 var(--portion), var(--line) var(--portion));
 }
@@ -912,13 +900,7 @@ aside.reading #panel {
 #outline .row.goalStep[data-run] .nodeField[readonly] { flex: 1 1 auto; }
 
 /* One model control and one send action, independent of the viewport. */
-#inbox { border-radius: 14px; padding: 10px 12px; box-shadow: 0 2px 10px #392a1910; }
 #inbox .composerPrompt { align-items: flex-start; }
-#inbox #quick {
-  flex: 1; field-sizing: content; resize: none; border: 0; background: transparent;
-  min-width: 0; padding: 5px 4px; height: auto; min-height: 44px; max-height: 180px;
-  line-height: 1.6; outline: none; box-shadow: none;
-}
 #inbox .composer-foot { flex-wrap: nowrap; gap: 4px; align-items: center; }
 #inbox .composer-foot .spacer { flex: 1 1 0; }
 #inbox :is(#quickMode,#quickAdd,#chooseModel,#closeComposer) {
@@ -1083,7 +1065,6 @@ aside.reading #panel {
 }
 
 /* Project navigation and consistent reading rhythm */
-#sidebar .sidebarActions button {white-space:nowrap;font:400 14px/22px var(--sans)}
 #inbox #dispatchOptions button {min-height:36px;font:400 14px/22px var(--sans);border-radius:7px}
 #inbox .composer-foot :is(#quickMode,#chooseModel) {font:500 13.5px/16px var(--sans);align-items:center;gap:6px;white-space:nowrap;padding-inline:8px}
 #inbox .composer-foot #chooseModel .composerModelLabel {
@@ -1094,7 +1075,7 @@ aside.reading #panel {
 #inbox .composer-foot #chooseModel > .agentMark {display:inline-flex;align-items:center;justify-content:center}
 #inbox .composer-foot #chooseModel > svg.ui-down {width:14px;height:14px;translate:0 0.5px}
 #inbox .composer-foot :is(#quickMode,#chooseModel)>svg {display:block;position:static;margin:0;padding:0;width:14px;height:14px;transform:none;align-self:center}
-#inbox .composer-foot button.send {width:34px;height:34px;flex-basis:34px}
+#inbox .composer-foot button.send {width:32px;height:32px;flex-basis:32px}
 #inbox #saveQuick[hidden]{display:none}
 #inbox:has(#directNotice:not([hidden])) #quickMode,#outlineActions #modeSwitch[aria-checked=true]{color:var(--accent)}
 #outlineActions #modeSwitch[aria-checked=true]::after {content:'✓';margin-left:auto}
@@ -1215,8 +1196,7 @@ body:has(#usagePage:not([hidden])) :is(#shell,aside) { visibility: hidden; }
   padding: 48px clamp(24px, 6vw, 84px) 80px;
 }
 #usagePage .prefsSection { max-width: 720px; margin: 0 auto; }
-#usagePage .usageHeaderRow { margin-bottom: 18px; }
-#usagePage .usageHeaderRow h2 { font: 600 26px/1.35 var(--sans); letter-spacing: -.02em; margin: 0; color: var(--ink); }
+
 #usagePage .usageHeroCard { padding: 18px 20px; margin-bottom: 22px; }
 #usagePage .usageBlock { margin: 24px 0; }
 .relayReview{display:grid;gap:10px;padding:16px 18px;margin:18px 0;border:1px solid var(--soft-line);background:var(--soft);border-radius:14px;font-size:14px}
@@ -1301,14 +1281,6 @@ body:has(#usagePage:not([hidden])) :is(#shell,aside) { visibility: hidden; }
   color:var(--muted); padding:0 6px; border-radius:999px; background:var(--soft);
   white-space:nowrap;
 }
-#outline .row .rowAction.directDelete {
-  display:inline-grid; place-items:center; width:28px; height:28px; padding:0;
-  border:0; border-radius:7px; background:transparent; color:var(--muted);
-}
-#outline .row .rowAction.directDelete:hover {
-  background:color-mix(in srgb,var(--warn,#b5472d) 12%,transparent);
-  color:var(--warn,#b5472d);
-}
 #outline .row.compactGoal .goalProgress {margin-left:auto}
 #outline .row.compactGoal .goalProgress[style*="100%"]::before {display:none}
 .goalDraft .goalLead {display:flex;align-items:center;justify-content:space-between;gap:14px;margin:3px 0 8px}
@@ -1374,11 +1346,20 @@ body:has(aside.reviewWide:not([hidden]) #panel.activeBatch) :is(#runPlan,#pauseP
 #outline .quietInbox {display:none!important}
 
 /* One project composer and an inline, non-executing change preview. */
-#inbox {margin:0 0 24px;padding:11px 13px 9px;border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 6px #49371a05}
-#inbox #quick {padding:4px 4px 9px;min-height:40px;max-height:24vh;font:400 15px/24px var(--sans);field-sizing:content}
+#inbox {
+  margin:0 0 20px;padding:11px 13px 9px;border:1px solid var(--line);
+  background:var(--surface);border-radius:16px;box-shadow:0 2px 6px #49371a05
+}
+/* Keep the composer steady through focus and list changes. Only text wraps increase its height. */
+#inbox #quick {
+  display:block;flex:1;width:100%;min-width:0;height:auto;min-height:40px;max-height:max(40px,24vh);
+  padding:4px 4px 9px;background:transparent;border:0;outline:0;box-shadow:none;
+  field-sizing:content;resize:none;font:400 15px/24px var(--sans)
+}
 #inbox .composer-foot button[hidden],#inbox #scopeBar[hidden],#revisionDesk button[hidden] {display:none!important}
 #inbox #quickMode {height:30px;width:30px;padding:0;flex:none}
 #inbox #quickMode svg {width:18px;height:18px}
+#intentHint:empty{display:none}
 #intentHint {font:400 12px/20px var(--sans);color:var(--muted)}
 #editPlan {
   display:inline-grid;place-items:center;width:32px;height:32px;
@@ -1618,17 +1599,6 @@ body button.primary, #modalBody button.primary, #panel button.primary, .bar #run
 /* Slim-track segmented effort slider (细滑分轨) */
 #dispatchOptions .plannerEffort{display:flex;align-items:center;gap:10px;border-top:1px solid var(--soft-line);margin-top:8px;padding:10px 6px 2px}
 #dispatchOptions .plannerEffort[hidden]{display:none}
-#dispatchOptions .plannerEffort .effortValue{min-width:36px;font:600 12px/18px var(--sans);color:var(--ink);white-space:nowrap}
-#dispatchOptions .plannerEffort .effortTrack{position:relative;flex:1;height:22px;background:transparent;display:flex;align-items:center;justify-content:space-between;padding:0;cursor:pointer;touch-action:none;user-select:none}
-#dispatchOptions .plannerEffort .effortTrack::before{content:'';position:absolute;left:6px;right:6px;top:50%;height:4px;transform:translateY(-50%);border-radius:999px;background:var(--line);pointer-events:none}
-#dispatchOptions .plannerEffort .effortFill{position:absolute;left:6px;top:50%;height:4px;max-width:calc(100% - 12px);transform:translateY(-50%);border-radius:999px;background:var(--accent);pointer-events:none;transition:width .14s ease}
-#inbox #dispatchOptions .plannerEffort .effortDot{position:relative;z-index:1;width:18px;height:18px;min-height:18px;padding:0;margin:0;border:0;border-radius:50%;background:transparent;display:grid;place-items:center;cursor:pointer;box-shadow:none}
-#inbox #dispatchOptions .plannerEffort .effortDot::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--surface);border:1.5px solid var(--muted);opacity:.75;transition:transform .14s ease,background .14s ease,border-color .14s ease,opacity .14s ease}
-#inbox #dispatchOptions .plannerEffort .effortDot[aria-checked=true]{background:transparent}
-#inbox #dispatchOptions .plannerEffort .effortDot[aria-checked=true]::before{width:14px;height:14px;background:var(--surface);border:2.5px solid var(--accent);opacity:1;box-shadow:0 1px 4px rgb(0 0 0 / .18)}
-#inbox #dispatchOptions .plannerEffort .effortDot:hover::before{opacity:1;border-color:var(--accent)}
-#inbox #dispatchOptions .plannerEffort .effortDot:disabled{opacity:.35;cursor:default}
-
 .agentMark.agentInitial{font:650 11px/1 var(--sans);letter-spacing:-.3px;width:20px;height:20px;color:var(--accent);border-radius:6px;background:var(--tint)}
 
 #inbox .composer-foot .permButton{
@@ -1640,30 +1610,24 @@ body button.primary, #modalBody button.primary, #panel button.primary, .bar #run
 #inbox .composer-foot .permButton[data-mode=auto]{color:var(--ink);background:var(--soft)}
 #inbox .composer-foot .permButton[data-mode=readonly]{color:light-dark(#2c5d99,#9cc5ff);background:light-dark(#e8f0fa,#243447)}
 #inbox .composer-foot .permButton[data-mode=full]{color:var(--warn,#b5472d);background:color-mix(in srgb,var(--warn,#b5472d) 12%,transparent)}
-#permissionMenu.permPopover{
-  position:fixed;inset:auto;margin:0;padding:6px;width:252px;max-width:calc(100vw - 16px);
-  overflow-x:hidden;overflow-y:auto;max-height:calc(100dvh - 16px);
+.permPopover{
+  position:fixed;inset:auto;margin:0;padding:6px;width:min(292px,calc(100vw - 16px));overflow-y:auto;
   border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);
-  box-shadow:0 12px 32px rgb(0 0 0 / .14)
+  box-shadow:0 12px 32px rgb(0 0 0 / .12)
 }
-#permissionMenu .permGroupLabel{
-  font:600 11px/16px var(--sans);color:var(--muted);padding:4px 10px 2px;letter-spacing:.02em
-}
-#permissionMenu .permDivider{height:1px;background:var(--soft-line);margin:5px 6px}
-#permissionMenu .permOption{
-  display:grid;gap:2px;width:100%;text-align:left;padding:7px 10px;border:0;border-radius:9px;
+.permPopover .permGroupLabel{font:500 11.5px/16px var(--sans);color:var(--muted);padding:7px 11px 4px}
+.permPopover .permDivider{height:1px;background:var(--soft-line);margin:5px 6px}
+.permPopover .permOption{
+  display:grid;gap:2px;width:100%;text-align:left;padding:8px 11px;border:0;border-radius:9px;
   background:transparent;color:var(--ink);box-shadow:none;white-space:normal;cursor:pointer
 }
-#permissionMenu .permOption:hover{background:var(--soft)}
-#permissionMenu .permOption[aria-pressed=true]{background:var(--tint)}
-#permissionMenu .permOption[data-mode=readonly][aria-pressed=true]{background:light-dark(#e8f0fa,#243447)}
-#permissionMenu .permOption[data-mode=full][aria-pressed=true]{background:color-mix(in srgb,var(--warn,#b5472d) 12%,transparent)}
-#permissionMenu .permOptionHead{display:flex;align-items:center;gap:7px;font:500 13px/18px var(--sans);min-width:0}
-#permissionMenu .permOptionHead strong{font-weight:600;white-space:nowrap}
-#permissionMenu .permOptionHead .ui-check{margin-left:auto;flex:none}
-#permissionMenu .permOption[data-mode=readonly] .permOptionHead{color:light-dark(#2c5d99,#9cc5ff)}
-#permissionMenu .permOption[data-mode=full] .permOptionHead{color:var(--warn,#b5472d)}
-#permissionMenu .permOption small{font:400 11.5px/16px var(--sans);color:var(--muted);padding-left:21px;white-space:normal}
+.permPopover .permOption:hover{background:var(--soft)}
+.permPopover .permOption[aria-pressed=true] .permOptionHead{color:var(--accent)}
+.permPopover .permOptionHead{display:flex;align-items:center;gap:8px;font:500 13px/18px var(--sans);min-width:0}
+.permPopover .permOptionHead strong{font-weight:500}
+.permPopover .permOptionHead .ui-check{color:currentColor}
+.permPopover .permOptionHead .ui-check,.permPopover .permOptionHead small{margin-left:auto;flex:none}
+.permPopover .permOption small{font:400 11.5px/16px var(--sans);color:var(--muted);white-space:normal}
 @media(max-width:520px){#inbox .composer-foot .permButton span{display:none}}
 
 /* Top-bar execution drawer status pill & drawer visual unification */
@@ -1714,9 +1678,6 @@ aside.reviewWide #panel > .meta .accessBadge.readonly{
 
 /* Custom step model picker popover (replaces native OS select) */
 /* Unified, calm Task Panel & collapsed acceptance criteria */
-#outline .emptyOutlineHint{
-  margin:36px auto 16px;padding:8px 0;font:400 13.5px/22px var(--sans);color:var(--muted)
-}
 #outline .row.criteriaFoldRow{
   min-height:28px;padding:2px 6px 4px calc(var(--depth,1) * 22px + 20px)
 }
@@ -1792,7 +1753,6 @@ aside.reviewWide #panel > .meta .accessBadge.readonly{
 #sidebar .sidebarPrimary{
   padding:7px 11px;font:500 13px/20px var(--sans);color:var(--ink);border-radius:10px 0 0 10px
 }
-#sidebar #projectActions summary{border-radius:0 10px 10px 0;width:33px}
 #sidebar .projectsHead{
   margin-top:4px;padding:0 2px 4px 8px;
 }
@@ -1803,9 +1763,9 @@ aside.reviewWide #panel > .meta .accessBadge.readonly{
   border-radius:9px;padding:6px 10px;background:var(--surface);border:1px solid var(--soft-line);
   margin:2px 0 8px;font:400 12.5px/18px var(--sans)
 }
-#sidebar #projectList{display:flex;flex-direction:column;gap:2px;margin:2px 0 8px}
+#sidebar #projectList{display:flex;flex-direction:column;gap:1px;margin:2px -11px 8px;padding:0 4px 0 11px;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;scrollbar-width:thin}
 #sidebar #projectList .projectRow{
-  padding:7px 10px;min-height:34px;border-radius:9px;gap:9px;
+  padding:5px 9px;min-height:32px;margin:0;border-radius:8px;gap:9px;
   font:450 13.5px/20px var(--sans);color:light-dark(#5c534a,#b6b3ae);
   border:1px solid transparent;transition:background .12s ease,color .12s ease,border-color .12s ease
 }
@@ -1816,8 +1776,8 @@ aside.reviewWide #panel > .meta .accessBadge.readonly{
   background:var(--surface);color:var(--ink);font-weight:500;
   border-color:var(--soft-line);box-shadow:0 1px 3px rgb(0 0 0 / .05)
 }
-#sidebar #projectList .projectRow .uiIcon{width:15px;height:15px;opacity:.7}
-#sidebar #projectList .projectRow[aria-current] .uiIcon{opacity:1;color:var(--accent)}
+#sidebar #projectList .projectRow > .uiIcon{width:15px;height:15px;opacity:.7}
+#sidebar #projectList .projectRow[aria-current] > .uiIcon{opacity:1;color:var(--accent)}
 #sidebar .projectDivider{height:1px;background:var(--soft-line);margin:6px 8px}
 #sidebar .sidebarFoot{
   margin-top:auto;padding:10px 2px 0;border-top:1px solid var(--soft-line);gap:6px
@@ -1903,17 +1863,16 @@ aside.reviewWide .drawerHeadActions{display:flex;align-items:center;gap:4px}
 dialog:has(.drawerInspectWrap){width:min(820px,calc(100vw - 32px))}
 .drawerInspectWrap{min-width:0}
 .inspectTools{display:flex;align-items:center;gap:4px;margin-bottom:10px}
-.inspectTab,.inspectCopy .uiIconButton{
+.inspectCopy .uiIconButton{
   border:0;background:transparent;color:var(--muted);border-radius:8px;
   height:30px;padding:0 10px;font:500 13px/20px var(--sans)
 }
-.inspectTab[aria-pressed=true],.inspectTab:hover,.inspectCopy .uiIconButton:hover{
+.inspectCopy .uiIconButton:hover{
   background:var(--soft);color:var(--ink)
 }
 .inspectCopy{margin-left:auto}
 .inspectCopy .uiIconButton{display:grid;place-items:center;width:30px;padding:0}
 .inspectLimit{display:block;margin-bottom:6px;color:var(--muted)}
-.inspectLimit:has(+ [hidden]),.inspectPre[hidden]{display:none}
 .drawerInspectWrap .inspectPre{
   box-sizing:border-box;width:100%;height:min(56vh,540px);margin:0;padding:14px 16px;
   border:1px solid var(--soft-line);border-radius:12px;background:var(--soft);color:var(--ink);
@@ -2002,28 +1961,7 @@ dialog:has(.drawerInspectWrap){width:min(820px,calc(100vw - 32px))}
 .transcript .chatMsgBody code{font:12.5px var(--mono)}
 
 /* Unified modern sidebar project context menu */
-#projectMenu.projectMenu{
-  padding:5px;border-radius:12px;border:1px solid var(--line);background:var(--surface);
-  box-shadow:0 12px 32px rgb(0 0 0 / .14);min-width:176px
-}
-#projectMenu.projectMenu button{
-  display:flex;align-items:center;width:100%;min-height:33px;padding:6px 10px;
-  border:0;border-radius:8px;background:transparent;color:var(--ink);
-  font:450 13px/19px var(--sans);text-align:left;cursor:pointer;box-shadow:none
-}
-#projectMenu.projectMenu button:hover{background:var(--soft)}
-#projectMenu.projectMenu button.removeProject{color:var(--warn,#b5472d);margin-top:2px}
-#projectMenu.projectMenu button.removeProject:hover{background:color-mix(in srgb,var(--warn,#b5472d) 10%,transparent)}
-
 /* Delivery Success Card, Token/Cache Hit Pill & Metrics Pane */
-:is(aside.reviewWide,#taskStage) #panel > .meta .usageMeterPill{
-  display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border:1px solid var(--soft-line);
-  border-radius:999px;background:var(--surface);color:var(--ink);font:500 11.5px/17px var(--sans);
-  font-variant-numeric:tabular-nums;cursor:pointer;box-shadow:none;transition:background .12s ease,border-color .12s ease
-}
-:is(aside.reviewWide,#taskStage) #panel > .meta .usageMeterPill:hover{
-  background:var(--tint);border-color:color-mix(in srgb,var(--accent) 32%,var(--line));color:var(--accent)
-}
 :is(aside.reviewWide,#taskStage) #panel > .meta .runState.completed,
 :is(aside.reviewWide,#taskStage) #panel > .meta .runState.merged{
   background:light-dark(#e7f4ec,#1e3328);color:light-dark(#246b47,#7fd4a4)
@@ -2269,31 +2207,49 @@ dialog:has(.drawerInspectWrap){width:min(820px,calc(100vw - 32px))}
 
 /* Top-layer menu, clean borderless centered empty state & crisp quota ring */
 #shell[data-boot="loading"] main > *{visibility:hidden}
-#projectMenu.projectMenu{z-index:200}
 .pageHeading{display:none!important}
+.workArea:has(#consoleStage:not([hidden])){container:project-area / inline-size}
 .workArea:has(#inbox:not([hidden])) main{padding-top:18px}
+@container project-area (width >= 1200px){
+  .workArea main{
+    --project-composer-width:clamp(760px,50cqw,880px);
+    max-width:var(--project-composer-width)
+  }
+  #consoleStage:not(.startingTask,.inDiscussion):has(#inbox:not([hidden])){
+    padding-top:clamp(0px,7vh - 44px,40px)
+  }
+  #consoleStage #inbox{padding-block:9px 7px}
+  #consoleStage #inbox #quick{min-height:30px;padding-block:2px 4px}
+  #consoleStage #inbox .composer-foot{padding-top:1px}
+}
 .workspace:has(#outline .emptyWorkspaceCard) > section > .bar{display:none!important}
 .quotaSvg .quotaTrack{stroke:light-dark(#d4cabd,#4a4e58);stroke-width:2.5}
 .quotaSvg .quotaArc{stroke-width:2.5}
 
-/* Borderless Centered Empty Workspace Prompt (图一) */
-#outline .emptyWorkspaceCard{
-  display:grid;justify-items:center;text-align:center;gap:8px;
-  width:100%;max-width:620px;margin:38px auto 16px;padding:12px 8px;
-  border:0;border-radius:0;background:transparent
+/* Suggested tasks sit directly below the project composer. */
+#outline:has(>.emptyWorkspaceCard){margin:0;padding:0}
+#outline .emptyWorkspaceCard{display:flex;justify-content:center;width:100%}
+.emptyQuickChips{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(100%,360px);gap:8px
 }
-#outline .emptyWorkspaceCard strong{font:600 15.5px/22px var(--sans);color:var(--ink);letter-spacing:-.01em}
-#outline .emptyWorkspaceCard p{margin:0;max-width:460px;font:400 13px/1.65 var(--sans);color:var(--muted)}
-.emptyQuickChips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:10px}
-.emptyQuickChip{
-  border:1px solid var(--line);border-radius:999px;padding:6px 13px;
-  background:var(--surface);color:var(--ink);font:450 12.5px/18px var(--sans);
-  cursor:pointer;box-shadow:0 1px 2px rgb(0 0 0 / .03);
-  transition:border-color .13s ease,background .13s ease,color .13s ease,transform .12s ease
+#outline .emptyQuickChip{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:0;
+  height:35px;padding:0 9px;border:1px solid var(--soft-line);border-radius:10px;
+  background:color-mix(in srgb,var(--surface) 64%,transparent);box-shadow:none;
+  color:var(--ink);font:500 13px/18px var(--sans);cursor:pointer;white-space:nowrap;
+  transition:background-color .13s,color .13s,border-color .13s
 }
-.emptyQuickChip:hover{
-  background:var(--tint);border-color:color-mix(in srgb,var(--accent) 34%,var(--line));color:var(--accent);
-  transform:translateY(-1px)
+#outline .emptyQuickChip svg{color:var(--accent);flex:none}
+#outline .emptyQuickChip:hover{
+  color:var(--accent);background:var(--tint);border-color:color-mix(in srgb,var(--accent) 25%,var(--line))
+}
+#outline .emptyQuickChip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@container workspace (width < 360px){
+  .emptyQuickChips{gap:5px}
+  #outline .emptyQuickChip{gap:4px;padding-inline:3px;font-size:12px}
+}
+@container workspace (width < 280px){
+  #outline .emptyQuickChip svg{display:none}
 }
 
 /* Confirmation Card: recessed acceptance criteria card & non-overlapping menu (图四) */
@@ -2392,18 +2348,22 @@ aside.reviewWide > .drawerhead{
 }
 .sidePreviewWrap .previewFrameWrap{flex:1;height:auto;min-height:360px}
 
-/* 2. Modern Inline File Links (IDE Style with Colored Micro-Badges) */
+/* Inline links use the same ink for text and outline icons. */
 .prose .fileLink,
 .flowBody .fileLink,
 #panel .prose .fileLink,
 .docView .fileLink{
-  display:inline-flex;align-items:center;gap:4px;
-  padding:0 1px;margin:0 1px;border:0!important;border-radius:5px;
+  display:inline;
+  padding:1px 3px;margin:0 1px;border:0!important;border-radius:5px;
   background:transparent!important;box-shadow:none!important;
-  color:light-dark(#215ea2,#7bb6ff)!important;
-  font:inherit;text-decoration:none!important;
-  vertical-align:bottom;cursor:pointer;white-space:nowrap;max-width:100%;
+  color:light-dark(#0669ce,#82bdff)!important;
+  font:inherit;line-height:inherit;text-decoration:none!important;
+  vertical-align:baseline;cursor:pointer;white-space:normal;max-width:100%;
   transition:background .12s ease,color .12s ease
+}
+.fileLink .fileLinkIcon,
+.fileLink img.readerIcon{
+  display:inline-block;width:14px;height:14px;object-fit:contain;vertical-align:-0.18em;margin-right:3px
 }
 .prose .fileLink:hover,
 .flowBody .fileLink:hover,
@@ -2440,8 +2400,7 @@ aside.reviewWide > .drawerhead{
 
 /* 4. Elevated Usage & Quotas Page (#usagePage) */
 #usagePage .prefsSection{max-width:740px}
-#usagePage .usageHeaderRow{margin-bottom:20px}
-#usagePage .usageHeaderRow h2{font:600 25px/1.35 var(--sans);letter-spacing:-.025em}
+
 #usagePage .usageCard{
   padding:4px 20px;
   box-shadow:0 1px 2px light-dark(#3b2b1a08,#0004),0 6px 20px light-dark(#3b2b1a05,#0002)
@@ -2481,26 +2440,43 @@ aside.reviewWide > .drawerhead{
 }
 .workTabs::-webkit-scrollbar{display:none}
 .taskTabList{
-  display:flex;align-items:center;gap:4px;flex:1;min-width:0;
-  overflow-x:auto;scrollbar-width:none;padding-right:10px
+  display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;
+  overflow-x:auto;scrollbar-width:none;padding-right:4px
 }
 .taskTabList::-webkit-scrollbar{display:none}
 .taskTabList:not(:empty){
-  padding-left:8px;margin-left:4px;border-left:1px solid var(--soft-line)
+  position:relative;padding-left:10px;margin-left:4px
 }
-.workTab.pinned{
-  display:inline-flex;align-items:center;gap:7px;flex:none;
-  height:30px;padding:0 10px;border-radius:8px;
-  border:1px solid transparent;background:transparent;color:var(--muted);
-  font:500 13px/20px var(--sans);cursor:pointer;box-shadow:none;
-  transition:background .13s ease,color .13s ease,border-color .13s ease
+.taskTabList:not(:empty)::before{
+  content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:1px;height:16px;background:var(--soft-line)
 }
-.workHeader .workTab.pinned:hover{background:var(--soft);color:var(--ink)}
-.workHeader .workTab.pinned[aria-selected=true]{
-  background:light-dark(#f2ede6,#292b32)!important;color:var(--ink)!important;font-weight:600;
-  border-color:transparent!important;box-shadow:none!important
+.workHeader #consoleTab{
+  display:inline-flex;align-items:center;gap:7px;flex:none;min-width:0;max-width:min(50%,244px);
+  height:30px;min-height:30px;padding:0 9px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--muted);
+  font:500 13px/20px var(--sans);cursor:pointer;box-shadow:none;box-sizing:border-box;
+  transition:background .13s ease,border-color .13s ease,color .13s ease
 }
-.workTab.pinned .folderIcon{width:15px;height:15px;flex:none}
+.workHeader #consoleTab[aria-selected=true]{
+  background:var(--surface);border-color:var(--soft-line);color:var(--ink);
+  box-shadow:0 1px 2px light-dark(#3b2b1a0b,#0004)
+}
+.workHeader #consoleTab:is(:hover,:focus-visible,[aria-expanded=true]){
+  background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)
+}
+.workHeader #consoleTab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#consoleTab>.uiIcon,#consoleRunBadge{flex:none}
+#workTabs #consoleTab:has(#projectOptions:not([hidden])){padding-right:4px}
+#consoleTab #projectOptions:not([hidden]){
+  display:inline-flex;align-items:center;justify-content:center;flex:none;height:100%;width:23px;
+  margin-left:-4px;color:var(--muted)
+}
+#consoleTab #projectOptions svg{transition:transform .14s ease;pointer-events:none}
+#consoleTab[aria-expanded=true] #projectOptions svg{transform:rotate(180deg);color:var(--ink)}
+@container (max-width:600px){
+  #workTabs #consoleTab:has(~ #taskTabList:not(:empty)){padding-inline:7px;gap:5px}
+  #consoleTab:has(~ #taskTabList:not(:empty)) #projectName{display:none}
+}
 .workTabBadge{
   display:inline-flex;align-items:center;justify-content:center;
   min-width:17px;height:17px;padding:0 5px;border-radius:999px;
@@ -2511,7 +2487,7 @@ aside.reviewWide > .drawerhead{
 
 .workHeader .workTab.taskTab{
   display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;min-width:104px;max-width:184px;
-  height:30px;padding:0 4px 0 9px;border-radius:8px;
+  height:30px;min-height:30px;padding:0 4px 0 9px;border-radius:8px;box-sizing:border-box;
   border:1px solid transparent;background:transparent;color:var(--muted);
   transition:background .13s ease,border-color .13s ease,color .13s ease
 }
@@ -2523,7 +2499,7 @@ aside.reviewWide > .drawerhead{
 .workHeader .workTabBtn{
   display:inline-flex;align-items:center;gap:7px;flex:1;min-width:0;height:100%;
   padding:0;border:0;background:transparent!important;color:inherit;
-  font:450 12.5px/18px var(--sans);text-align:left;cursor:pointer;box-shadow:none!important
+  font:500 13px/20px var(--sans);text-align:left;cursor:pointer;box-shadow:none!important
 }
 .workHeader .workTab.taskTab.active .workTabBtn{color:var(--ink)!important;font-weight:600}
 .workTabLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -2555,16 +2531,11 @@ aside.reviewWide > .drawerhead{
 /* 2. Antigravity-Style Desktop 3-Column True Split Pane */
 @media (min-width: 980px){
   #shell:has(> #auxAside:not([hidden])){
-    grid-template-columns:var(--sidebar-width) minmax(0,1fr) clamp(320px,var(--flow-width,460px),74vw)
+    --center-min:380px;
+    grid-template-columns:var(--sidebar-width) minmax(0,1fr) clamp(320px,var(--flow-width,460px),calc(100% - var(--sidebar-width) - var(--center-min)))
   }
   #shell.sidebarClosed:has(> #auxAside:not([hidden])){
-    grid-template-columns:minmax(0,1fr) clamp(320px,var(--flow-width,460px),76vw)
-  }
-  #shell:has(> #auxAside.reviewExpanded:not([hidden])){
-    grid-template-columns:var(--sidebar-width) minmax(0,1fr) clamp(520px,56vw,840px)
-  }
-  #shell.sidebarClosed:has(> #auxAside.reviewExpanded:not([hidden])){
-    grid-template-columns:minmax(0,1fr) clamp(520px,58vw,900px)
+    grid-template-columns:minmax(0,1fr) clamp(320px,var(--flow-width,460px),calc(100% - var(--center-min)))
   }
   #shell > #auxAside:not([hidden]){
     position:sticky;top:0;right:auto;bottom:auto;height:100dvh;width:auto!important;
@@ -2600,11 +2571,15 @@ aside.reviewWide > .drawerhead{
   position:relative;display:flex;flex-direction:column;flex:1;min-height:0;
   --gutter:20px
 }
-.taskStageTop{
-  position:absolute;top:0;right:0;z-index:25;display:flex;align-items:center;gap:4px
+.taskStageTop{display:flex;align-items:flex-start;gap:12px;flex:none;min-width:0;padding-top:2px}
+.taskStageTop:not(:has(h2)){display:none}
+.taskStageActions{display:flex;align-items:center;flex:none;gap:4px;margin-left:auto}
+.taskStageActions:empty{display:none}
+.taskStageActions > button,.workHeader > .iconButton,.drawerHeadActions > button{flex:none}
+#toolsToggle{flex:0 0 31px;min-width:31px;aspect-ratio:1}
+@container (max-width:480px){
+  #taskStage #panel > .meta{flex-wrap:wrap}
 }
-.taskStageTop:not(:has(*)){display:none}
-.taskStageActions{display:flex;align-items:center;gap:4px}
 .taskStageActions .reviewMoreActions{position:relative;order:0}
 .taskStageActions .reviewMoreActions summary{
   display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:8px;
@@ -2628,22 +2603,21 @@ aside.reviewWide > .drawerhead{
   display:flex;flex-direction:column;flex:1;min-height:0;width:100%;
   padding:2px 0 0;background:transparent
 }
-#taskStage #panel > h2{
-  font:600 19px/1.4 var(--sans);letter-spacing:-.015em;margin:0 40px 4px 0;
-  flex:none;color:var(--ink);cursor:pointer;overflow:hidden;
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
+#taskStage .taskStageTop > h2{
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0
 }
-#taskStage:has(.planStopBtn) #panel > h2{margin-right:92px}
-#taskStage #panel > h2.fullTitle{display:block;max-height:20vh;overflow:auto}
+#taskStage .taskStageTop:has(.taskStageActions:empty){
+  padding:0;min-height:0;height:0;overflow:hidden
+}
 #taskStage #panel > .meta{
-  margin:2px 0 6px;padding-bottom:8px;flex:none;gap:6px 8px;
+  margin:0 0 2px;padding:6px 2px 8px;flex:none;gap:6px 8px;
   border-bottom:1px solid var(--soft-line)
 }
 #taskStage #panel > .meta .elapsed{flex:none;margin-left:auto;padding-right:4px;white-space:nowrap}
 #taskStage #panel .drawerTabs{padding:6px 0 8px}
 #taskStage #panel .drawerTabs[hidden]{display:none!important}
 #taskStage #panel .flowBody{
-  flex:1;min-height:0;overflow:auto;margin-inline:0;padding:10px 4px 32px;scroll-padding-bottom:32px;
+  flex:1;min-height:0;overflow:auto;margin-inline:0;padding:16px 4px 32px;scroll-padding-bottom:32px;
   scrollbar-width:thin;scrollbar-gutter:stable
 }
 #taskStage #panel .flowBody .prose{font:400 14.5px/1.75 var(--sans)}
@@ -2665,43 +2639,54 @@ aside.reviewWide > .drawerhead{
   display:flex;align-items:center;gap:6px;flex-wrap:wrap;
   margin:0 0 8px!important;padding:0;border:0
 }
-#taskStage #panel .drawerFeedback .drawerFollowup{
-  display:block!important;margin:0;padding:12px 14px 10px;
+#taskStage #panel .drawerFeedback .drawerFollowup{display:block!important;margin:0}
+/* Share the task composer only while the project or computer is in conversation. */
+#taskStage #panel .drawerFeedback .drawerFollowup,
+#consoleStage:is(.inDiscussion,.hubChat) #inbox:not([hidden]){
+  padding:12px 14px 10px;
   background:var(--surface);border:1px solid var(--line);border-radius:18px;
   box-shadow:0 4px 18px light-dark(#3b2b1a0e,#0006);
   transition:border-color .14s ease,box-shadow .14s ease
 }
-#taskStage #panel .drawerFeedback .drawerFollowup:focus-within{
+#taskStage #panel .drawerFeedback .drawerFollowup:focus-within,
+#consoleStage:is(.inDiscussion,.hubChat) #inbox:focus-within{
   border-color:light-dark(#bd8e75,#ac8874);
   box-shadow:var(--focus)
 }
-#taskStage #panel .drawerFeedback .drawerFollowup textarea.drawerCommand{
+#taskStage #panel .drawerFeedback .drawerFollowup textarea.drawerCommand,
+#consoleStage:is(.inDiscussion,.hubChat) #inbox #quick{
   display:block;width:100%;box-sizing:border-box;
   margin:0;padding:3px 4px 9px;border:0!important;outline:0!important;box-shadow:none!important;
   resize:none!important;background:transparent;
   min-height:36px;height:auto;max-height:22vh;field-sizing:content;
-  font:400 14.5px/22px var(--sans);color:var(--ink)
+  font:400 var(--chat-size,16px)/1.6 var(--sans);color:var(--ink)
 }
-#taskStage #panel .drawerFeedback .drawerFollowup .flowTools{
+#taskStage #panel .drawerFeedback .drawerFollowup .flowTools,
+#consoleStage:is(.inDiscussion,.hubChat) #inbox .composer-foot{
   display:flex;align-items:center;gap:6px;padding-top:2px;margin:0
 }
-#taskStage #panel .drawerFeedback .drawerFollowup .flowAdd{
+#taskStage #panel .drawerFeedback .drawerFollowup .flowAdd,
+#consoleStage.inDiscussion #inbox #quickMode:not([hidden]){
   display:inline-grid;place-items:center;width:30px;height:30px;padding:0;
   border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer
 }
 #taskStage #panel .drawerFeedback .drawerFollowup .flowAdd:hover{background:var(--soft);color:var(--ink)}
-#taskStage #panel .drawerFeedback .drawerFollowup .flowModel{
+#taskStage #panel .drawerFeedback .drawerFollowup .flowModel,
+#consoleStage:is(.inDiscussion,.hubChat) #inbox :is(#chooseModel,#controlModel):not([hidden]){
   display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;
   border:0;border-radius:8px;background:transparent;color:var(--ink);
   font:500 13px/18px var(--sans);cursor:pointer
 }
-#taskStage #panel .drawerFeedback .drawerFollowup .flowModel:hover{background:var(--soft)}
-#taskStage #panel .drawerFeedback .drawerFollowup .flowSend{
+#taskStage #panel .drawerFeedback .drawerFollowup .flowModel:hover,
+#consoleStage:is(.inDiscussion,.hubChat) #inbox :is(#chooseModel,#controlModel):hover{background:var(--soft)}
+#taskStage #panel .drawerFeedback .drawerFollowup .flowSend,
+#consoleStage:is(.inDiscussion,.hubChat) #inbox .composer-foot .send{
   margin-left:0;display:inline-grid;place-items:center;width:32px;height:32px;padding:0;
   border:0;border-radius:999px;background:light-dark(#262422,#ece8e1);color:light-dark(#faf8f4,#1a1b1e);
   cursor:pointer;transition:opacity .12s ease,background .12s ease
 }
-#taskStage #panel .drawerFeedback .drawerFollowup .flowSend:disabled{
+#taskStage #panel .drawerFeedback .drawerFollowup .flowSend:disabled,
+#consoleStage:is(.inDiscussion,.hubChat) #inbox .composer-foot .send:disabled{
   background:light-dark(#ece6de,#32343b);color:var(--muted);opacity:.7;cursor:default
 }
 
@@ -2713,47 +2698,44 @@ aside.reviewWide > .drawerhead{
 #panel .processTimeline .processNote{margin:0;color:var(--ink)}
 #panel .processNote > :first-child{margin-top:0}
 #panel .processNote > :last-child{margin-bottom:0}
-#panel .flowBody .processTimeline :is(.toolList,.toolItem),#panel .earlierProcess{
+:is(#panel,#discussion,#controlHub) .flowBody .processTimeline :is(.toolList,.toolItem),:is(#panel,#discussion,#controlHub) .earlierProcess{
   min-width:0;margin:0;padding:0;border:none;background:transparent;box-shadow:none
 }
-#panel .flowBody .processTimeline :is(.toolList,.toolItem) > summary,
-#panel .flowBody .earlierProcess > summary{
+:is(#panel,#discussion,#controlHub) .flowBody .processTimeline :is(.toolList,.toolItem) > summary,
+:is(#panel,#discussion,#controlHub) .flowBody .earlierProcess > summary{
   display:flex;align-items:center;gap:7px;min-height:29px;width:fit-content;max-width:100%;
   padding:0;border:0;box-shadow:none;background:transparent;color:var(--muted);
   font:400 13px/19px var(--sans);cursor:pointer;list-style:none;transition:color .13s
 }
-#panel .flowBody .processTimeline summary::before,#panel .earlierProcess > summary::before{display:none}
-#panel .processTimeline summary::-webkit-details-marker,#panel .earlierProcess summary::-webkit-details-marker{display:none}
-#panel .flowBody .processTimeline summary:hover,#panel .flowBody .earlierProcess > summary:hover{color:var(--ink)}
-#panel .flowBody .processTimeline summary svg:not(.ui-failed){flex:none;color:inherit;stroke:currentColor}
-#panel .flowBody .processTimeline summary .ui-failed{stroke:currentColor;color:light-dark(#b54738,#ed9288)}
-#panel .processTimeline details[open] > summary > .ui-right,#panel .earlierProcess[open] > summary > .ui-right{transform:rotate(90deg)}
-#panel .toolBranch{border-left:1px solid var(--soft-line);padding-left:15px;margin:4px 0 2px 7px;min-width:0}
-#panel .flowBody .processTimeline .toolItem > summary{font-size:12.5px;width:100%}
-#panel .flowBody .processTimeline .toolItem pre{margin:4px 0 8px;padding:10px 12px;border-radius:8px;background:var(--soft);font:400 12px/1.65 var(--mono);user-select:text}
-#panel .waitingThought{display:block;font:400 14.5px/1.75 var(--sans);color:var(--muted)}
+:is(#panel,#discussion,#controlHub) .flowBody .processTimeline summary::before,:is(#panel,#discussion,#controlHub) .earlierProcess > summary::before{display:none}
+:is(#panel,#discussion,#controlHub) .processTimeline summary::-webkit-details-marker,:is(#panel,#discussion,#controlHub) .earlierProcess summary::-webkit-details-marker{display:none}
+:is(#panel,#discussion,#controlHub) .flowBody .processTimeline summary:hover,:is(#panel,#discussion,#controlHub) .flowBody .earlierProcess > summary:hover{color:var(--ink)}
+:is(#panel,#discussion,#controlHub) .flowBody .processTimeline summary svg:not(.ui-failed){flex:none;color:inherit;stroke:currentColor}
+:is(#panel,#discussion,#controlHub) .flowBody .processTimeline summary .ui-failed{stroke:currentColor;color:light-dark(#b54738,#ed9288)}
+:is(#panel,#discussion,#controlHub) .processTimeline details[open] > summary > .ui-right,:is(#panel,#discussion,#controlHub) .earlierProcess[open] > summary > .ui-right{transform:rotate(90deg)}
+:is(#panel,#discussion,#controlHub) .toolBranch{border-left:1px solid var(--soft-line);padding-left:15px;margin:4px 0 2px 7px;min-width:0}
+:is(#panel,#discussion,#controlHub) .flowBody .processTimeline .toolItem > summary{font-size:12.5px;width:100%}
+:is(#panel,#discussion,#controlHub) .flowBody .processTimeline .toolItem pre{margin:4px 0 8px;padding:10px 12px;border-radius:8px;background:var(--soft);font:400 12px/1.65 var(--mono);user-select:text}
+:is(#panel,#discussion,#controlHub) .waitingThought{display:block;font:400 14.5px/1.75 var(--sans);color:var(--muted)}
 @media(prefers-reduced-motion:no-preference){
-  #panel .waitingThought{animation:thoughtFade 1.5s ease-in-out infinite alternate}
+  :is(#panel,#discussion,#controlHub) .waitingThought{animation:thoughtFade 1.5s ease-in-out infinite alternate}
   @keyframes thoughtFade{to{opacity:.62}}
 }
 
 .stepRail{
-  display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;
-  padding:2px 0 10px;margin-bottom:4px
+  display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none;
+  padding:0 0 5px;max-width:100%;overscroll-behavior-inline:contain
 }
 .stepRail::-webkit-scrollbar{display:none}
-.stepPill{
-  display:inline-flex;align-items:center;gap:6px;flex:none;height:30px;padding:0 11px;
-  border-radius:999px;border:1px solid var(--soft-line);background:var(--surface);
-  color:var(--muted);font:500 12px/18px var(--sans);cursor:pointer;box-shadow:none;
-  max-width:220px;transition:background .12s ease,border-color .12s ease,color .12s ease
+.stepRail .stepPill{
+  display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;height:25px;padding:0 7px;
+  border:0;border-radius:6px;background:transparent;box-shadow:none;
+  color:var(--muted);font:400 12px/18px var(--sans);cursor:pointer;max-width:150px
 }
-.stepPill:hover{background:var(--soft);color:var(--ink)}
-.stepPill[aria-selected=true]{
-  background:var(--tint);border-color:color-mix(in srgb,var(--accent) 36%,var(--line));
-  color:var(--accent);font-weight:600
-}
-.stepPill .agentMark,.stepPill .agentMark img{width:14px;height:14px;flex:none}
+.stepRail .stepPill:hover{background:var(--soft);color:var(--ink)}
+.stepRail .stepPill[aria-selected=true]{background:var(--tint);color:var(--accent);font-weight:550}
+.stepRail .stepPill .workTabDot{width:5px;height:5px;flex:none}
+.stepRail .stepPill:focus-visible{outline-offset:-2px}
 .stepPill .workTabDot[data-state=pending]{background:light-dark(#96989d,#95989f)}
 .stepPill .workTabDot[data-state=running]{background:light-dark(#2563eb,#76aaff);box-shadow:0 0 0 3px light-dark(#2563eb20,#76aaff30)}
 .stepPillText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -3080,7 +3062,17 @@ dialog.summaryDialog.publishDialog{padding:11px;width:min(428px,calc(100vw - 28p
 .publishAction:enabled:is(:hover,:focus-visible) kbd{background:var(--line);color:var(--ink)}
 .publishLabel{display:grid;gap:6px;margin:14px 0;font:500 14px/20px var(--sans)}
 .summaryDialog[aria-busy=true]{cursor:progress}
-.summaryDialog[aria-busy=true]::after{content:"";display:block;position:absolute;inset:0 0 auto;height:2px;background:var(--accent)}
+.summaryDialog button[aria-busy=true]{position:relative;cursor:progress;opacity:.78}
+.summaryDialog button[aria-busy=true] kbd{visibility:hidden}
+.summaryDialog button.gitCommitBtn[aria-busy=true]:disabled{
+  background:light-dark(#262729,#eeedeb);color:light-dark(#fff,#191b1d);opacity:.85
+}
+.summaryDialog button[aria-busy=true]::after{
+  content:"";position:absolute;right:12px;top:50%;margin-top:-7px;width:14px;height:14px;
+  border:2px solid currentColor;border-right-color:transparent;border-radius:50%;box-sizing:border-box;animation:qrSpin .8s linear infinite
+}
+.summaryDialog .summaryMore[aria-busy=true]::after{right:calc(100% + 4px)}
+@media(prefers-reduced-motion:reduce){.summaryDialog button[aria-busy=true]::after{animation:none}}
 .publishDialog .summaryError:not(:empty){padding:0 9px 5px}
 .summaryText{font:400 13px/1.6 var(--mono);max-height:48vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .gitStatusTag.st-u{background:light-dark(#e3f5ea,#1c3829);color:light-dark(#22744a,#78d4a0);font-family:var(--sans);font-size:10px}
@@ -3405,13 +3397,13 @@ dialog.summaryDialog.publishDialog{padding:11px;width:min(428px,calc(100vw - 28p
 .changeSummaryInfo svg{color:var(--muted);flex:none}
 .changeSummaryInfo strong{font-weight:600}
 .changeSummaryActions{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
-:is(.changeReviewBtn,.changeUndoBtn){
+:is(.changeReviewBtn,.changeIndepReviewBtn,.changeUndoBtn){
   display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 12px;
   border:1px solid var(--line);border-radius:999px;background:var(--soft);
   color:var(--ink);font:500 12.5px/18px var(--sans);cursor:pointer;box-shadow:none;
   transition:background .12s ease,border-color .12s ease,color .12s ease
 }
-:is(.changeReviewBtn,.changeUndoBtn):hover{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 32%,var(--line));color:var(--accent)}
+:is(.changeReviewBtn,.changeIndepReviewBtn,.changeUndoBtn):hover{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 32%,var(--line));color:var(--accent)}
 .changeMergeBtn{
   display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 13px;
   border:0;border-radius:999px;background:light-dark(#262422,#ece8e1);color:light-dark(#faf8f4,#1a1b1e);
@@ -3652,15 +3644,12 @@ dialog.summaryDialog.publishDialog{padding:11px;width:min(428px,calc(100vw - 28p
 .taskFilterPill.tagPill.active{
   background:var(--tint);border-color:color-mix(in srgb,var(--accent) 32%,var(--line));color:var(--accent)
 }
-.taskFilterSep{
-  width:1px;height:14px;background:var(--soft-line);margin:0 3px;flex:none
-}
-.goalGroupTagChip{
+.taskTagChip{
   display:inline-flex;align-items:center;height:21px;padding:0 8px;border:1px solid transparent;
   border-radius:999px;background:var(--tint);color:var(--accent);
   font:500 11px/16px var(--sans);cursor:pointer;box-shadow:none
 }
-.goalGroupTagChip:hover,.goalGroupTagChip.active{
+.taskTagChip:hover,.taskTagChip.active{
   border-color:color-mix(in srgb,var(--accent) 36%,var(--line))
 }
 .filterEmptyHint{
@@ -3863,6 +3852,7 @@ aside.reviewWide #panel .jumpLatest:hover{
   transform:translateY(-1px)
 }
 #toast{
+  display:flex;align-items:center;
   background:light-dark(#242220,#262932);
   color:light-dark(#faf8f4,#f1f2f6);
   border:1px solid light-dark(transparent,#3c404d);
@@ -3870,6 +3860,9 @@ aside.reviewWide #panel .jumpLatest:hover{
   font:500 13px/19px var(--sans);
   box-shadow:0 8px 28px light-dark(rgb(0 0 0 / .18),rgb(0 0 0 / .52))
 }
+#toast .toastText{min-width:0;overflow:auto;max-height:min(32vh,180px);scrollbar-width:thin}
+#toast .toastText.isLong{pointer-events:auto}
+#toast button{flex:none}
 #routines .routineLine{
   display:flex;align-items:flex-start;gap:6px;margin:6px 0;padding:8px 12px;
   border-radius:13px;border:1px solid light-dark(#e7e1d8,#2a2d35);
@@ -3926,7 +3919,8 @@ aside.reviewWide #panel .jumpLatest:hover{
   color:color-mix(in srgb,var(--accent) 78%,var(--muted))
 }
 .attachModeCheck{flex:none;margin-top:3px;color:var(--accent)}
-.composerModeChip{
+.composerModeChip,
+.composerModeChip.routine + .textButton{
   display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;
   border:1px solid transparent;font:500 12px/16px var(--sans);cursor:pointer;box-shadow:none;
   transition:background .13s ease,border-color .13s ease
@@ -4292,25 +4286,8 @@ aside.reviewWide #panel .jumpLatest:hover{
 .carryErrorBtn:hover{background:light-dark(#fdeeed,#331e1d)}
 
 /* ==========================================================================
-   Git Init Empty Card & Modern Import Dialog (.gitInitCard / .importSheet)
+   Git initialization and import dialogs
    ========================================================================== */
-.gitInitCard{
-  display:grid;justify-items:center;text-align:center;gap:8px;
-  margin:10px 0 4px;padding:18px 14px;border-radius:13px;
-  border:1px solid var(--soft-line);background:light-dark(#faf8f4,#1d1f25)
-}
-.gitInitIcon{
-  width:40px;height:40px;border-radius:11px;display:inline-grid;place-items:center;
-  background:var(--tint);color:var(--accent)
-}
-.gitInitCard strong{font:600 13.5px/19px var(--sans);color:var(--ink)}
-.gitInitCard p{margin:0;max-width:280px;font:400 12px/1.65 var(--sans);color:var(--muted)}
-.gitInitPrimaryBtn{
-  margin-top:4px;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;
-  border-radius:999px;border:0;background:light-dark(#262422,#ece8e1);color:light-dark(#faf8f4,#1a1b1e);
-  font:600 12.5px/18px var(--sans);cursor:pointer
-}
-.gitInitPrimaryBtn:hover:not(:disabled){background:light-dark(#3b3835,#fff)}
 .gitInitCommitRow{
   display:flex!important;align-items:center;gap:8px;margin:10px 0 4px!important;
   font:450 12.5px/18px var(--sans);color:var(--ink);cursor:pointer
@@ -4383,11 +4360,11 @@ dialog:has(.importSheet){width:min(540px,calc(100vw - 32px))}
    Anti-Forget Routines (Sidebar Badge, Dynamic Footer Pill & Unified Modal)
    ========================================================================== */
 #sidebar .projectRoutineBadge{
-  display:inline-flex;align-items:center;gap:2px;height:18px;padding:0 5px;border-radius:999px;
-  background:light-dark(#ece5da,#282b33);color:var(--muted);
-  font:500 10.5px/1 var(--sans);font-variant-numeric:tabular-nums;flex:none
+  display:inline-flex;align-items:center;gap:3px;color:var(--muted);
+  font:550 11px/18px var(--sans);font-variant-numeric:tabular-nums
 }
-#sidebar .projectRoutineBadge.paused{opacity:.55}
+#sidebar .projectRoutineBadge.paused{opacity:.7}
+#sidebar .projectRoutineBadge .uiIcon{stroke-width:1.85}
 #sidebar .sidebarRoutineBtn{
   display:flex;align-items:center;gap:7px;width:100%;margin:4px 0 2px;padding:7px 10px;
   border:1px solid var(--soft-line);border-radius:10px;
@@ -4456,11 +4433,16 @@ dialog:has(.importSheet){width:min(540px,calc(100vw - 32px))}
 .welcomeGreeting{
   margin:0;font:600 clamp(24px,2.8vw,30px)/1.3 var(--sans);letter-spacing:-.02em;color:var(--ink)
 }
+:is(.welcomeGreeting,#starterTitle) .uiIcon{
+  display:inline-block;vertical-align:-.09em;margin-inline-start:.3em;stroke-width:1.8;color:var(--accent)
+}
+:is(.welcomeGreeting,#starterTitle) :is(.ui-sunrise,.ui-sun){color:light-dark(#c77b22,#f1b85f)}
+:is(.welcomeGreeting,#starterTitle) .ui-moon{color:light-dark(#6c7198,#b7bdee)}
 .welcomeSub{margin:0;font:400 14px/22px var(--sans);color:var(--muted)}
 .welcomeActions{
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:100%
 }
-@media (max-width: 520px){.welcomeActions{grid-template-columns:1fr}}
+@media(max-width:520px){.welcomeActions{grid-template-columns:1fr;max-width:280px}}
 #emptyWorkspace .welcomeCard{
   display:flex;align-items:center;gap:12px;padding:15px 16px;border-radius:14px;
   border:1px solid light-dark(#e6dfd5,#2c303a);
@@ -4507,29 +4489,13 @@ dialog:has(.importSheet){width:min(540px,calc(100vw - 32px))}
   color:var(--muted);font:500 12px/16px var(--sans);cursor:pointer;box-shadow:none
 }
 .welcomeCliLink:hover{background:var(--soft);color:var(--ink)}
-.emptyShortcutHint{
-  margin-top:6px;font:400 12px/18px var(--sans);color:var(--muted);opacity:.78
-}
-
 /* ==========================================================================
    Centered Empty-Project Hero (Greeting -> Composer -> Quick Chips)
    ========================================================================== */
-#consoleStage .emptyProjectGreeting{
+#consoleStage #starterTitle{
   text-align:center;font:600 clamp(21px,2.4vw,26px)/1.35 var(--sans);
   letter-spacing:-.02em;color:var(--ink);margin:0 0 18px
 }
-#consoleStage .emptyProjectGreeting[hidden]{display:none!important}
-#consoleStage:has(#emptyWorkspace:not([hidden])) .emptyProjectGreeting,
-#consoleStage:has(.goalDraft) .emptyProjectGreeting,
-#consoleStage:has(#revisionDesk:not([hidden])) .emptyProjectGreeting{display:none!important}
-#consoleStage:has(#emptyProjectGreeting:not([hidden])):not(:has(#emptyWorkspace:not([hidden]))):not(:has(.goalDraft)):not(:has(#revisionDesk:not([hidden]))){
-  display:flex;flex-direction:column;justify-content:center;
-  min-height:calc(100vh - 150px);padding-bottom:56px
-}
-#consoleStage:has(#emptyProjectGreeting:not([hidden])):not(:has(.goalDraft)) #outline .emptyWorkspaceCard{
-  margin:14px auto 0;padding:4px 0
-}
-
 /* ==========================================================================
    Redesigned Cross-Project Tasks Radar Modal (#activity)
    ========================================================================== */
@@ -4591,40 +4557,24 @@ dialog:has(.importSheet){width:min(540px,calc(100vw - 32px))}
   width:15px;height:15px;flex:none
 }
 
-/* Fix Elongated Effort Stop Buttons inside #followupModelMenu */
-#followupModelMenu .effortBar{
-  display:flex;align-items:center;gap:12px;padding:10px 6px 4px;margin-top:8px;border-top:1px solid var(--soft-line)
-}
-#followupModelMenu .effortBar[hidden]{display:none!important}
-#followupModelMenu .effortValue{
-  min-width:34px;font:600 12px/18px var(--sans);color:var(--ink);white-space:nowrap
-}
-#followupModelMenu .effortTrack{
-  position:relative;flex:1;height:20px;display:flex;align-items:center;cursor:pointer
-}
-#followupModelMenu .effortTrack::before{
-  content:"";position:absolute;left:0;right:0;top:50%;height:4px;transform:translateY(-50%);
-  border-radius:999px;background:var(--line);pointer-events:none
-}
-#followupModelMenu .effortFill{
-  position:absolute;left:0;top:50%;height:4px;transform:translateY(-50%);
-  border-radius:999px;background:var(--accent);pointer-events:none;transition:width .14s ease
-}
-#followupModelMenu .effortStop{
-  position:absolute;top:50%;transform:translate(-50%,-50%);z-index:1;
-  width:16px!important;min-width:16px!important;height:16px!important;min-height:16px!important;
-  padding:0!important;margin:0!important;border:0!important;border-radius:50%!important;
-  background:transparent!important;display:grid;place-items:center;cursor:pointer;box-shadow:none!important
-}
-#followupModelMenu .effortStop::before{
-  content:"";width:7px;height:7px;border-radius:50%;background:var(--surface);
-  border:1.5px solid var(--muted);opacity:.8;transition:transform .12s ease,border-color .12s ease,opacity .12s ease
-}
-#followupModelMenu .effortStop:hover::before{opacity:1;border-color:var(--accent)}
-#followupModelMenu .effortStop[aria-checked=true]::before{
-  width:13px;height:13px;border:2.5px solid var(--accent);opacity:1;box-shadow:0 1px 4px rgb(0 0 0 / .2)
-}
 
+#followupModelMenu .effortBar[hidden]{display:none!important}
+:is(#dispatchOptions,#followupModelMenu) .effortLabel{font:500 12px/18px var(--sans);color:var(--muted)}
+:is(#dispatchOptions,#followupModelMenu) .compactEffort .effortLabel{display:none}
+:is(#dispatchOptions,#followupModelMenu) .effortTrack{
+  flex:1;min-width:0;display:flex;align-items:center;background:var(--soft);padding:2px;border-radius:9px;overflow-x:auto
+}
+:is(#inbox #dispatchOptions,#followupModelMenu) .effortTrack button{
+  flex:1 0 30px;min-width:0;height:26px;min-height:26px;display:flex;justify-content:center;align-items:center;text-align:center;
+  padding:0;border:none;border-radius:7px;box-shadow:none;background:transparent;
+  font:500 12px/18px var(--sans);color:var(--muted);white-space:nowrap;cursor:pointer
+}
+:is(#inbox #dispatchOptions,#followupModelMenu) .effortTrack button:hover{color:var(--ink)}
+:is(#inbox #dispatchOptions,#followupModelMenu) .effortTrack button[aria-checked=true]{
+  color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 3px #0002
+}
+:is(#inbox #dispatchOptions,#followupModelMenu) .effortTrack button:disabled{opacity:.4;cursor:not-allowed}
+:is(#inbox #dispatchOptions,#followupModelMenu) .effortTrack button:focus-visible{outline-offset:-2px}
 /* Result picker shares the attachment menu's anchor. */
 #attachMenu.attachPopover{max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto}
 #attachMenu .attachSubChev{margin-left:auto;color:var(--muted)}
@@ -4948,7 +4898,7 @@ dialog:has(.routineReportModal){width:min(780px,calc(100vw - 32px))}
 #routines.filteredOut,#outline.filteredOut,.activityTabs[hidden]{display:none!important}
 #taskFilterBar .taskFilterPill:not(.tagPill){border:0;box-shadow:none}
 #taskFilterBar .taskFilterPill:not(.tagPill).active{background:light-dark(#e9e5df,#373a40);color:light-dark(#242321,#f3f3f3);font-weight:600}
-#outline .row.goalCardRow :is(.goalRefBtn,.directDelete){
+#outline .row.goalCardRow :is(.goalRefBtn,.taskOptions){
   width:28px;height:28px;min-width:28px;min-height:28px;padding:0;margin:0;
   align-items:center;justify-content:center;border:0;border-radius:7px;box-shadow:none
 }
@@ -4967,17 +4917,17 @@ dialog:has(.routineReportModal){width:min(780px,calc(100vw - 32px))}
 .loadPreviousTurns{display:block;margin:8px auto;font-size:12px;color:var(--muted)}
 
 /* Account management */
-#preferences .projectPool{padding:12px 0;font:500 13px/20px var(--sans)}
+:is(#preferences,#projectSettings) .projectPool{padding:12px 0;font:500 13px/20px var(--sans)}
 .projectPool summary{cursor:pointer}
 .projectPool>div{display:flex;gap:10px 18px;flex-wrap:wrap;padding:10px 0 0}
 .projectPool label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
-#preferences .projectPool input{width:15px;height:15px;accent-color:var(--ink)}
+:is(#preferences,#projectSettings) .projectPool input{width:15px;height:15px;accent-color:var(--ink)}
 #usagePage .usageHeaderRow h2{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #usagePage .usageHeaderRow h2 .agentMark{width:24px;height:24px}
 
 
 #usagePage .usageEmpty{display:flex;align-items:center;justify-content:center;gap:10px;min-height:72px;color:var(--muted);font-size:13px}
-#usagePage #prefs-stats{max-width:1120px}
+
 #usagePage .taskUsage{border-top:1px solid var(--soft-line);padding:4px 30px 6px 0}
 #usagePage .projectUsage>details[open]>summary svg{transform:rotate(180deg)}
 #usagePage .taskUsage summary{grid-template-columns:14px minmax(0,1fr) auto;gap:8px;padding:10px 0;border:0;font-size:13px}
@@ -5025,7 +4975,8 @@ dialog:has(.routineReportModal){width:min(780px,calc(100vw - 32px))}
 .workHeader>.spacer{display:none}
 #workTabs{overflow:hidden;flex:1 1 auto}
 #taskTabList{flex:1 1 auto;min-width:0}
-#taskTabList .taskTab{flex:0 1 222px;min-width:120px;max-width:240px}
+#taskTabList .taskTab{flex:0 1 auto;min-width:98px;max-width:184px}
+#taskTabList .taskTab[data-state=settings]{flex-shrink:0;min-width:116px}
 #taskTabList .workTabBtn{font-weight:500}
 #taskTabList .workTabLabel{flex:1;text-align:left}
 #outline .row.goalCardRow .goalRunning::before{display:none}
@@ -5058,19 +5009,11 @@ dialog:has(.routineReportModal){width:min(780px,calc(100vw - 32px))}
 
 #planDesk .goalDraft .planMenuBtn{display:flex;width:100%;gap:12px;align-items:center;justify-content:space-between;text-align:left;padding:8px 11px;font:450 13.5px/20px var(--sans);border:0;background:transparent;border-radius:8px}
 #planDesk .goalDraft .planMenuBtn:hover{background:var(--soft)}
-#planDesk .dangerText,.archiveTools .dangerText{color:var(--accent)}
-#planDesk [hidden],.handoffChip[hidden],.handoffSource[hidden],.archiveTools [hidden]{display:none!important}
-.workspace .bar:has(.archiveTools) #runPlan{display:none!important}
-.archiveTools{display:flex;align-items:center;min-width:0;gap:4px}
-.workspace .archiveTools button{color:var(--muted);background:transparent;box-shadow:none;border:none;white-space:nowrap}
-.workspace .archiveTools button:hover,.handoffChip button:hover{background:var(--soft);color:var(--ink)}
-.workspace .archiveTools .dangerText{color:var(--accent)}
-.workspace .archiveSearch{font:inherit;width:clamp(100px,18vw,220px);min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:5px 10px}
-
+#planDesk .dangerText{color:var(--accent)}
+#planDesk [hidden],.handoffChip[hidden],.handoffSource[hidden]{display:none!important}
+.handoffChip button:hover{background:var(--soft);color:var(--ink)}
 #outline .goalCardRow .archivePick{width:16px;height:16px;flex:none;accent-color:var(--accent)}
-#outline .row.goalCardRow:has(.archivePick) :is(.goalRefBtn,.directDelete,.fold){display:none!important}
 #outline .goalCardRow:has(.archivePick:checked){border-color:var(--accent)}
-.workspace .bar:has(.archiveTools input:not([hidden])){flex-wrap:wrap}
 .handoffChip button,.draftOrigin,.handoffSource{
   background:transparent;border:0;box-shadow:none;min-height:0;color:var(--muted)
 }
@@ -5124,13 +5067,13 @@ dialog:has(.routineReportModal){width:min(780px,calc(100vw - 32px))}
 
 
 /* The draft takes the composer's place while expanded. */
-#consoleStage:has(#planDesk .goalDraft:not([hidden])) :is(#inbox,#emptyProjectGreeting,#runPlan){display:none!important}
+#consoleStage:has(#planDesk .goalDraft:not([hidden])) :is(#inbox,#runPlan){display:none!important}
 #consoleStage:has(#planDesk .goalDraft:not([hidden])) .workspace{margin-top:0}
 #planDesk .goalDraft{animation:planAppear .14s ease-out}
 @keyframes planAppear{from{opacity:.65}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#planDesk .goalDraft{animation:none}}
 :is(#dispatchOptions,#followupModelMenu) .launchTabs{
- display:flex;gap:3px;align-items:center;padding:3px;background:var(--soft);border-radius:10px;margin:0 0 8px;min-width:0
+ display:flex;gap:3px;align-items:center;padding:3px;background:var(--soft);border-radius:10px;margin:0;min-width:0
 }
 #inbox #dispatchOptions .launchTabs button,#followupModelMenu .launchTabs button{
  display:flex;justify-content:center;align-items:center;flex:1;min-width:0;min-height:30px;height:auto;padding:4px;
@@ -5261,20 +5204,20 @@ aside:not([data-side-tab="files"]) .docSource{display:none!important}
 .docView .prose{font:400 14.5px/1.8 var(--sans)}
 .docView .prose>:first-child{margin-top:0}
 .docView .docCode{margin:0;line-height:1.7;tab-size:4}
-:is(#panel .flowBody,.docView) .prose :is(h1,h2,h3,h4,h5,h6){margin:1.2em 0 .55em;line-height:1.45;font-size:15px;font-weight:600}
-:is(#panel .flowBody,.docView) .prose h1{font-size:20px}
-:is(#panel .flowBody,.docView) .prose h2{font-size:17px}
-:is(#panel .flowBody,.docView) .prose :is(h1,h2,h3):first-child{margin-top:0}
-:is(#panel .flowBody,.docView) .prose :is(ul,ol){padding-left:1.55em}
+:is(#panel .flowBody,#discussion .flowBody,#controlHub .flowBody,.docView) .prose :is(h1,h2,h3,h4,h5,h6){margin:1.2em 0 .55em;line-height:1.45;font-size:15px;font-weight:600}
+:is(#panel .flowBody,#discussion .flowBody,#controlHub .flowBody,.docView) .prose h1{font-size:20px}
+:is(#panel .flowBody,#discussion .flowBody,#controlHub .flowBody,.docView) .prose h2{font-size:17px}
+:is(#panel .flowBody,#discussion .flowBody,#controlHub .flowBody,.docView) .prose :is(h1,h2,h3):first-child{margin-top:0}
+:is(#panel .flowBody,#discussion .flowBody,#controlHub .flowBody,.docView) .prose :is(ul,ol){padding-left:1.55em}
 .docView .prose li+li{margin-top:.3em}
 .docView .prose :is(pre,code){font-size:13px}
 .docView .prose pre{border-radius:10px;background:var(--soft);padding:12px}
 :is(#panel,.docView) .prose .fileLink{font:inherit;line-height:inherit;min-height:0;height:auto}
-.prose .fileLink svg{flex:none;color:inherit;width:1.12em;height:1.12em}
+.prose .fileLink svg{flex:none;color:inherit;width:1.04em;height:1.04em;align-self:center}
 .prose .tableScroll{position:relative;overflow-x:auto;max-width:100%;margin:14px 0}
-:is(#panel .flowBody,.docView) .prose table{border-collapse:collapse;width:100%;font:inherit}
-:is(#panel .flowBody,.docView) .prose :is(th,td){border:0;border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
-:is(#panel .flowBody,.docView) .prose th{font-weight:600;background:var(--soft)}
+:is(#panel .flowBody,#discussion .flowBody,#controlHub .flowBody,.docView) .prose table{border-collapse:collapse;width:100%;font:inherit}
+:is(#panel .flowBody,#discussion .flowBody,#controlHub .flowBody,.docView) .prose :is(th,td){border:0;border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+:is(#panel .flowBody,#discussion .flowBody,#controlHub .flowBody,.docView) .prose th{font-weight:600;background:var(--soft)}
 .prose th:last-child{padding-right:34px!important}
 .tableScroll .tableCopy{position:absolute;right:3px;top:4px;opacity:0}
 .tableScroll:is(:hover,:focus-within) .tableCopy{opacity:1}
@@ -5291,20 +5234,22 @@ aside:not([data-side-tab="files"]) .docSource{display:none!important}
 .prose pre.diagram code{white-space:pre;overflow:auto}
 .prose pre.diagram [hidden]{display:none!important}
 .prose pre.diagram img{display:block;width:100%;max-height:540px;object-fit:contain;cursor:zoom-in}
-.prose .codeBar,.pdfView>div,.ruleRow,.artifactRow{display:flex;align-items:center;gap:6px}
-.prose .codeBar>span:first-child,.artifactRow>button:first-child,.ruleRow>span{margin-right:auto}
-.prose .codeBar button,.artifactRow button,.pdfView button{display:inline-flex;align-items:center;gap:6px;border:0;box-shadow:none;background:transparent;padding:5px;border-radius:7px;color:var(--muted);font:inherit}
-:is(.codeBar,.artifactRow,.pdfView) button:hover{background:var(--soft);color:var(--ink)}
+.prose .codeBar,.pdfView>div,.ruleRow{display:flex;align-items:center;gap:6px}
+.prose .codeBar>span:first-child,.ruleRow>span{margin-right:auto}
+.prose .codeBar button,.pdfView button{display:inline-flex;align-items:center;gap:6px;border:0;box-shadow:none;background:transparent;padding:5px;border-radius:7px;color:var(--muted);font:inherit}
+:is(.codeBar,.pdfView) button:hover{background:var(--soft);color:var(--ink)}
 .docImage{cursor:zoom-in;display:block;margin:auto}
-dialog.mediaZoom{padding:24px;width:94vw;max-width:94vw;max-height:92vh;overflow:auto}
-.mediaZoom img{display:block;max-width:100%;margin:auto;cursor:zoom-in;width:100%;height:78vh;object-fit:contain}
-.mediaZoom img.natural{max-width:none;width:auto;height:auto;min-width:140%;cursor:zoom-out}
-.mediaZoom button{position:absolute;right:6px;top:6px}
+
 .pdfView canvas{width:100%;display:block}
 .pdfView>div{justify-content:center;position:sticky;top:0;background:var(--surface);padding-block:6px}
-.artifactRow{padding:9px 12px;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface);font:400 14.5px/1.6 var(--sans)}
-.artifactRow button:first-child{color:var(--ink);min-width:0;overflow-wrap:anywhere}
-.artifactRow small{color:var(--muted);white-space:nowrap}
+.artifactRow{display:flex;align-items:center;gap:10px;max-width:100%;min-width:0;margin:8px 0}
+.artifactRow button{display:inline-flex;align-items:center;gap:.24em;border:0;box-shadow:none;background:transparent;color:light-dark(#0669ce,#82bdff);font:400 var(--chat-size)/1.6 var(--sans);padding:0;min-width:0}
+.artifactRow svg,.artifactRow .artifactSave{flex:none}
+.artifactRow span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.artifactRow button:hover{text-decoration:underline}
+.artifactMenu{inset:auto;margin:0;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 18px #0002}
+.artifactMenu button{display:block;text-align:left;width:100%;padding:6px 14px;background:transparent;border:0;color:var(--ink);box-shadow:none}
+.artifactMenu button:hover,.artifactMenu button:focus-visible{background:var(--soft)}
 .ruleRow{padding:6px;overflow-wrap:anywhere}
 .taskApproval .changeSummaryActions{flex-wrap:wrap}
 
@@ -5371,23 +5316,20 @@ dialog.mediaZoom{padding:24px;width:94vw;max-width:94vw;max-height:92vh;overflow
 .workArea:has(#taskStage:not([hidden])){height:100dvh;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
 .workArea:has(#taskStage:not([hidden])) .workHeader{flex:none}
 .workArea:has(#taskStage:not([hidden])) main{height:auto;min-height:0;flex:1;margin-block:0}
-#taskStage #panel .flowBody{
+:is(#taskStage #panel,#consoleStage.inDiscussion #discussion,#consoleStage.hubChat #controlHub) .flowBody{
  --edge:max(0px,calc(50cqi - 50%));
  margin-inline:calc(-1 * var(--edge));padding-inline:calc(var(--edge) + 4px);
- width:auto;max-width:none;overflow-x:hidden;scrollbar-width:auto;scrollbar-color:auto;scrollbar-gutter:stable both-edges
+ width:auto;max-width:none;overflow-x:hidden;scrollbar-width:none;scrollbar-gutter:auto
 }
-#taskStage #panel .flowBody::-webkit-scrollbar{width:6px;background:transparent}
-#taskStage #panel .flowBody::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 40%,transparent);border-radius:8px}
-#taskStage #panel .flowBody::-webkit-scrollbar-button{display:none}
 #taskStage #panel .flowBody :is(.prose pre,.toolItem pre),.docView .prose pre{
- max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
- border:1px solid var(--soft-line);border-radius:10px;background:var(--soft);padding:12px 15px;
- font:400 13px/1.7 var(--mono);margin-block:8px 15px
+ max-height:none;overflow-x:auto;overflow-y:visible;white-space:pre;tab-size:4;
+ border:1px solid var(--soft-line);border-radius:10px;background:var(--soft);padding:10px 14px 12px;
+ font:400 13px/1.7 var(--mono);margin-block:10px 15px
 }
 #taskStage #panel .flowBody .prose pre code,.docView .prose pre code{display:block;white-space:inherit;overflow-wrap:inherit;max-height:none;overflow:visible;background:none;padding:0;font:inherit}
-:is(#taskStage,.docView) .prose .codeBar{padding-bottom:6px;margin-bottom:10px;border-bottom:1px solid var(--line);font-size:12px}
-#panel .sentMessage{width:fit-content;max-width:90%;margin:10px 0 4px auto}
-#panel .sentMessage .userNote{max-width:100%;margin:0 0 0 auto;overflow-wrap:anywhere}
+:is(#taskStage,#discussion,#controlHub,.docView) .prose .codeBar{padding-bottom:6px;margin-bottom:10px;border-bottom:1px solid var(--line);font-size:12px}
+:is(#panel,#discussion,#controlHub) .sentMessage{width:fit-content;max-width:90%;margin:10px 0 4px auto}
+:is(#panel,#discussion,#controlHub) .sentMessage .userNote{max-width:100%;margin:0 0 0 auto;overflow-wrap:anywhere}
 .sentActions{display:flex;justify-content:flex-end;align-items:center;gap:5px;opacity:0;height:28px;color:var(--muted);font:400 12px/18px var(--sans);transition:opacity .12s}
 .sentMessage:is(:hover,:focus-within) .sentActions{opacity:1}
 .sentActions button{display:grid;place-items:center;width:24px;height:24px;padding:4px;border:0;background:transparent;color:inherit}
@@ -5465,7 +5407,8 @@ body button:is(.primary:not(.welcomeCard),.pillPrimary,.runAction,.ctxCompactPri
 @keyframes fugueRefresh{to{transform:rotate(360deg)}}
 
 /* Project navigation */
-#sidebar .sideShortcut,#sidebar .recentTask,#sidebar .moreRecent,#sidebar .sideFold{
+#sidebar{--attention:light-dark(#c58225,#efb25d);--issue:light-dark(#c54b41,#ff8b80)}
+#sidebar .sideShortcut,#sidebar .recentTask,#sidebar .moreRecent{
   display:flex;align-items:center;width:100%;min-width:0;gap:10px;border:0;box-shadow:none;
   border-radius:8px;background:transparent;color:var(--ink);padding:6px 9px;
   font:500 13px/21px var(--sans);text-align:left;cursor:pointer
@@ -5474,30 +5417,33 @@ body button:is(.primary:not(.welcomeCard),.pillPrimary,.runAction,.ctxCompactPri
 #sidebar .sideShortcut svg{color:var(--muted)}
 #sidebar #sideNew svg{color:var(--accent);stroke-width:2.1}
 #sidebar .sideShortcut:hover,#sidebar .recentTask:hover,#sidebar .moreRecent:hover,
-#sidebar .sideFold:hover,#sidebar #projectList .projectRow:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+#sidebar #projectList .projectRow:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
 #sidebar .projectsHead{position:relative;margin:13px 0 3px;padding-bottom:0}
 #sidebar .projectsHead h2{font-size:12px}
-#sidebar #projectActions summary{border:0;border-radius:7px;width:28px;height:28px;color:var(--muted)}
-#sidebar #projectActions summary::before{display:none}
-#sidebar .sidebarActions{z-index:10}
-#sidebar .sidebarActions button{font:500 13px/20px var(--sans);padding:7px 10px}
+#sidebar #projectActions{display:grid;place-items:center;flex:none;border:0;background:none;box-shadow:none;border-radius:7px;width:28px;height:28px;padding:0;color:var(--muted)}
+#sidebar #projectActions:hover{background:var(--tint);color:var(--accent)}
 #sidebar .sideGroup{min-width:0;flex:none}
 #sidebar .sideProject{position:relative}
-#sidebar .sideFold{position:absolute;inset:3px auto 3px 1px;width:25px;justify-content:center;padding:0;color:var(--muted)}
-#sidebar #projectList .sideProject:has(.sideFold) .projectRow{padding-left:29px;gap:7px}
+#sidebar #projectList .sideProject .projectRow{padding-left:9px;gap:11px}
+#sidebar .projectRow>.uiIcon{flex:none;color:var(--muted)}
+#sidebar .projectRow[aria-expanded=true]>.uiIcon{color:var(--ink)}
 #sidebar #projectList .projectRow[aria-current]{box-shadow:none;border-color:transparent}
 #sidebar #projectList .projectRow[aria-current]:not(:hover){background:transparent}
 #sidebar .recentTask span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#sidebar .recentTask,#sidebar .moreRecent{padding:5px 8px 5px 24px;font:400 13px/20px var(--sans);color:color-mix(in srgb,var(--ink) 82%,var(--muted));gap:7px}
-#sidebar .recentTask[aria-current]{color:var(--ink);font-weight:600;background:color-mix(in srgb,var(--ink) 8%,transparent)}
+#sidebar .recentTask,#sidebar .moreRecent{padding:5px 8px 5px 20px;font:400 13px/20px var(--sans);color:color-mix(in srgb,var(--ink) 82%,var(--muted));gap:6px}
+#sidebar .recentTask[aria-current]{color:var(--ink);font-weight:600;background:color-mix(in srgb,var(--ink) 6%,transparent)}
 #sidebar .recentTask i{width:14px;height:14px;flex:none;display:grid;place-items:center;color:var(--ok)}
 #sidebar .recentTask i svg{stroke-width:2.5}
-#sidebar .recentTask i:empty::before{content:"";width:7px;height:7px;border-radius:50%;box-sizing:border-box}
-#sidebar .recentTask:is([data-status=needs_approval],[data-status=review_ready],[data-status=blocked],[data-status=interrupted]) i::before{background:light-dark(#c88122,#efad54)}
-#sidebar .recentTask[data-status=failed] i::before{background:light-dark(#cc4338,#ff847a)}
+#sidebar .recentTask i:empty::before{content:"";width:6px;height:6px;border-radius:50%;box-sizing:border-box}
+#sidebar .recentTask:is([data-status=needs_approval],[data-status=review_ready]) i{color:var(--attention)}
+#sidebar .recentTask:is([data-status=failed],[data-status=blocked],[data-status=interrupted]) i{color:var(--issue)}
+#sidebar .recentTask:is([data-status=needs_approval],[data-status=review_ready],[data-status=failed],[data-status=blocked],[data-status=interrupted]) i::before{
+  background:currentColor;box-shadow:0 0 0 2px color-mix(in srgb,currentColor 14%,transparent)
+}
 #sidebar .recentTask:is([data-status=running],[data-status=starting]) i::before{width:12px;height:12px;border:2px solid var(--accent);border-top-color:transparent}
 @media(prefers-reduced-motion:no-preference){#sidebar .recentTask[data-status=running] i::before{animation:fugueRefresh 1s linear infinite}}
-#sidebar .moreRecent{padding-left:45px;color:var(--muted);font-size:12px}
+#sidebar .recentTask{padding-left:16px}
+#sidebar .moreRecent{padding-left:36px;color:var(--muted);font-size:13px}
 #sidebar .sideResults .recentTask{padding-left:8px}
 #sidebar .sideResults small{display:block;padding:8px 9px 3px;color:var(--muted);overflow-wrap:anywhere}
 #quotaPeek{position:fixed;inset:auto;margin:0;width:min(275px,90vw);max-height:50vh;overflow:auto;
@@ -5538,7 +5484,7 @@ body button:is(.primary:not(.welcomeCard),.pillPrimary,.runAction,.ctxCompactPri
 #usagePage .quotaWaitList button{display:block;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #preferences .resumeHours{display:flex;align-items:center;gap:5px;color:var(--muted)}
 #preferences .resumeHours input{width:104px;min-width:0;color:var(--ink);background:var(--surface);border:1px solid var(--soft-line);border-radius:8px;padding:6px}
-#preferences .prefsRow[hidden]{display:none}
+:is(#preferences,#projectSettings) .prefsRow[hidden]{display:none}
 #usagePage .waitingRun{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #usagePage .waitingRun button+button{flex:none;color:var(--muted)}
 
@@ -5656,12 +5602,12 @@ body button:is(.primary:not(.welcomeCard),.pillPrimary,.runAction,.ctxCompactPri
 #outline .row.compactGoal.goalTaskRow[data-phase=running] .badge.batchStep{color:light-dark(#21754a,#78d4a0)}
 
 /* Keep overview actions on the same scale as the task filters. */
-#consoleStage .workspace .bar :is(#runPlan,#pausePlan,.taskFilterPill,.archiveTools button){
+#consoleStage .workspace .bar :is(#runPlan,#pausePlan,.taskFilterPill){
   width:auto;min-width:0;height:26px;min-height:26px;gap:4px;padding:0 10px;
   border-radius:999px;font:500 12px/18px var(--sans)
 }
 #consoleStage .workspace .bar .taskFilterPill.active{font-weight:600}
-#outline .row.goalCardRow button:is(.goalProgress,.criteriaFold,.goalModelChip,.cardModelMore,.goalRefBtn,.directDelete){border-radius:999px}
+#outline .row.goalCardRow button:is(.goalProgress,.criteriaFold,.goalModelChip,.cardModelMore,.goalRefBtn,.taskOptions){border-radius:999px}
 #consoleStage .workspace .bar #runPlan span{font-weight:inherit}
 #consoleStage .workspace .bar #runPlan svg.uiIcon{width:14px;height:14px}
 
@@ -5821,3 +5767,261 @@ body button:is(.primary:not(.welcomeCard),.pillPrimary,.runAction,.ctxCompactPri
 .rulesExtDetails{border:1px solid var(--soft-line);border-radius:10px;padding:8px 10px;background:var(--paper)}
 .rulesExtDetails summary{cursor:pointer;font:500 12.5px/18px var(--sans);color:var(--muted)}
 .rulesExtDetails pre{margin:8px 0 0;max-height:180px;overflow:auto;white-space:pre-wrap;font:400 12px/17px var(--mono);color:var(--ink)}
+
+/* Task results and the in-app browser share the same compact controls. */
+#auxAside .sideTabBar{overflow-x:auto;scrollbar-width:none}
+#auxAside .drawerHeadActions,#auxAside .sideTab{flex:none}
+#taskStage #panel>.meta{display:flex;align-items:center;flex-wrap:wrap;min-width:0}
+#taskStage #panel>.meta .usageMeterPill,#taskStage #panel>.meta .elapsed{
+  border:0;background:transparent;color:var(--muted);box-shadow:none;
+  font:400 12px/18px var(--sans);font-variant-numeric:tabular-nums;padding:2px 0
+}
+#taskStage #panel>.meta .usageMeterPill{
+  display:inline-flex;align-items:center;margin-left:auto;min-height:24px;
+  padding:3px 8px;border-radius:7px;text-decoration:none;cursor:pointer
+}
+#taskStage #panel>.meta .usageMeterPill:hover{background:var(--soft);color:var(--ink)}
+#taskStage #panel>.meta .usageMeterPill[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+#taskStage #panel>.meta .usageMeterPill+.elapsed{margin-left:0}
+.deliveryKind,.appTools button,.appLaunch .textButton,.recoveryButtons .textButton,.appIssues button{
+  border:0;box-shadow:none;background:transparent;border-radius:7px;
+  font:500 12.5px/18px var(--sans);color:var(--muted);padding:5px 8px
+}
+.deliveryKind,.appTools button:hover,.appLaunch .textButton:hover,.recoveryButtons .textButton:hover,
+.appTools button[aria-pressed=true],.appIssues button{background:var(--soft);color:var(--ink)}
+.recoveryCard,.appLaunch{
+  padding:15px 17px;margin:12px 0;border-radius:14px;border:1px solid var(--line);
+  background:var(--surface);overflow-wrap:anywhere;font:400 14px/1.65 var(--sans)
+}
+.recoveryCard strong,.appLaunch strong{display:flex;align-items:center;gap:8px;font-weight:600}
+.recoveryCard strong::before{content:'';width:8px;height:8px;border-radius:50%;background:#ce7938;flex:none}
+.recoveryCard p,.appLaunch p{margin:6px 0 12px;color:var(--muted);white-space:pre-line}
+.recoveryButtons,.appLaunchRow,.appTools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.recoveryButtons{margin-top:12px}
+.recoveryCard small,.appLaunch small{display:block;color:var(--muted)}
+.recoveryDiagnostics{font-size:12px;color:var(--muted)}
+.recoveryDiagnostics summary{cursor:pointer;margin-top:8px}
+.recoveryDiagnostics pre{max-height:140px;overflow:auto;white-space:pre-wrap;font:12px/1.5 var(--mono)}
+.recoveryButtons .primary,.appLaunch .primary{
+  background:var(--ink);color:var(--surface);border:0;border-radius:8px;padding:7px 13px;font:500 13px/18px var(--sans)
+}
+#sidePreviewPane{padding:10px;overflow:hidden}
+#sidePreviewPane .sidePreviewWrap{min-height:0;gap:6px}
+#sidePreviewPane .sidePreviewFrame{min-height:0;flex:1;position:relative;border-radius:6px}
+#sidePreviewPane .sidePreviewFrame.mobile{width:min(392px,100%)}
+.appLaunch{overflow:auto;max-height:calc(100% - 24px)}
+.appLaunchRow{justify-content:space-between;padding:10px 0;border-top:1px solid var(--soft-line)}
+.appLaunchRow code{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono)}
+.appNote{color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.appStatus{font:400 12px/18px var(--sans);color:var(--muted);margin-right:auto;font-variant-numeric:tabular-nums}
+.appStatus.warning{color:var(--accent)}
+.appTools{gap:2px}
+.appTools button{padding:5px 6px;white-space:nowrap}
+.appIssues{max-height:25%;overflow:auto;padding:9px;background:var(--soft);border-radius:8px}
+.appIssues pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono)}
+.browserChromeBar .browserIconBtn{font:500 17px/1 var(--sans)}
+.appLaunch .textButton{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.docAppActions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted);margin-bottom:12px}
+.appTools select{max-width:135px;color:var(--muted);font:12px var(--sans);background:var(--soft);border:0;border-radius:5px;padding:4px}
+
+/* Shared model picker geometry. The list determines height, not the provider rail. */
+:is(#inbox #dispatchOptions,#followupModelMenu):has(.compactModels){
+  width:min(372px,calc(100vw - 16px));padding:8px;border-radius:14px;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin
+}
+#followupModelMenu .plannerGrid.compactModels.singleCol{grid-template-columns:minmax(0,1fr)}
+:is(#inbox #dispatchOptions,#followupModelMenu) .plannerGrid.compactModels{
+  grid-template-columns:42px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  gap:0;min-height:118px;max-height:clamp(160px,32dvh,260px)
+}
+:is(#dispatchOptions,#followupModelMenu):has(.launchHeader) .plannerGrid.compactModels{
+  margin-top:6px;padding-top:6px;border-top:1px solid var(--soft-line);min-height:125px
+}
+:is(#dispatchOptions,#followupModelMenu) .compactModels .providerRail{
+  contain:size;min-height:0;max-height:none;overflow-y:auto;scrollbar-width:none;gap:3px;padding-right:6px
+}
+#inbox #dispatchOptions .compactModels .providerButton,#followupModelMenu .compactModels .providerTab{
+  width:34px;height:34px;min-height:34px;flex:none
+}
+:is(#dispatchOptions,#followupModelMenu) .compactModels .plannerModels{
+  min-height:0;max-height:none;gap:1px;overscroll-behavior:contain
+}
+#dispatchOptions .compactModels .plannerModels .modelList{flex:1 1 auto}
+#followupModelMenu:popover-open:has(.compactModels){display:flex;flex-direction:column}
+#followupModelMenu:has(.compactModels)>:not(.plannerGrid){flex:none}
+:is(#inbox #dispatchOptions,#followupModelMenu) .compactModels :is(.plannerHeader,.plannerAgentHead){padding:2px 4px 6px}
+:is(#inbox #dispatchOptions .modelList,#followupModelMenu) .modelRow .modelPickBtn{min-height:32px}
+:is(#dispatchOptions,#followupModelMenu) .compactModels .modelRow:has(.selected,[aria-pressed=true].modelPickBtn) .modelTitle{font-weight:600}
+:is(#inbox #dispatchOptions,#followupModelMenu):has(.compactModels) :is(.plannerEffort,.effortBar,.fastModeBar){
+  margin-top:6px;padding:6px 4px 0;gap:8px
+}
+#inbox #dispatchOptions .fastModeBar + .fastModeBar{margin-top:0;padding-top:4px}
+@media (hover:hover){
+  :is(#inbox #dispatchOptions,#followupModelMenu) .modelRow:not(:hover,:focus-within,.excludedModel)
+  :is(.modelFavBtn:not(.starred),.modelExclude){opacity:0}
+}
+#taskStage #panel[aria-busy=true]{visibility:hidden}
+
+#modalBody .importSheet .projectSessions .sessionRow{display:flex;gap:10px;border:0;background:transparent;border-radius:10px;align-items:center;padding:9px}
+#modalBody .importSheet .sessionRow:is(:hover,:focus-within,:has(:checked)){background:var(--soft)}
+#modalBody .importSheet .sessionCopy{flex:1;min-width:0;overflow:hidden}
+#modalBody .sessionTitleRow{display:flex;align-items:center;gap:6px;min-width:0}
+#modalBody .sessionTitleRow strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modalBody .sessionAttachBtn{color:var(--accent);border:0;background:none;box-shadow:none;padding:5px 8px}
+#modalBody .sessionAttachBtn:hover{background:var(--tint)}
+#modalBody .importSheet .historyTabs{margin:0}
+#modalBody .importSheet .historyTabs button{border:none;box-shadow:none}
+#modalBody .importSheet .historyTabs button[aria-pressed=true]{color:var(--ink);background:var(--soft)}
+#taskRefStrip .chatRef{border:0;background:var(--soft);color:var(--ink);border-radius:8px;padding-inline:9px;max-width:min(100%,300px)}
+#taskRefStrip .chatRef:hover{background:var(--tint)}
+#modalBody .sheetActions{flex-wrap:wrap}
+@media(max-width:520px){#modalBody .importSheet .sessionRow time{display:none}}
+
+#modalBody .importSheet .sessionList{height:auto;align-content:start;gap:2px}
+#modalBody .importSheet .listCaption{margin:0;padding:0 6px}
+#modalBody .importSheet .historyTabs button:not([aria-pressed=true]){background:transparent}
+#modalBody .importSheet .sessionTitleRow .agentMark,#modalBody .importSheet .sessionTitleRow .agentMark img{width:15px;height:15px}
+
+
+.chatPreview .prose{white-space:normal}
+:is(#panel,#discussion,#controlHub) .flowBody .prose{font:400 14.5px/1.75 var(--sans);overflow-wrap:anywhere;min-width:0}
+:is(#panel,#discussion,#controlHub) .flowBody .prose li+li{margin-top:.3em}
+:is(#panel,#discussion,#controlHub) .flowBody .prose blockquote{margin:1em 0;border-left:3px solid var(--line);padding:0 1em;background:none;color:inherit}
+:is(#panel,#discussion,#controlHub) .flowBody .prose .tableScroll table{display:table;width:100%;table-layout:auto}
+:is(#panel,#discussion,#controlHub) .flowBody .prose .tableScroll th{background:transparent}
+
+/* A single reading style for planning, overview and task replies. */
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose {
+  font:400 var(--chat-size,15px)/1.72 var(--sans);
+  color:light-dark(var(--ink),#ddd9d3);
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose strong {
+  font-weight:620;
+  color:light-dark(var(--ink),#fbfaf8);
+}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose :is(h1,h2,h3,h4,h5,h6){
+  margin:1.35em 0 .55em;
+  font:620 1em/1.42 var(--sans);
+  color:light-dark(var(--ink),#fbfaf8);
+  text-wrap:pretty;
+}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose h1 {font-size:1.32em;letter-spacing:-.015em}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose h2 {font-size:1.16em;margin-top:1.45em}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose h3 {font-size:1.05em}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose p {font:inherit;margin:.78em 0}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose :is(ul,ol){margin:.65em 0;padding-left:1.55em}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose li+li{margin-top:.34em}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose :is(li,blockquote)>:first-child,
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose>:first-child {margin-top:0}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose :is(li,blockquote)>:last-child,
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose>:last-child {margin-bottom:0}
+:is(#taskStage #panel,#discussion,#controlHub,.docView) .prose :not(pre)>code{
+  background:light-dark(#efeae1,#222a38);
+  border:1px solid light-dark(#ded4c7,#334057);
+  color:light-dark(#8a391f,#9bc7fb);
+  padding:.1em .38em;
+  margin-inline:.08em;
+  border-radius:5px;
+  font:500 .87em/1.45 var(--mono);
+  vertical-align:baseline;
+}
+:is(#taskStage #panel,#discussion,#controlHub,.docView) .prose pre{
+  white-space:pre;
+  overflow-x:auto;
+  overflow-y:visible;
+  tab-size:4;
+  background:light-dark(#f5f1ea,#1e2128);
+  border:1px solid light-dark(#e4dbd0,#303540);
+  border-radius:10px;
+  padding:10px 14px 12px;
+  margin-block:10px 15px;
+  font:400 13px/1.68 var(--mono);
+}
+:is(#taskStage #panel,#discussion,#controlHub,.docView) .prose pre.wrapped{
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+:is(#taskStage #panel,#discussion,#controlHub,.docView) .prose pre code{
+  display:block;
+  white-space:inherit;
+  overflow-wrap:inherit;
+  background:none;
+  border:0;
+  padding:0;
+  margin:0;
+  color:inherit;
+  font:inherit;
+}
+.prose .codeBarActions{display:inline-flex;align-items:center;gap:4px}
+.prose .codeWrapBtn{font-size:11.5px;padding:3px 7px!important}
+.prose .codeWrapBtn[aria-pressed=true]{background:var(--tint)!important;color:var(--accent)!important}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose blockquote{
+  margin:1em 0;
+  border-left:3px solid light-dark(#cfc3b4,#485060);
+  padding:.6em 1em;
+  border-radius:0 8px 8px 0;
+  background:light-dark(#f6f2eb,#20232a);
+  color:light-dark(#4e463e,#cfc9c0);
+}
+:is(#taskStage #panel,#discussion,#controlHub,.docView) .prose blockquote.callout{
+  border-left-width:3px;
+  padding:.75em 1em;
+}
+.prose blockquote.callout .calloutHead{
+  font:620 12.5px/1.4 var(--sans);
+  margin-bottom:.35em;
+  letter-spacing:.02em;
+}
+.prose blockquote.callout-note{border-left-color:light-dark(#2a6fdb,#6ea8fe);background:light-dark(#eef5fd,#1b2434)}
+.prose blockquote.callout-note .calloutHead{color:light-dark(#1d57b8,#8ab9ff)}
+.prose blockquote.callout-tip{border-left-color:light-dark(#2f855a,#58c28a);background:light-dark(#edf7f1,#192922)}
+.prose blockquote.callout-tip .calloutHead{color:light-dark(#226b46,#76d8a3)}
+.prose blockquote.callout-important{border-left-color:light-dark(#7c4dff,#b392ff);background:light-dark(#f3efff,#241f35)}
+.prose blockquote.callout-important .calloutHead{color:light-dark(#6135d6,#c4a8ff)}
+.prose blockquote.callout-warning{border-left-color:light-dark(#c77c14,#f0b356);background:light-dark(#fdf6ea,#2e2518)}
+.prose blockquote.callout-warning .calloutHead{color:light-dark(#9e5e07,#f6c677)}
+.prose blockquote.callout-caution{border-left-color:light-dark(#c93b2b,#f2796b);background:light-dark(#fdf0ee,#311d1d)}
+.prose blockquote.callout-caution .calloutHead{color:light-dark(#a62b1d,#ff968a)}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose .tableScroll{
+  border:1px solid var(--soft-line);
+  border-radius:10px;
+  background:light-dark(var(--surface),#1c1e24);
+}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose table{font-size:.93em;font-variant-numeric:tabular-nums;margin:0}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose :is(th,td){
+  border:0;border-bottom:1px solid var(--soft-line);padding:.62em .85em;min-width:4em;word-break:normal
+}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose tbody tr:last-child td{border-bottom:0}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose .tableScroll th{
+  background:light-dark(#f4efe7,#242730);
+  color:light-dark(var(--ink),#f2eee8);
+  font-weight:600;
+}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose .numberCell{text-align:right;white-space:nowrap}
+:is(#taskStage #panel,#discussion,#controlHub) .flowBody .prose .fileLink{
+  font:inherit;display:inline;color:light-dark(#0765bf,#79baff);vertical-align:baseline;line-height:inherit;max-width:100%;background:none;padding:1px 3px;margin:0 1px;border:0;border-radius:5px;white-space:normal
+}
+.prose .fileLink img.readerIcon,
+.prose .fileLink .fileLinkIcon{
+  width:14px;height:14px;display:inline-block;object-fit:contain;vertical-align:-0.18em;margin-right:3px;
+  filter:light-dark(saturate(1.12) contrast(1.06),none);
+}
+
+.prose .fileLink > svg{display:inline-block;vertical-align:-0.18em;margin-right:3px}
+.prose p.imageLinks{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35em 1em}
+.prose .codeBar button{opacity:.68;transition:opacity .12s ease,background .12s ease,color .12s ease}
+.prose pre:is(:hover,:focus-within) .codeBar button,.prose pre.diagram .codeBar button{opacity:1}
+@media(hover:none){.prose .codeBar button{opacity:1}}
+dialog.mediaZoom[open]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);box-sizing:border-box;padding:0 12px 12px;width:min(340px,94vw);height:calc(var(--image-height,120px) + 68px);max-width:94vw;max-height:90vh;overflow:hidden;color:var(--ink);background:var(--paper,#fff)}
+dialog.mediaZoom::backdrop{background:#10131899}
+.mediaZoom .imageTools{display:flex;gap:6px;align-items:center;padding:10px 0}
+.mediaZoom .imageTools span{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px}
+.mediaZoom .imageTools button{position:static;flex:none;display:grid;place-items:center;width:34px;height:34px;border:0;background:none;color:inherit;box-shadow:none;border-radius:8px}
+.mediaZoom .imageTools button:hover{background:var(--soft)}
+.mediaZoom .imageStage{display:flex;overflow:auto;overscroll-behavior:contain;min-width:0;min-height:0;height:100%}
+.mediaZoom .imageStage img{display:block;margin:auto;align-self:flex-start;height:auto;max-width:none;max-height:none;flex:none;touch-action:none}
+.mediaZoom .imageStage img[hidden]{display:none}
+.mediaZoom [role=status]:not(:empty){position:absolute;bottom:24px;justify-self:center;background:var(--soft);border-radius:8px;padding:5px 12px;font-size:14px}
+:root{--chat-size:16px}

@@ -1,6 +1,6 @@
 import {icon} from '/ui.js'
 
-export function gitDialogs({el,btn,api,report,dialog,project,sourceContext,openProject,terminal,openWorktrees,
+export function gitDialogs({el,btn,api,report,dialog,project,sourceContext,openProject,
   openBranches,perform,changeRow,draft,overview}){
   function row(glyph,label,action,shortcut=false){
     const item=btn('',action,'summaryOption publishAction')
@@ -198,7 +198,7 @@ export function gitDialogs({el,btn,api,report,dialog,project,sourceContext,openP
     const link=btn('→ '+dest,()=>connect(),'summaryMore publishRemote',target.url||target.repo||dest)
     return link
   }
-  function commit(){
+  function commit(publish=false){
     const {changes,branch}=overview(),d=draft()
     const panel=dialog('提交更改')
     const branchPicker=btn('',openBranches,'gitBranchToggle')
@@ -222,9 +222,6 @@ export function gitDialogs({el,btn,api,report,dialog,project,sourceContext,openP
     const submit=push=>{if(snapshot)return perform('commit',{tree:snapshot.tree,scope:d.scope,push})}
     const save=row('commit','提交',()=>submit(false))
     const both=row('publish','提交并推送',()=>submit(true),true)
-    const push=row('send','推送',()=>perform('push'))
-    push.title=pushReason()
-    push.disabled=!!push.title
     both.title=pushReason(true)
     const sync=measure(panel,stats,error,result=>{
       snapshot=result
@@ -266,7 +263,7 @@ export function gitDialogs({el,btn,api,report,dialog,project,sourceContext,openP
       list.append(entry)
     }
     const actions=el('div','','publishActions')
-    actions.append(save,both,push)
+    actions.append(...(publish?[both,save]:[save,both]))
     content.append(input,tools,list,line)
     if(valid.length<changes.length)content.append(el('small','已排除 '+(changes.length-valid.length)+' 个敏感或不可提交的文件','publishNote'))
     content.append(error,actions)
@@ -274,7 +271,7 @@ export function gitDialogs({el,btn,api,report,dialog,project,sourceContext,openP
     header.append(branchPicker,remoteLine())
     panel.append(header,content)
     choose()
-    shortcut(panel,both)
+    shortcut(panel,publish?both:save)
     input.focus()
   }
   function pr(){
@@ -347,29 +344,9 @@ export function gitDialogs({el,btn,api,report,dialog,project,sourceContext,openP
       list.append(item)
     }
   }
-  function environment(){
-    const {target,upstream,changes}=overview()
-    const panel=dialog('环境','monitor',project())
-    const list=el('div','','summaryOptions')
-    locations(list,panel)
-    list.append(row('tree','选择工作树',openWorktrees))
-    if(window.fugueDesktop?.projectShell)list.append(row('terminal','打开终端',()=>{panel.close();terminal()}))
-    if(!target.remote)list.append(row('accountConnect','连接远端 / 新建 GitHub 仓库',()=>connect()))
-    else{
-      const pull=row('latest','拉取',()=>perform('pull'))
-      pull.disabled=!upstream||!!changes.length
-      if(pull.disabled)pull.title=!upstream?'请先推送并关联上游分支':'请先提交或储藏当前更改'
-      list.append(
-        row('download','获取 · '+(target.repo||target.remote),()=>perform('fetch')),
-        pull,
-        row('accountConnect','修改远端地址',()=>connect()),
-      )
-    }
-    panel.append(list,errorBox())
-  }
-  function move(){
-    const ctx=sourceContext()
-    const panel=dialog('将对话移交至工作树','accountSwitch','在新工作树中创建并检出分支，保留原对话。')
+  function move(fresh=false){
+    const ctx=fresh?null:sourceContext()
+    const panel=dialog(fresh?'新建工作树':'将对话移交至工作树',fresh?'tree':'accountSwitch',fresh?'从当前提交创建独立工作目录。':'在新工作树中创建并检出分支，保留原对话。')
     const name=el('input','','gitCommitInput')
     name.value='codex/'+(ctx?.id?.slice(0,8)||'changes')
     name.setAttribute('aria-label','分支名称')
@@ -383,11 +360,11 @@ export function gitDialogs({el,btn,api,report,dialog,project,sourceContext,openP
     else copy.box.checked=false
     const live=!!ctx?.live
     if(live)panel.append(el('p','此聊天正在运行，移交将中断当前回复','summaryError'))
-    const save=btn('移交',()=>perform('worktree',{name:name.value.trim(),id:ctx?.id,interrupt:live,copy:copy.box.checked}),'gitCommitBtn')
+    const save=btn(fresh?'创建并打开':'移交',()=>perform('worktree',{fresh,name:name.value.trim(),id:ctx?.id,interrupt:live,copy:copy.box.checked}),'gitCommitBtn')
     name.oninput=()=>{save.disabled=!name.value.trim()}
     panel.append(errorBox(),save)
     name.focus()
     name.setSelectionRange(6,name.value.length)
   }
-  return {commit,connect,pr,prResult,repoResult,pushReason,locations,move,environment}
+  return {commit,connect,pr,prResult,repoResult,pushReason,locations,move,openUrl}
 }

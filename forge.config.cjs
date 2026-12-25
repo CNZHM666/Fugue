@@ -38,6 +38,8 @@ module.exports = {
         name: 'Fugue',
         setupExe: 'Fugue-Setup.exe',
         setupIcon: 'desktop/fugue.ico',
+        // Squirrel's default root file list omits the Chromium notices and Electron version.
+        additionalFiles: ['LICENSES.chromium.html', 'version'].map(src => ({ src, target: 'lib\\net45\\' + src })),
         iconUrl:
           process.env.FUGUE_ICON_URL ||
           'https://raw.githubusercontent.com/CNZHM666/Fugue/main/desktop/fugue.ico',

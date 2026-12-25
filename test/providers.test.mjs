@@ -314,12 +314,13 @@ test('按难度选择真实模型档位，预留生效时转交其他只读账�
   assert.match(choose({ title: '重构并发队列' }, pool).model, /high$/)
   assert.equal(
     choose({ title: '架构复核', review: true }, pool, 'quality').agent,
-    'codex',
+    'antigravity',
   )
-  codex.windows[0].remaining = 2
+  agy.reserve = 5
+  agy.windows[0].remaining = 2
   assert.equal(
     choose({ title: '架构复核', review: true }, pool, 'quality').agent,
-    'antigravity',
+    'codex',
   )
 })
 test('Antigravity 命令以实际退出码判断，不将未知视作成功', () => {
@@ -456,4 +457,36 @@ test('Cursor Agent keeps prompts off the command line and reports cached tokens'
   }})
   assert.equal(usage.total,16)
   assert.equal(usage.read,4)
+})
+
+test('Codex 同累计值重复通知不重计，不同累计值保留低输出和工具关联',()=>{
+  const events=[],track=meter('codex',(_,rows)=>events.push(rows))
+  const ids={turnId:'t',threadId:'a'}
+  const tool=method=>track({method,params:{...ids,item:{id:'x',type:'mcpToolCall',tool:'fugue_test_page',arguments:'private'}}})
+  const usage=totalTokens=>track({method:'thread/tokenUsage/updated',params:{...ids,tokenUsage:{total:{totalTokens},last:{inputTokens:100,outputTokens:1}}}})
+  tool('item/started')
+  usage(101)
+  tool('item/completed')
+  usage(101)
+  usage(202)
+  assert.equal(events.length,2)
+  assert.equal(events[1][0].trace.tools[0].end,undefined)
+  assert.ok(events[1][1].trace.tools[0].end>=events[1][0].trace.tools[0].start)
+  assert.equal(events[1][1].trace.cumulative,202)
+  assert.equal(events[1][1].total,101)
+  assert.doesNotMatch(JSON.stringify(events),/private/)
+})
+
+test('恢复同线程重放旧累计值只剔除逐项一致的通知',()=>{
+  const old={input:16426,output:364,read:13568,total:16790,trace:{threadId:'t',cumulative:16790}}
+  const updates=[]
+  const track=meter('codex',(_,rows)=>updates.push(rows),old)
+  function send(totalTokens,threadId='t'){
+    track({method:'thread/tokenUsage/updated',params:{threadId,turnId:'new',tokenUsage:{total:{totalTokens},last:{inputTokens:16426,outputTokens:364,cachedInputTokens:13568}}}})
+  }
+  send(16790)
+  assert.equal(updates.length,0)
+  send(33580)
+  send(16790,'other')
+  assert.equal(updates.at(-1).length,2)
 })

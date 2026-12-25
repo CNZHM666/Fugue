@@ -1,9 +1,8 @@
 import {translate} from './locale.js'
 import {icon,runAction} from './ui.js'
 
-const units='日一二三四五六'
-const weekOrder=[1,2,3,4,5,6,0]
-const WORKDAYS=[1,2,3,4,5]
+import {units,weekOrder,WORKDAYS,INTERVAL_HOURS,parseRoutine,formatRoutineCycle} from './schedule.js'
+export {parseRoutine,formatRoutineCycle}
 
 const PRESETS=[
   {
@@ -60,33 +59,6 @@ const PRESETS=[
   },
 ]
 
-export function parseRoutine(text){
-  const m=/^(?:请|帮我|请帮我)?(?:设置)?(持续目标|每天|每日|每周[一二三四五六日天])(?:\s*(上午|早上|晚上|下午|中午)?\s*([0-9]{1,2}|[零一二三四五六七八九十两]{1,3})(?:[点时:：])(?:(\d{1,2})分?|半)?)?[\s，,:：]*(.*)$/s.exec(text.trim())
-  if(!m)return null
-  let hour=9
-  if(m[3]){
-    const t=m[3].replace('两','二'),digit=c=>Math.max(0,'零一二三四五六七八九'.indexOf(c))
-    hour=/^\d+$/.test(t)?Number(t):t.includes('十')?(digit(t.split('十')[0])||1)*10+digit(t.split('十')[1]):digit(t)
-    if(['晚上','下午','中午'].includes(m[2])&&hour<12)hour+=12
-  }
-  return {hour,minute:m[4]?+m[4]:m[0].includes('点半')?30:0,day:m[1].startsWith('每周')?units.indexOf(m[1].at(-1).replace('天','日')):null,goal:m[5].trim(),continuous:m[1]==='持续目标'}
-}
-
-export function formatRoutineCycle(item){
-  const timeStr=[item.hour??9,item.minute??0].map(n=>String(n).padStart(2,'0')).join(':')
-  if(Array.isArray(item.days)&&item.days.length){
-    const s=[...new Set(item.days)].sort((a,b)=>a-b)
-    if(s.length===7)return '每天 '+timeStr
-    if(s.length===5&&WORKDAYS.every((d,i)=>s[i]===d))return '工作日 '+timeStr
-    if(s.length===2&&s[0]===0&&s[1]===6)return '周末 '+timeStr
-    if(s.length===1)return '每周'+units[s[0]]+' '+timeStr
-    const ordered=weekOrder.filter(d=>s.includes(d))
-    return '周'+ordered.map(d=>units[d]).join('、')+' '+timeStr
-  }
-  if(item.day!==null&&item.day!==undefined)return '每周'+units[item.day]+' '+timeStr
-  return '每天 '+timeStr
-}
-
 function timezoneLabel(){
   const mins=-new Date().getTimezoneOffset()
   const sign=mins>=0?'+':'-'
@@ -129,6 +101,9 @@ function renderReportMarkdown(text){
 }
 
 function inferFreq(item){
+  if(Number.isInteger(item.intervalHours)&&item.intervalHours>0){
+    return {freq:'interval',days:[1,2,3,4,5],intervalHours:item.intervalHours}
+  }
   if(Array.isArray(item.days)&&item.days.length){
     const s=[...new Set(item.days)].sort((a,b)=>a-b)
     if(s.length===7)return {freq:'daily',days:[1,2,3,4,5]}
@@ -155,12 +130,14 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
     // Initial schedule state
     const initialSched=editingItem
       ? inferFreq(editingItem)
-      : (spec.day!==null&&spec.day!==undefined?{freq:'custom',days:[spec.day]}:{freq:'daily',days:[...WORKDAYS]})
+      : spec.intervalHours?{freq:'interval',days:[...WORKDAYS],intervalHours:spec.intervalHours}:spec.days?inferFreq(spec):(spec.day!==null&&spec.day!==undefined?{freq:'custom',days:[spec.day]}:{freq:'daily',days:[...WORKDAYS]})
     let freq=initialSched.freq
+    let intervalHours=initialSched.intervalHours||4
     let selectedDays=new Set(initialSched.days)
     let aiOn=editingItem?!!editingItem.token:!!spec.continuous
     let customModelToken=editingItem?.customToken?editingItem.token:''
     let compareLast=editingItem?editingItem.compareLast!==false:true
+    let pushToDiscussion=!!editingItem?.pushToDiscussion
 
     // 1. Presets strip (only when creating)
     const presetButtons=[]
@@ -211,7 +188,7 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
     freqWrap.append(el('span','频率','routineFieldLabel'))
     const freqSeg=el('div','','routineFreqSeg')
     const freqBtns=[]
-    for(const [id,label] of [['daily','每天'],['workdays','工作日'],['custom','自定义']]){
+    for(const [id,label] of [['daily','每天'],['workdays','工作日'],['interval','按小时'],['custom','自定义']]){
       const b=el('button',label,'routineFreqBtn')
       b.type='button'
       b.onclick=()=>{
@@ -257,7 +234,19 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
       weekStrip.append(b)
     }
     weekRow.append(weekStrip)
-    schedCard.append(weekRow)
+    const intervalRow=el('div','','routineWeekRow')
+    intervalRow.append(el('span','间隔周期','routineWeekLabel'))
+    const intervalStrip=el('div','','routineWeekStrip')
+    const intervalBtns=[]
+    for(const h of INTERVAL_HOURS){
+      const b=el('button',`每 ${h} 小时`,'routineDayPill')
+      b.type='button'
+      b.onclick=()=>{intervalHours=h;syncFormState()}
+      intervalBtns.push([h,b])
+      intervalStrip.append(b)
+    }
+    intervalRow.append(intervalStrip)
+    schedCard.append(weekRow,intervalRow)
 
     // 4. AI read-only review switch & collapsible panel
     const aiCard=el('div','','routineAiCard')
@@ -349,6 +338,19 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
     skipSwitch.setAttribute('role','switch')
     skipRow.append(skipCopy,skipSwitch)
     skipCard.append(skipRow)
+
+    const pushCard=el('div','','routineAiCard routineSkipCard')
+    const pushRow=el('div','','routineToggleRow')
+    const pushCopy=el('div','','routineToggleCopy')
+    pushCopy.append(
+      el('strong','有实质发现时推送到项目对话'),
+      el('small','发现异常或新增风险时自动附带摘要卡，支持一键转独立任务修复'),
+    )
+    const pushSwitch=el('button','','fastSwitch')
+    pushSwitch.type='button'
+    pushSwitch.setAttribute('role','switch')
+    pushRow.append(pushCopy,pushSwitch)
+    pushCard.append(pushRow)
     const honestHint=el('p','仅在电脑唤醒且 Fugue 运行时触发；未开启跳过时，错过的时间点将在唤醒后按顺序补检一次','routineHonestHint')
 
     function syncFormState(){
@@ -358,6 +360,13 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
         b.setAttribute('aria-pressed',String(freq===id))
       }
       weekRow.hidden=freq!=='custom'
+      intervalRow.hidden=freq!=='interval'
+      timeWrap.hidden=freq==='interval'
+      for(const [h,b] of intervalBtns){
+        const on=intervalHours===h
+        b.classList.toggle('active',on)
+        b.setAttribute('aria-pressed',String(on))
+      }
       for(const [d,b] of dayBtns){
         const on=selectedDays.has(d)
         b.classList.toggle('active',on)
@@ -384,22 +393,26 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
       cmpNo.setAttribute('aria-pressed',String(!compareLast))
       skipSwitch.setAttribute('aria-checked',String(skipMissed))
       skipSwitch.setAttribute('aria-label',skipMissed?'关闭超时跳过':'开启超时跳过')
+      pushSwitch.setAttribute('aria-checked',String(pushToDiscussion))
+      pushSwitch.setAttribute('aria-label',pushToDiscussion?'关闭推送项目对话':'开启推送项目对话')
     }
 
     aiSwitch.onclick=(e)=>{e.stopPropagation();aiOn=!aiOn;syncFormState()}
     aiRow.onclick=()=>{aiOn=!aiOn;syncFormState()}
     skipSwitch.onclick=(e)=>{e.stopPropagation();skipMissed=!skipMissed;syncFormState()}
     skipRow.onclick=()=>{skipMissed=!skipMissed;syncFormState()}
+    pushSwitch.onclick=(e)=>{e.stopPropagation();pushToDiscussion=!pushToDiscussion;syncFormState()}
+    pushRow.onclick=()=>{pushToDiscussion=!pushToDiscussion;syncFormState()}
     syncFormState()
 
-    form.append(goalWrap,schedCard,aiCard,limitsGrid,skipCard,honestHint)
+    form.append(goalWrap,schedCard,aiCard,limitsGrid,skipCard,pushCard,honestHint)
 
     const cancelBtn=btn('取消',()=>document.querySelector('dialog').close(),'textButton')
     cancelBtn.type='button'
     const submitLabel=editingItem?'保存修改':'确认创建'
     const start=btn(submitLabel,async()=>{
       if(!time.value||!goal.value.trim())throw Error('请核对巡检目标和时间')
-      const [hour,minute]=time.value.split(':').map(Number)
+      const [hour,minute]=freq==='interval'?[0,0]:time.value.split(':').map(Number)
       let day=null,days=null
       if(freq==='workdays')days=[...WORKDAYS]
       else if(freq==='custom')days=[...selectedDays].sort((a,b)=>a-b)
@@ -412,13 +425,15 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
           goal:goal.value.trim(),
           day,
           days,
+          intervalHours:freq==='interval'?intervalHours:null,
           hour,
           minute,
           ai:aiOn,
           modelToken:aiOn?customModelToken:'',
           compareLast,
           skipMissed,
-          continuous:editingItem?!!editingItem.continuous:!!spec.continuous,
+          pushToDiscussion,
+          continuous:editingItem?!!editingItem.continuous:false,
           limit:+limit.value,
           budget:+budget.value,
         }
@@ -429,7 +444,7 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
       }finally{start.disabled=false}
     },'primary')
     start.type='button'
-    modal(editingItem?'编辑定时任务':spec.continuous?'新建持续目标':'新建定时任务',form,dialogActions(start,cancelBtn))
+    modal(editingItem?'编辑定时任务':'新建定时任务',form,dialogActions(start,cancelBtn))
   }
 
   function create(input,fromQuick=true){
@@ -515,7 +530,7 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
     if(!history.length){
       const empty=el('div','','routineReportEmpty')
       empty.append(
-        icon('clock',22),
+        icon('schedule',22),
         el('strong','还没有巡检报告'),
         el('small',item.running?'正在执行首次巡检，稍后自动展示…':'下次巡检时间：'+relativeStamp(item.next)+' · 也可以点击上方「立即运行」'),
       )
@@ -609,8 +624,8 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
       const exhausted=item.unknown||item.count>=item.limit||item.used>=item.budget
       const latest=item.history?.[0]
 
-      const clockIc=icon('clock',15)
-      clockIc.classList.add('routineCardIcon')
+      const scheduleIcon=icon('schedule',17)
+      scheduleIcon.classList.add('routineCardIcon')
       const title=el('strong',item.goal,'routineCardTitle')
       title.title=item.goal
       const cyclePill=el('span',cycle,'routineCardCycle')
@@ -659,7 +674,7 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
         await api('routine',{op:'remove',id:item.id,root});await sync()
       }))
 
-      head.append(clockIc,title,cyclePill,statusPill,acts)
+      head.append(scheduleIcon,title,cyclePill,statusPill,acts)
 
       const foot=el('div','','routineCardFoot')
       let snippet=''

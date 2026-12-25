@@ -1,5 +1,5 @@
-import { icon, actionMenu, iconButton } from '/ui.js'
-import { summarySources } from '/summary-sources.js'
+import { icon, actionMenu, iconButton, sideEmpty } from '/ui.js'
+import { summaryPanel } from '/summary-panel.js'
 import { gitDialogs } from '/git-dialogs.js'
 
 const STATUS_LABELS = {
@@ -21,7 +21,8 @@ function cleanTitle(raw = '') {
   )
 }
 
-export function createSideGit({ el, btn, api, report, project, openRun, openFile, sourceContext, openProject, transfer, terminal }) {
+export function createSideGit(options) {
+  const {el,btn,api,report,project,openRun,sourceContext,openProject,transfer}=options
   const host = document.querySelector('#sideGitPane')
   let overview = null
   let selectedCommit = null
@@ -44,11 +45,15 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
       panel.classList.add('publishDialog')
       panel.append(top.lastChild)
     }
+    panel.addEventListener('click',event=>{
+      panel.actionButton=event.target.closest('button')
+    },true)
     panel.oncancel=e=>{if(committing)e.preventDefault()}
     panel.onkeydown=e=>e.stopPropagation()
     panel.onclose=()=>{
       if(sheet===panel)sheet=null
       panel.remove()
+      document.dispatchEvent(new Event('workbench-layer'))
     }
     panel.onclick=e=>{
       if(e.target!==panel||committing)return
@@ -56,10 +61,27 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
       if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)panel.close()
     }
     document.body.append(panel)
+    const anchor=title==='切换分支'?host.querySelector('.gitBranchToggle'):
+      title==='选择工作树'?host.querySelector('.gitTopBar .uiMenu'):
+      ['添加来源','引用其他任务'].includes(title)?document.querySelector('#summaryPanel:not([hidden]) .briefTitle'):null
+    if(anchor){
+      panel.classList.add('briefSheet')
+      const place=()=>{
+        const r=anchor.getBoundingClientRect()
+        panel.style.left=Math.max(8,Math.min(innerWidth-panel.offsetWidth-8,r.right-panel.offsetWidth))+'px'
+        panel.style.top=Math.max(8,Math.min(innerHeight-panel.offsetHeight-8,r.bottom+6))+'px'
+      }
+      const resize=new ResizeObserver(()=>{
+        place()
+        document.dispatchEvent(new Event('workbench-layer'))
+      })
+      resize.observe(panel)
+      panel.addEventListener('close',()=>resize.disconnect(),{once:true})
+    }
     panel.showModal()
     return panel
   }
-  const sources=summarySources({el,btn,api,report,project,sourceContext,openFile,dialog})
+  const summary=summaryPanel({...options,dialog})
   function draft(){
     const key=project()
     if(!drafts.has(key))drafts.set(key,{message:'',paths:new Set(),scope:'all',query:'',limit:20,collapsed:true})
@@ -76,11 +98,13 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     if(detail[action]&&!confirm(detail[action]+'？'))return
     const panel=sheet
     const controls=[...panel?.querySelectorAll('button:enabled,input:enabled,textarea:enabled,select:enabled')||[]]
+    const trigger=controls.includes(panel?.actionButton)?panel.actionButton:panel?.querySelector('.gitCommitBtn:enabled')
     const error=panel?.querySelector('[role=alert]')
     if(error)error.textContent=''
     for(const item of controls)item.disabled=true
     committing=true
     panel?.setAttribute('aria-busy','true')
+    trigger?.setAttribute('aria-busy','true')
     render()
     try{
       const route={commit:'quick-commit',subject:'subject',patch:'patch',pr:'pr',createRepo:'create-repo',worktree:'worktree',init:'init'}[action]||'command'
@@ -92,7 +116,7 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
       if(action==='commit'||action==='pr'&&body.sync){d.message='';d.paths.clear();d.scope='all';d.custom=false;d.showPaths=false}
       if(project()!==root)return
       if(action!=='subject')panel?.close()
-      if(action==='worktree')return await transfer(result)
+      if(action==='worktree')return await (extra.fresh?openProject(result.root):transfer(result))
       if(action==='patch')selectedCommit={subject:extra.paths[0],shortHash:'工作区',author:'当前文件',date:'相对 HEAD',patch:result.patch,fromCommit:!!panel}
       else if(action!=='subject')await load(true)
       if(action==='create'&&extra.returnToCommit&&overview?.branch===extra.name)queueMicrotask(openCommitForm)
@@ -102,6 +126,7 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
       else if(action==='pr')dialogs.prResult(result,extra.mode)
       else if(action==='commit')report(result.pushed?'已提交并推送':'已提交到 '+branch)
       else if(action==='push')report('已推送到 '+(upstream||overview?.target.remote+'/'+branch))
+      else if(action==='pull'||action==='fetch')report(action==='pull'?'拉取完成':'已获取远端更新')
       else if(action==='connect')report(result.updated?'已更新远端 origin 地址':'已连接远端 origin')
     }catch(e){
       if(panel?.open&&error)error.textContent=e.message
@@ -109,6 +134,7 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     }finally{
       committing=false
       panel?.removeAttribute('aria-busy')
+      trigger?.removeAttribute('aria-busy')
       for(const item of controls)item.disabled=false
       if(panel?.open)panel.update?.()
       render()
@@ -130,14 +156,25 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     return pre
   }
 
+  function counts({add,del,partial}){
+    const box=el('span','','gitLines')
+    box.title=partial?'仅统计可读取的非排除文本文件':'新增与删除行数'
+    box.append(el('span','+'+add.toLocaleString()),el('span','−'+del.toLocaleString()))
+    if(partial)box.append(el('span','*'))
+    return box
+  }
   function changeRow(f){
     const row=btn('',()=>perform('patch',{paths:[f.path],scope:sheet?.open&&draft().scope==='staged'&&f.staged?'staged':'all'}),'gitChangedRow','查看差异 · '+f.path)
     row.disabled=committing
-    const parts=f.path.split('/'),kind=f.status[0]
+    const folder=f.path.endsWith('/'),parts=f.path.split('/').filter(Boolean),kind=f.status[0]
     const label=f.sensitive?'已排除':f.blocked?'待处理':f.staged?f.unstaged?'部分暂存':'已暂存':({U:'新增',A:'新增',M:'修改',D:'删除'})[kind]||kind
-    row.append(icon('document',16),el('span',parts.pop(),'gitFilePath'))
+    row.append(icon(folder?'project':'document',16),el('span',parts.pop(),'gitFilePath'))
     if(parts.length)row.append(el('small',parts.join('/'),'gitFileDir'))
-    row.append(el('small',label,'gitState '+(f.blocked?'blocked':'st-'+kind.toLowerCase())))
+    row.title+=' · '+label
+    if(f.lines&&!sheet?.open&&!f.blocked){
+      if(f.staged)row.append(el('small',label,'gitState'))
+      row.append(counts(f.lines))
+    }else row.append(el('small',f.binary?'二进制':label,'gitState '+(f.blocked?'blocked':'st-'+kind.toLowerCase())))
     return row
   }
   function openBranches(){
@@ -175,11 +212,14 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
   function openWorktrees(){
     const panel=dialog('选择工作树','tree','在本地工作树或任务工作区之间切换。')
     const list=el('div','','summaryOptions')
-    const move=btn('将对话移交至工作树',dialogs.move,'summaryOption')
+    const create=btn('新建工作树',()=>dialogs.move(true),'summaryOption')
+    create.prepend(icon('plus',16))
+    create.disabled=!overview.sha
+    const move=btn('将对话移交至工作树',()=>dialogs.move(),'summaryOption')
     move.prepend(icon('accountSwitch',16))
     move.disabled=!overview.sha
-    list.append(move)
     dialogs.locations(list,panel)
+    list.append(create,move)
     for(const w of overview.worktrees){
       const row=btn('',()=>{panel.close();return openRun(w.id)},'gitWorktreeRow')
       const info=el('div','','gitWtInfo')
@@ -190,7 +230,7 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     }
     panel.append(list)
   }
-  const dialogs=gitDialogs({el,btn,api,report,dialog,project,sourceContext,openProject,terminal,openWorktrees,
+  const dialogs=gitDialogs({el,btn,api,report,dialog,project,sourceContext,openProject,
     openBranches,perform,changeRow,draft,overview:()=>overview})
   function openCommitForm(){
     if(!committing&&overview?.isGit)dialogs.commit()
@@ -203,11 +243,10 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
       const c = selectedCommit
       const top = el('div', '', 'gitSubHead')
       const back = btn(
-        c.fromCommit?'返回提交':'返回摘要',
+        c.fromCommit?'返回提交':'返回 Git',
         () => {
           selectedCommit = null
           render()
-          sources.sync()
           if(c.fromCommit)openCommitForm()
         },
         'gitBackBtn',
@@ -259,20 +298,18 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     top.append(refresh)
     const main=el('section','','summaryChanges')
     main.append(top)
-    wrap.append(main,sources.section)
+    wrap.append(main)
     if(!overview?.isGit){
-      top.prepend(el('span',loading?'正在读取 Git 状态…':'版本控制','summaryGitStatus'))
+      const initialLoad=loading&&!overview
+      top.prepend(el('span',initialLoad?'正在读取 Git 状态…':'版本控制','summaryGitStatus'))
       top.classList.add('initGit')
-      if(!loading){
-        const card=el('div','','gitInitCard')
-        const iconWrap=el('div','','gitInitIcon')
-        iconWrap.append(icon('branch',20))
+      if(!initialLoad){
+        const card = overview?.canInit
+          ? sideEmpty('branch', overview.brokenGit ? 'Git 仓库异常' : '尚未初始化 Git', overview.brokenGit ? '当前目录的 .git 标记无效' : '')
+          : sideEmpty('branch','暂时无法初始化 Git',overview?.reason || '请刷新后重试')
+        card.classList.add('gitInitCard')
         if(overview?.canInit){
-          const title=el('strong',overview.brokenGit?'重新初始化 Git 仓库':'当前文件夹尚未初始化 Git')
-          const desc=el('p',overview.brokenGit
-            ?'检测到残缺或失效的 .git 标记。重新初始化后，即可解锁独立隔离工作区、逐文件审阅合并与按轮次快照回退。'
-            :'初始化本地 Git 仓库后，Fugue 可自动使用独立工作区隔离改动，并支持逐文件审阅、部分合并与按轮次快照回退。')
-          const init=btn('初始化 Git 仓库',()=>{
+          const init=btn(overview.brokenGit?'重新初始化':'初始化仓库',()=>{
             const panel=dialog('初始化本地 Git 仓库','branch','将在当前文件夹创建 main 分支并自动忽略 .agent-runs 与常见敏感文件，不会上传到远端。')
             const location=el('p',project(),'initLocation')
             location.translate=false
@@ -285,15 +322,9 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
             error.setAttribute('role','alert')
             panel.append(location,commitRow,error,btn('确认初始化',()=>perform('init',{initialCommit:commitTick.checked}),'gitCommitBtn'))
           },'summaryCommit gitInitPrimaryBtn')
-          init.prepend(icon('branch',15))
+          init.setAttribute('aria-label',overview.brokenGit?'重新初始化 Git 仓库':'初始化 Git 仓库')
           init.disabled=committing||loading
-          card.append(iconWrap,title,desc,init)
-        }else{
-          card.append(
-            iconWrap,
-            el('strong','暂无法初始化 Git'),
-            el('p',overview?.reason||'未能确认当前目录的 Git 状态，可点击右上角刷新重试。'),
-          )
+          card.append(init)
         }
         main.append(card)
       }
@@ -304,21 +335,39 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     const worktrees=overview.worktrees||[]
     const cannotCommit=changes.some(f=>f.conflict)?'请先处理冲突':!changes.some(f=>!f.blocked)?changes.length?'敏感文件已排除':'没有待提交的更改':''
     const pushReason=dialogs.pushReason()
-    const menu=actionMenu('Git 操作',[
-      ['commit','提交',openCommitForm,cannotCommit],
-      ['send','推送',()=>perform('push'),pushReason],
-      ['accountConnect',overview.target?.remote?'修改远端地址':'新建 GitHub 仓库 / 连接远端',()=>dialogs.connect()],
-      ['branch','切换分支',openBranches],
+    const target=overview.target||{}
+    const actions=target.remote?[
+      ['download','获取更新',()=>perform('fetch')],
+      ['latest','拉取',()=>perform('pull'),!upstream?'请先关联上游分支':changes.length?'请先提交或储藏更改':''],
       ['pullRequest','创建 Pull Request',dialogs.pr],
-      ['tree','选择工作树',openWorktrees],
-      ['monitor','环境',dialogs.environment],
-    ],report)
+      ['accountConnect','管理远端…',()=>dialogs.connect()],
+      ...(target.repo?[['external','在 GitHub 中打开',()=>dialogs.openUrl('https://github.com/'+target.repo)]]:[])
+    ]:[
+      ['accountConnect','连接远端…',()=>dialogs.connect('url')],
+      ['publish','新建 GitHub 仓库…',()=>dialogs.connect('create')]
+    ]
+    const conflicts=worktrees.filter(w=>w.overlap||w.conflict).length
+    actions.unshift(['branch','切换分支',openBranches])
+    if(overview.sha||worktrees.length)actions.splice(1,0,['tree','选择工作树'+(conflicts?' · '+conflicts+' 项重叠或冲突':''),openWorktrees])
+    if(window.fugueDesktop?.openProjectFolder)actions.push(['project','打开仓库目录',()=>window.fugueDesktop.openProjectFolder(project())])
+    actions.push(['copy','复制仓库路径',async()=>{await navigator.clipboard.writeText(project());report('已复制仓库路径')}])
+    const menu=actionMenu('Git 操作',actions,report)
     menu.firstChild.disabled=committing||loading
     top.append(menu)
     if(changes.length){
       const commit=btn('提交',openCommitForm,'summaryCommit',cannotCommit||'提交更改')
       commit.disabled=!!cannotCommit||committing||loading
-      top.insertBefore(commit,refresh)
+      const group=el('div','','gitPrimary')
+      group.append(commit)
+      if(target.remote){
+        const choices=actionMenu('其他提交操作',[
+          ['publish','提交并推送',()=>dialogs.commit(true),cannotCommit||dialogs.pushReason(true)],
+          ['send','推送',()=>perform('push'),pushReason]
+        ],report,'down')
+        choices.firstChild.disabled=committing||loading
+        group.append(choices)
+      }
+      top.insertBefore(group,refresh)
     }else if(!pushReason){
       const push=btn('推送',()=>perform('push'),'summaryCommit')
       push.disabled=committing||loading
@@ -327,17 +376,18 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     const projectName=project().split(/[\\/]/).filter(Boolean).pop()
     const branchBtn=btn('',openBranches,'gitBranchToggle','切换分支 · '+branch+(upstream?' → '+upstream:' · 未关联上游'))
     branchBtn.disabled=committing||loading
-    branchBtn.append(icon('branch',17),el('span',projectName+' · '+branch,'gitBranchText'))
+    branchBtn.append(icon('branch',16),el('span',projectName+' · '+branch,'gitBranchText'))
     if(!overview.sha)branchBtn.append(el('small','尚未提交'))
     else if(upstream&&(ahead||behind)){
       const tracking=el('small',[ahead?'↑ '+ahead:'',behind?'↓ '+behind:''].filter(Boolean).join('  '))
       tracking.title='领先 '+ahead+' · 落后 '+behind
       branchBtn.append(tracking)
     }
-    branchBtn.append(icon('down',14))
+    if(overview.lines)branchBtn.append(counts(overview.lines))
+    if(conflicts)menu.firstChild.classList.add('hasConflict')
+    if(conflicts)branchBtn.title+=' · '+conflicts+' 个工作树有重叠或冲突'
     main.append(branchBtn)
-    if(!overview.sha)main.append(el('p','首次提交后可使用独立工作树。','sideEmptyNote'))
-    if(!changes.length)main.append(el('p','没有待提交的更改','sideEmptyNote'))
+    if(!changes.length)main.append(sideEmpty('branch','没有待提交的更改'))
     else{
       const list=el('div','','summaryChangesList')
       for(const f of changes.slice(0,d.expanded?changes.length:4))list.append(changeRow(f))
@@ -353,15 +403,6 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
       const valid=new Set(changes.filter(f=>!f.blocked).map(f=>f.path))
       for(const p of d.paths)if(!valid.has(p))d.paths.delete(p)
     }
-    if(worktrees.length){
-      const conflicts=worktrees.filter(w=>w.overlap||w.conflict).length
-      const wt=btn('',openWorktrees,'summaryWorktrees')
-      wt.append(icon('tree',16),el('span','工作树'),el('span',String(worktrees.length),'summaryCount'))
-      if(conflicts)wt.append(el('small',conflicts+' 项有重叠或冲突','summaryError'))
-      wt.append(icon('right',14))
-      wrap.append(wt)
-    }
-
     const commitSec = el('section', '', 'sideHomeSec gitHistory')
     const commitHead = el('div', '', 'sideHomeSecHead')
     const fold=btn('',()=>{
@@ -391,7 +432,7 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     search.onsearch=()=>{if(!search.value&&d.query){d.query='';d.limit=20;load(true)}}
     commitSec.append(commitHead,search)
     if (!overview.commits?.length) {
-      commitSec.append(el('p',d.query?'无匹配记录':'尚无提交记录','sideEmptyNote'))
+      commitSec.append(sideEmpty('history',d.query?'没有匹配记录':'暂无提交记录'))
     } else {
       const list = el('div', '', 'sideItemList')
       for (const c of overview.commits) {
@@ -460,9 +501,8 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
   }
 
   return {
-    syncSources(){
-      if(host&&!host.hidden&&sources.section.isConnected)sources.sync()
-    },
+    summary,
+    syncSources:summary.sync,
     prepare(message,paths){
       Object.assign(draft(),{message:message||draft().message,paths:new Set(paths),custom:!!paths?.length,scope:'all'})
       commitRequested=true
@@ -471,18 +511,17 @@ export function createSideGit({ el, btn, api, report, project, openRun, openFile
     async open() {
       const requested=commitRequested,r=project()
       commitRequested=false
-      sources.sync(true)
       await load(true)
       if(requested&&r===project()&&!host.hidden)openCommitForm()
     },
     refresh() {
-      if (host && !host.hidden && !sheet?.open && !selectedCommit && !committing && !loading && !host.contains(document.activeElement) && !host.querySelector(':popover-open')) load(true).catch(() => {})
+      if (host && !host.closest('aside').hidden && !host.hidden && !sheet?.open && !selectedCommit && !committing && !loading && !host.contains(document.activeElement) && !host.querySelector(':popover-open')) load(true).catch(() => {})
     },
     reset() {
       revision++
       loading=false
       sheet?.close()
-      sources.reset()
+      summary.reset()
       commitRequested=false
       overview = null
       selectedCommit = null

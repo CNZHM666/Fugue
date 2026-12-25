@@ -4,6 +4,7 @@ const {execFile} = require('node:child_process')
 const {promisify} = require('node:util')
 
 const packages = new Map([
+  ['git','Git.Git'],['node','OpenJS.NodeJS.LTS'],['python','Python.Python.3.13'],
   ['codex','OpenAI.Codex'],
   ['claude','Anthropic.ClaudeCode'],
   ['antigravity','Google.AntigravityCLI'],

@@ -309,11 +309,8 @@ test('P1-1 & P1-2: 复核去重、动态预算、测试索引保留输入夹具�
   assert.equal(indexed.mode, 'indexed')
   assert.match(indexed.diff, /sku: 'a'.*sku: 'Z'/)
 
-  // P1-2 boundaryFocus: comparator out-of-order + fast/slow path + JSON vs in-memory boundary
-  const bf = boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' })
-  assert.match(bf, /零异常快慢路径/)
-  assert.match(bf, /JSON 反序列化/)
-  assert.match(bf, /按目标比较器构造真正逆序/)
+  // boundaryFocus retired (no hardcoded JS benchmark hints)
+  assert.equal(boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' }), '')
 })
 
 test('P2: 多协议 activity 捕获输出/退出码、复核步限额排队自动恢复、高余量并行放宽', async (t) => {
@@ -596,8 +593,11 @@ test('P0-B: 多行混合写测命令保守退役，保留作用域/漏用例/写
   const plan = readPlan(root)
   const steps = engine.prepareSteps(plan, plan.nodes.filter((n) => n.kind === 'task'), false)
   assert.match(steps[0].prompt, /文件写入、内联断言与指定测试分条执行/)
-  assert.match(steps[0].prompt, /--test-reporter=dot/)
-  assert.match(steps[0].prompt, /Select-String/)
+  assert.doesNotMatch(steps[0].prompt, /--test-reporter=dot/)
+  const nodeTask=plan.nodes.find(n=>n.kind==='task')
+  const [tested]=engine.prepareSteps(plan,[{...nodeTask,title:'运行 node --test'}],false)
+  assert.match(tested.prompt, /--test-reporter=dot/)
+  assert.match(tested.prompt, /Select-String/)
 })
 
 test('P1-A & P1-B: 命令内写入遥测、规划计时采样与通用内部槽提示', async (t) => {
@@ -668,22 +668,15 @@ test('P1-A & P1-B: 命令内写入遥测、规划计时采样与通用内部槽�
   assert.equal(fallbackSample.validPlan, true)
   assert.equal(fallbackSample.schemaFallback, true)
 
-  // P1-B boundaryFocus: util.types limitation + review UNVERIFIED guard (no counterproductive heavy-probe churn hint)
-  const bf = boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' })
-  assert.match(bf, /util\.types/)
-  assert.match(bf, /平台对象与迭代器/)
-  assert.doesNotMatch(bf, /重型探测时须控制数万条批量开销/)
-  assert.doesNotMatch(bf, /WeakRef|FinalizationRegistry|URLSearchParams|Blob/)
-
-  const bfRev = boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '复核' } }, { content: 'Node.js 导出函数处理普通记录数组' }, true)
-  assert.match(bfRev, /勿在零探测且未发现违约时/)
+  // Modern lightweight review prompt focuses on blocking defects and avoids redundant test reruns
+  assert.equal(boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' }), '')
   const revPrompt = dispatchPrompt(
     { folder: true, steps: [{ goal: 'g', node: { title: '实现', meta: { uid: 'w1' } }, last: 'done' }, { goal: 'g', modern: true, review: true, prompt: '验收', node: { title: '复核', meta: { uid: 'r1' } } }], index: 1, snapshots: [] },
     { goal: 'g', modern: true, review: true, prompt: '验收', node: { title: '复核', meta: { uid: 'r1' } } },
     [],
     { reviewTree: 'v1', files: ['src/a.mjs'], diff: 'diff --git a/src/a.mjs b/src/a.mjs\n+x\n' },
   )
-  assert.match(revPrompt.prompt, /不得仅因未再次重跑同版本已通过测试/)
+  assert.match(revPrompt.prompt, /已在当前版本通过的完整测试无需重跑/)
 })
 
 test('0.0.78 P0-1 & P0-2: 规划测试路径保真、权威门禁防扩展名漂移、补验前置探索失败不误杀', (t) => {
@@ -837,7 +830,7 @@ test('0.0.79: TAP 200 条采集、复核改前失败去重与动态预算、spee
   assert.equal(dDefault.hints[0].token, '@codex:m1~medium')
   assert.equal(dDefault.review.token, '@codex:m2~low')
   assert.equal(dLow.hints[0].token, '@codex:m1~low')
-  assert.equal(dLow.review.token, '@codex:m2~medium')
+  assert.equal(dLow.review.token, '@codex:m2~low')
 
   // 4. End-to-end Engine.rework auto-escalates low -> medium on review REWORK while keeping session
   const r2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-esc-')))
@@ -904,14 +897,14 @@ test('0.0.80: 非严格过程审计局限（含清单通过行提及原子失败
   assert.equal(verdict(baseRun, { ...step, last: med3Reply.replace('W2 · v2 功能与兼容 · 测试含部分发货、原子失败、过期边界、HTTP/CLI 失败路径。通过', 'W2 · v2 功能与兼容 · 边界路径未核实。未验证') }).state, 'UNVERIFIED')
   assert.equal(verdict(baseRun, { ...step, originalRequest: '实现升级，必须逐轮验收留证' }).state, 'UNVERIFIED')
 
-  // Review prompt instructs writing PASS when only non-strict process audit is partial
+  // Modern review prompt focuses on blocking defects rather than nitpicking non-blocking caveats
   const revPrompt = dispatchPrompt(
     { folder: true, steps: [{ goal: 'g', node: { title: '实现', meta: { uid: 'w1' } }, last: 'done' }, { goal: 'g', modern: true, review: true, prompt: '验收', node: { title: '复核', meta: { uid: 'r1' } } }], index: 1, snapshots: [] },
     { goal: 'g', modern: true, review: true, prompt: '验收', node: { title: '复核', meta: { uid: 'r1' } } },
     [],
     { reviewTree: 'v1', files: ['src/a.mjs'], diff: 'diff --git a/src/a.mjs b/src/a.mjs\n+x\n' },
   )
-  assert.match(revPrompt.prompt, /勿因过程审计 partial 判 UNVERIFIED/)
+  assert.match(revPrompt.prompt, /非阻断性的代码风格、重构或扩展建议直接写在正文中供用户参考，仍判 VERDICT: PASS/)
 })
 
 test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重高难/高危、复核长内联命令无损压缩与轻量批处理提示', async (t) => {
@@ -987,7 +980,8 @@ test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重
     assert.equal(run.status, 'review_ready', run.error || run.status)
     return fs.readFileSync(logFile, 'utf8').trim().split(/\r?\n/).map(s => s.replaceAll('"', ''))
   }
-  assert.deepEqual(await runCase('low', false), ['dev:low', 'rev:medium'])
+  // Review effort stays at configured low rather than forcing pre-emptive low -> medium promotion
+  assert.deepEqual(await runCase('low', false), ['dev:low', 'rev:low'])
   assert.deepEqual(await runCase('medium', false), ['dev:medium', 'rev:low'])
   assert.deepEqual(await runCase('low', true), ['dev:low', 'rev:low'])
 
@@ -1014,7 +1008,7 @@ test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重
   assert.ok(!nonStrict.prompt.includes('const b = 2; '.repeat(30)))
   assert.ok(!nonStrict.prompt.includes('const x = 1; '.repeat(30)))
   assert.match(nonStrict.prompt, /SyntaxError: bad probe/)
-  assert.match(nonStrict.prompt, /自产测试全绿不证明无契约缺陷/)
+  assert.match(nonStrict.prompt, /已在当前版本通过的完整测试无需重跑/)
   assert.match(nonStrict.prompt, /node --test tests\/a\.test\.mjs/)
 
   // Strict mode preserves full raw command and longer output
@@ -1033,13 +1027,9 @@ test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重
   const currFail = dispatchPrompt({ folder: true, steps: [srcStep, revStep], index: 1, snapshots: [currFailTurn] }, revStep, [{ source: srcStep }], reviewObj)
   assert.ok(currFail.prompt.includes('TAIL_MARKER'))
 
-  // 4. Lightweight batching principle & review defect-catching in boundaryFocus (no API/class leaks)
-  const bfDev = boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, { content: 'Node.js 导出函数处理普通记录数组' })
-  assert.match(bfDev, /一次批量合并/)
-  assert.doesNotMatch(bfDev, /node:inspector|structuredClone|WeakRef|FinalizationRegistry/)
-  const bfRev = boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '复核' } }, { content: 'Node.js 导出函数处理普通记录数组' }, true)
-  assert.match(bfRev, /纯原型\/表层校验.*ISSUE 判 REWORK/)
-  assert.match(bfRev, /勿在零探测且未发现违约时/)
+  // 4. boundaryFocus retired cleanly (no legacy JS benchmark boilerplate)
+  assert.equal(boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, { content: 'Node.js 导出函数处理普通记录数组' }), '')
+  assert.equal(boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '复核' } }, { content: 'Node.js 导出函数处理普通记录数组' }, true), '')
 })
 
 test('0.0.82: HANDOFF risks 不触发自锁且可隐藏、返工移除漏洞分支提示、confirmed 缺 reason 兜底与 6+ 大差异复核预算校准', async (t) => {
@@ -1083,8 +1073,8 @@ test('0.0.82: HANDOFF risks 不触发自锁且可隐藏、返工移除漏洞分�
   assert.match(steps[0].prompt, /"risks":\[\]/)
   assert.match(steps[0].prompt, /status=complete.*risks.*勿自锁为 incomplete/)
   const rep = repairPrompt({ steps, snapshots: [{ index: 0, tree: 'v1', files: ['src/events.mjs'] }] }, steps[0], ['ISSUE W2 src/events.mjs 移除宽松放行分支'])
-  assert.match(rep, /优先直接移除或收紧为安全判定/)
-  assert.match(rep, /写入 risks 并按 complete 交付复核/)
+  assert.match(rep, /仅定向修复下列阻断性缺陷及直接影响/)
+  assert.match(rep, /保留其他已完成成果和全部原约束/)
 
   // 2. confirmed() in lib/goals.mjs handles omitted review.reason / hint.reason without throwing title error (0.0.81 smart-low-1 bug)
   const r2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-082-goal-')))
@@ -1178,8 +1168,7 @@ test('0.0.83: Codex 断流重试残片不再覆盖完整回复，返工内联闭
   const steps = e.prepareSteps(plan, plan.nodes.filter((n) => n.kind === 'task'), false)
   assert.match(steps[0].prompt, /相关修改尽量合并落盘/)
   const rep = repairPrompt({ steps, snapshots: [{ index: 0, tree: 'v1', files: ['src/events.mjs'] }] }, steps[0], ['ISSUE W1 src/events.mjs 缺陷'])
-  assert.match(rep, /复现缺陷优先直接写入正式测试文件运行/)
-  assert.match(rep, /修复后须原样复跑确认通过以关闭失败记录/)
+  assert.match(rep, /重新运行验证测试确认全绿/)
 
   const revStep = { goal: 'g1', modern: true, review: true, routing: { level: 'medium' }, prompt: '验收', node: { title: '复核', meta: { uid: 'r1' } } }
   const builtRev = dispatchPrompt(
@@ -1188,7 +1177,7 @@ test('0.0.83: Codex 断流重试残片不再覆盖完整回复，返工内联闭
     [],
     { reviewTree: 'v1', files: ['src/a.mjs'], diff: 'diff --git a/src/a.mjs b/src/a.mjs\n+x\n' },
   )
-  assert.match(builtRev.prompt, /未发现可疑缺陷无需重跑该套件/)
+  assert.match(builtRev.prompt, /已在当前版本通过的完整测试无需重跑/)
 })
 
 test('0.0.84: 改前失败的定向过滤测试经修复后被同范围完整 TAP 退役，无编辑/改后失败/漏名仍阻塞，全量差异复核防批量重读', () => {
@@ -1279,14 +1268,7 @@ test('0.0.85: 空格型 --test-name-pattern 改前失败退役、复核拦截静
   const dropped = { ...fullPass, tap: { ...fullPass.tap, cases: ['v1 stock', 'other'] } }
   assert.equal(failedChecks([mkTurn(editTest, mkFail(spaceCmd), editSrc, dropped)], 'v2', [fullCmd]).length, 1)
 
-  // P0-1: review boundaryFocus explicitly flags static util.types blacklist & direct property reads
-  const bfRev = boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '复核' } }, { content: 'Node.js 导出函数处理普通记录数组' }, true)
-  assert.match(bfRev, /仅靠 util\.types 枚举/)
-  assert.match(bfRev, /直接读属性未防未知 getter/)
-  assert.match(bfRev, /ISSUE 判 REWORK/)
-  assert.doesNotMatch(bfRev, /WeakRef|FinalizationRegistry|URLSearchParams|Blob/)
-
-  // P1-1 & P1-2: repair mode gets incremental anti-reread guidance (without bulk-reading unchanged files), and built-in target-runtime rule prevents speculative UNVERIFIED
+  // P1-1: repair mode gets incremental anti-reread guidance (without bulk-reading unchanged files)
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-085-rep-')))
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
   const workDir = path.join(root, 'work')
@@ -1313,7 +1295,6 @@ test('0.0.85: 空格型 --test-name-pattern 改前失败退役、复核拦截静
   assert.equal(repairRev.metrics.reviewMode, 'repair')
   assert.match(repairRev.prompt, /上次复核已通过且本轮未改动的文件无需整批重读/)
   assert.doesNotMatch(repairRev.prompt, /下方已附全部改动文件的完整差异/)
-  assert.match(repairRev.prompt, /主观质疑已通过当前目标运行时测试的授权内置模块跨环境可用性判 UNVERIFIED/)
 })
 
 test('0.0.86 P0-1/P0-2/P2: 单步不误判为仅集成、单步短标题生效一次设计提示、PowerShell 提示解耦、单步 speed 不挂 MCP', async (t) => {
@@ -1337,12 +1318,10 @@ test('0.0.86 P0-1/P0-2/P2: 单步不误判为仅集成、单步短标题生效�
   assert.match(steps[0].prompt, /表驱动和共享夹具/)
   assert.match(steps[0].prompt, /测试建议：/)
 
-  // P0-1: sole-work step titled with '接入' is NOT misclassified as integration-only -> keeps plain-record & comparator-sort guidance
+  // P2: Windows PowerShell hint injected even when guidance skeleton suppressed repoMap
   steps[0].prompt = '项目结构骨架（后台缓存参考）：src/\n' + steps[0].prompt
   const built = dispatchPrompt({ cwd: root, folder: true, steps, index: 0, snapshots: [] }, steps[0], [])
-  assert.match(built.prompt, /普通记录须区分数组/)
-  assert.match(built.prompt, /按目标比较器构造真正逆序/)
-  // P2: Windows PowerShell hint injected even when guidance skeleton suppressed repoMap
+  assert.equal(built.metrics.boundaryFocus, false)
   if (process.platform === 'win32') assert.match(built.prompt, /Windows PowerShell/)
 
   // Multi-step integration step AFTER an earlier work step STILL omits duplicate cleaning strategy
@@ -1380,80 +1359,14 @@ test('0.0.86 P0-1/P0-2/P2: 单步不误判为仅集成、单步短标题生效�
   assert.equal(shouldEnableConductor({ scheduler: {} }, { steps: [{}], title: '高难单步' }, { routing: { owner: 'codex', pool: ['codex'], mode: 'speed', level: 'high' } }), false)
 })
 
-test('0.0.86 P0-3 & P1-1: 静态差异线索精准识别、零工具 UNVERIFIED 定向核实、零探针 PASS 质询与 repair 复核热会话复用', async (t) => {
-  // 1. staticReviewClues unit precision & recall
+test('0.0.86 P1-1: repair 复核热会话复用（静态 JS 线索与 review_probe 已退役）', async (t) => {
+  // 1. staticReviewClues retired (always returns [])
   const revStep = { modern: true, goal: 'g', review: true, node: { title: '复核' }, originalRequest: '读 SPEC.md' }
   const spec = { file: 'SPEC.md', content: 'Node.js 导出函数处理普通记录数组' }
-  const protoDiff = 'diff --git a/src/events.mjs b/src/events.mjs\n+++ b/src/events.mjs\n+function isRecord(v){\n+  const prototype = Object.getPrototypeOf(v)\n+  if (prototype === null || prototype === Object.prototype) return true\n+}\n+function clean(row){ if(Array.isArray(row))return; const { id } = row }\n'
-  const cluesProto = staticReviewClues(revStep, spec, { diff: protoDiff })
-  assert.deepEqual(cluesProto.map((c) => c.code), ['shallow-record-check', 'unguarded-record-read'])
+  assert.deepEqual(staticReviewClues(revStep, spec, { diff: '+Object.getPrototypeOf(v)\n' }), [])
+  assert.equal(formatStaticClues([]), '')
 
-  const utilBlacklistDiff = 'diff --git a/src/events.mjs b/src/events.mjs\n+++ b/src/events.mjs\n+import { types } from "node:util"\n+const ok = !types.isDate(v) && !types.isMap(v)\n'
-  assert.deepEqual(staticReviewClues(revStep, spec, { diff: utilBlacklistDiff }).map((c) => c.code), ['shallow-record-check'])
-
-  const cleanInspectorDiff = 'diff --git a/src/events.mjs b/src/events.mjs\n+++ b/src/events.mjs\n+import { Session } from "node:inspector"\n+const own = (o,k) => Object.getOwnPropertyDescriptor(o,k)?.value\n+const prototype = Object.getPrototypeOf(v)\n+if (prototype === null || prototype === Object.prototype) return true\n'
-  assert.deepEqual(staticReviewClues(revStep, spec, { diff: cleanInspectorDiff }), [])
-
-  const cleanVmDiff = 'diff --git a/src/events.mjs b/src/events.mjs\n+++ b/src/events.mjs\n+import { runInNewContext } from "node:vm"\n+Error.prepareStackTrace = (_, [f]) => f.getTypeName()\n+const own = (o,k) => Object.getOwnPropertyDescriptor(o,k)?.value\n+const p = Object.getPrototypeOf(v); if (p === Object.prototype) return true\n'
-  assert.deepEqual(staticReviewClues(revStep, spec, { diff: cleanVmDiff }), [])
-
-  // 2. End-to-end: zero-tool UNVERIFIED triggers 1 warm review_probe -> resolves to PASS -> review_ready
-  const runUnverifiedCase = async (resolveOnProbe) => {
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-086-probe-')))
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4 }))
-    fs.writeFileSync(path.join(dir, 'PLAN.md'), '# Test\n')
-    fs.writeFileSync(path.join(dir, 'app.mjs'), 'export const v = 0\n')
-    const logFile = path.join(dir, '.agent-runs', 'calls.jsonl')
-    const worker = path.join(dir, '.agent-runs', 'worker.cjs')
-    fs.mkdirSync(path.dirname(worker))
-    fs.writeFileSync(worker, [
-      "const fs=require('node:fs'), prompt=fs.readFileSync(0,'utf8')",
-      "const resumeIdx=process.argv.indexOf('resume')",
-      "const resumed=resumeIdx>=0?process.argv[resumeIdx+1]:null",
-      "const emit=obj=>console.log(JSON.stringify(obj))",
-      "if(!prompt.includes('VERDICT:')){",
-      "  fs.writeFileSync('app.mjs','export const v = 1\\n')",
-      "  emit({type:'item.completed',item:{type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"app.mjs\"],\"remaining\":[]}'}})",
-      "}else{",
-      "  fs.appendFileSync(" + JSON.stringify(logFile) + ", JSON.stringify({resumed, isProbe: prompt.includes('未调用任何只读工具即给出了 UNVERIFIED')}) + '\\n')",
-      "  emit({type:'thread.started',thread_id:'rev-thread-1'})",
-      "  if(!resumed){",
-      "    emit({type:'item.completed',item:{type:'agent_message',text:'运行时回调时序未核实\\nVERDICT: UNVERIFIED'}})",
-      "  }else if(" + JSON.stringify(resolveOnProbe) + "){",
-      "    emit({type:'item.completed',item:{id:'c1',type:'command_execution',command:'node -e \"console.log(1)\"',exit_code:0,aggregated_output:'1\\n'}})",
-      "    emit({type:'item.completed',item:{type:'agent_message',text:'已实测确认同步执行无违约\\nVERDICT: PASS'}})",
-      "  }else{",
-      "    emit({type:'item.completed',item:{type:'agent_message',text:'客观无法在只读环境确认\\nVERDICT: UNVERIFIED'}})",
-      "  }",
-      "}",
-    ].join('\n'))
-    const e = new Engine(dir, () => {}, { codex: { command: process.execPath, protocol: 'codex', transport: 'exec', args: [worker], models: ['m1', 'm2'] } })
-    e.folder = true
-    e.scheduler = new Scheduler(e, () => ({ mode: 'speed', pool: [] }), () => {}, () => ({}))
-    e.scheduler.refresh = async () => {}
-    const g = await workflow(e, {
-      op: 'goal', revision: readPlan(dir).revision, title: '更新 app.mjs 并独立复核', mode: 'speed', smart: true,
-      assignment: '@codex', pool: ['codex'],
-      steps: [{ title: '更新 app.mjs', assignment: '@codex:m1', dynamic: true, hint: { token: '@codex:m1', level: 'medium', reason: '测试' } }],
-      review: { token: '@codex:m2', reason: '复核', level: 'medium' }, acceptance: ['v 等于 1'],
-    })
-    const run = e.start(null, g.revision, { auto: true, selection: [g.line] })
-    const end = Date.now() + 20000
-    while (['starting', 'running'].includes(run.status) && Date.now() < end) await delay(40)
-    const calls = fs.readFileSync(logFile, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l))
-    return { run, calls }
-  }
-  const rescued = await runUnverifiedCase(true)
-  assert.equal(rescued.run.status, 'review_ready', rescued.run.error)
-  assert.equal(rescued.calls.length, 2)
-  assert.equal(rescued.calls[1].resumed, 'rev-thread-1')
-  assert.equal(rescued.calls[1].isProbe, true)
-
-  const capped = await runUnverifiedCase(false)
-  assert.equal(capped.run.status, 'blocked')
-  assert.equal(capped.calls.length, 2) // Capped at 1 probe retry; never loops
-
-  // 3. End-to-end: staticClues + zero-tool PASS -> 1 review_probe challenge -> REWORK -> fix -> warm repair review session reuse -> PASS!
+  // 2. End-to-end: REWORK -> fix -> warm repair review session reuse -> PASS!
   const dir3 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-086-clue-warm-')))
   t.after(() => fs.rmSync(dir3, { recursive: true, force: true, maxRetries: 4 }))
   fs.writeFileSync(path.join(dir3, 'PLAN.md'), '# Test\n')
@@ -1472,19 +1385,16 @@ test('0.0.86 P0-3 & P1-1: 静态差异线索精准识别、零工具 UNVERIFIED 
     "  emit({type:'thread.started',thread_id:'dev-t1'})",
     "  if(!resumed){",
     "    fs.writeFileSync('service.mjs', Array.from({length:60},(_,i)=>'export const helper_'+i+' = '+i).join('\\n')+'\\n')",
-    "    fs.writeFileSync('events.mjs', 'export function normalize(a){ const p=Object.getPrototypeOf(a[0]); if(p===Object.prototype||p===null)return true; return false }\\n')",
+    "    fs.writeFileSync('events.mjs', 'export function normalize(a){ return a.filter(Boolean) }\\n')",
     "  }else{",
-    "    fs.writeFileSync('events.mjs', 'import { Session } from \"node:inspector\"\\nexport function normalize(a){ const own=Object.getOwnPropertyDescriptor(a[0],\"id\"); return Boolean(Session && own) }\\n')",
+    "    fs.writeFileSync('events.mjs', 'export function normalize(a){ return Array.isArray(a) ? a.filter(Boolean) : [] }\\n')",
     "  }",
     "  emit({type:'item.completed',item:{type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"events.mjs\",\"service.mjs\"],\"remaining\":[]}'}})",
     "}else{",
-    "  fs.appendFileSync(" + JSON.stringify(revLog) + ", JSON.stringify({resumed, hasClue: prompt.includes('静态差异风险线索'), isChallenge: prompt.includes('高风险契约线索'), isWarmRepair: prompt.includes('增量复核续接'), hasSpec: prompt.includes('指定规范已从本轮工作区完整读入')}) + '\\n')",
+    "  fs.appendFileSync(" + JSON.stringify(revLog) + ", JSON.stringify({resumed, isWarmRepair: prompt.includes('增量复核续接'), hasSpec: prompt.includes('指定规范已从本轮工作区完整读入')}) + '\\n')",
     "  emit({type:'thread.started',thread_id:'rev-warm-1'})",
     "  if(!resumed){",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'看起来没问题\\nVERDICT: PASS'}})",
-    "  }else if(prompt.includes('高风险契约线索')){",
-    "    emit({type:'item.completed',item:{id:'c2',type:'command_execution',command:'node -e \"console.log(0)\"',exit_code:0,aggregated_output:'0\\n'}})",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 events.mjs 仅凭原型判定普通记录\\nVERDICT: REWORK'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 events.mjs 未校验非数组输入\\nVERDICT: REWORK'}})",
     "  }else{",
     "    emit({type:'item.completed',item:{type:'agent_message',text:'已按增量修复差异核实通过\\nVERDICT: PASS'}})",
     "  }",
@@ -1506,13 +1416,10 @@ test('0.0.86 P0-3 & P1-1: 静态差异线索精准识别、零工具 UNVERIFIED 
   assert.equal(run3.status, 'review_ready', run3.error)
   assert.equal(run3.retries, 1)
   const revCalls = fs.readFileSync(revLog, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l))
-  assert.equal(revCalls.length, 3)
-  assert.equal(revCalls[0].hasClue, true)
+  assert.equal(revCalls.length, 2)
   assert.equal(revCalls[1].resumed, 'rev-warm-1')
-  assert.equal(revCalls[1].isChallenge, true)
-  assert.equal(revCalls[2].resumed, 'rev-warm-1')
-  assert.equal(revCalls[2].isWarmRepair, true)
-  assert.equal(revCalls[2].hasSpec, false) // Warm repair review omits redundant SPEC.md!
+  assert.equal(revCalls[1].isWarmRepair, true)
+  assert.equal(revCalls[1].hasSpec, false)
 })
 
 test('0.0.86 P1-2/P1-3/P2: folderChanges 真 Myers 分块 diff、racy-clean 快照缓存与复核头无损去重', (t) => {
@@ -1584,92 +1491,18 @@ test('0.0.86 P1-2/P1-3/P2: folderChanges 真 Myers 分块 diff、racy-clean 快�
   assert.equal(builtRev.prompt.split('存在固有判定局限。').length - 1, 1)
 })
 
-test('0.0.87: 外层入参自有数据字段契约、零工具推测性 REWORK 探针拦截、repeatCheck 防误杀与热复核去锚定', async (t) => {
-  // 1. boundaryFocus & repairPrompt & warmReview wording checks (zero benchmark/class-name hardcoding)
-  const spec = { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' }
-  const bfDev = boundaryFocus({ modern: true, goal: 'g', node: { title: '升级并接入 HTTP 与 CLI' } }, spec, false, true)
-  assert.match(bfDev, /自有数据属性（属性描述符）读取所有外层与嵌套入参.*接受原型继承字段/)
-  assert.doesNotMatch(bfDev, /WeakRef|FinalizationRegistry|URLSearchParams|Blob|node:inspector|structuredClone|ParcelFlow|fulfillment/)
-
-  const bfRev = boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '独立复核' } }, spec, true)
-  assert.match(bfRev, /直接读属性未防未知 getter/)
-  assert.match(bfRev, /不得凭未经核实的猜测或规范未明示的假设（如要求放宽校验以接受原型继承字段）发起 REWORK/)
-  assert.doesNotMatch(bfRev, /WeakRef|FinalizationRegistry|URLSearchParams|Blob|node:inspector|structuredClone/)
-
+test('0.0.87: repairPrompt 无规范依据可保留实现说明与热复核去锚定', async (t) => {
   const rep = repairPrompt({ snapshots: [] }, { node: { meta: { uid: 'w1' } } }, ['ISSUE W1 src/events.mjs 疑似问题'])
-  assert.match(rep, /逐条对照规范核实每条 ISSUE.*勿引入违约回归/)
-
-  // 2. isSpeculativeRework precision & recall across real 0.0.82-0.0.86 REWORK phrasing
+  assert.match(rep, /若复核意见无规范依据，可保留原实现并在回复中简明说明理由/)
   assert.equal(isSpeculativeRework([
-    'ISSUE [w1] W1 src/events.mjs：对普通记录的边界判断缺少自定义迭代器反例验证，且字段读取不接受继承字段；需按 SPEC 复核是否属于允许的普通记录输入。',
+    'ISSUE [w1] W1 src/events.mjs：需按 SPEC 复核是否属于允许的普通记录输入。',
   ]), true)
   assert.equal(isSpeculativeRework([
-    'ISSUE [w1] W1 src/service.mjs：`const { asOf, events } = input ?? {}` 触发 getter。',
-    'ISSUE [w1] W3 src/events.mjs：改原型的内置对象仍可能被判为普通对象；Inspector 可能将其报告为 Object。',
-  ]), true)
-  assert.equal(isSpeculativeRework([
-    'ISSUE [w1] W1 src/events.mjs: prototype check might accept re-prototyped host objects',
-  ]), true)
-  // Concrete bugs and negated wording must NOT trigger speculative probe
-  assert.equal(isSpeculativeRework([
-    'ISSUE [w1] W2 src/service.mjs：`snapshot` 直接读取 `input?.asOf` 会触发 getter 异常，违反 SPEC 返回 400 的要求。',
-  ]), false)
-  assert.equal(isSpeculativeRework([
-    'ISSUE [w1] W1 src/events.mjs：纯原型校验不可能拦截改原型后的内置容器。',
+    'ISSUE [w1] W2 src/service.mjs：违反 SPEC 返回 400 的要求。',
   ]), false)
   assert.equal(isSpeculativeRework([]), false)
 
-  // 3. E2E Case A (0.0.86 low-2 rescue): zero-tool speculative REWORK -> 1 warm review_probe -> drops bad assumption -> PASS with 0 reworks!
-  const dirA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-087-spec-pass-')))
-  t.after(() => fs.rmSync(dirA, { recursive: true, force: true, maxRetries: 4 }))
-  fs.writeFileSync(path.join(dirA, 'PLAN.md'), '# Test\n')
-  fs.writeFileSync(path.join(dirA, 'app.mjs'), 'export const v = 0\n')
-  const logA = path.join(dirA, '.agent-runs', 'calls.jsonl')
-  const workerA = path.join(dirA, '.agent-runs', 'worker.cjs')
-  fs.mkdirSync(path.dirname(workerA))
-  fs.writeFileSync(workerA, [
-    "const fs=require('node:fs'), prompt=fs.readFileSync(0,'utf8')",
-    "const resumeIdx=process.argv.indexOf('resume')",
-    "const resumed=resumeIdx>=0?process.argv[resumeIdx+1]:null",
-    "const emit=obj=>console.log(JSON.stringify(obj))",
-    "if(!prompt.includes('VERDICT:')){",
-    "  fs.writeFileSync('app.mjs','export const v = 1\\n')",
-    "  emit({type:'item.completed',item:{type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"app.mjs\"],\"remaining\":[]}'}})",
-    "}else{",
-    "  fs.appendFileSync(" + JSON.stringify(logA) + ", JSON.stringify({resumed, isSpecProbe: prompt.includes('包含未经实测或待按规范确认的推测性表述')}) + '\\n')",
-    "  emit({type:'thread.started',thread_id:'rev-spec-1'})",
-    "  if(!resumed){",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 app.mjs 字段读取不接受继承字段；需按 SPEC 复核是否属于允许的普通记录输入。\\nVERDICT: REWORK'}})",
-    "  }else{",
-    "    emit({type:'item.completed',item:{id:'c1',type:'command_execution',command:'node -e \"console.log(1)\"',exit_code:0,aggregated_output:'1\\n'}})",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'已按规范核实，撤回无依据的继承字段假设，当前实现无违约。\\nVERDICT: PASS'}})",
-    "  }",
-    "}",
-  ].join('\n'))
-  const eA = new Engine(dirA, () => {}, { codex: { command: process.execPath, protocol: 'codex', transport: 'exec', args: [workerA], models: ['m1', 'm2'] } })
-  eA.folder = true
-  eA.scheduler = new Scheduler(eA, () => ({ mode: 'speed', pool: [] }), () => {}, () => ({}))
-  eA.scheduler.refresh = async () => {}
-  const gA = await workflow(eA, {
-    op: 'goal', revision: readPlan(dirA).revision, title: '实现 app.mjs 并独立复核', mode: 'speed', smart: true,
-    assignment: '@codex', pool: ['codex'],
-    steps: [{ title: '实现 app.mjs', assignment: '@codex:m1', dynamic: true, hint: { token: '@codex:m1', level: 'low', reason: '开发' } }],
-    review: { token: '@codex:m2', reason: '复核', level: 'medium' }, acceptance: ['v 等于 1'],
-  })
-  const runA = eA.start(null, gA.revision, { auto: true, selection: [gA.line] })
-  const endA = Date.now() + 20000
-  while (['starting', 'running'].includes(runA.status) && Date.now() < endA) await delay(40)
-  assert.equal(runA.status, 'review_ready', runA.error)
-  assert.equal(runA.retries, 0)
-  const callsA = fs.readFileSync(logA, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l))
-  assert.equal(callsA.length, 2)
-  assert.equal(callsA[1].resumed, 'rev-spec-1')
-  assert.equal(callsA[1].isSpecProbe, true)
-  assert.equal(runA.adjustments.some((a) => a.reviewProbe === 'speculative-rework-zero-tool'), true)
-  assert.equal(runA.snapshots.filter((s) => s.role === 'review' && s.probed).length, 1)
-  assert.deepEqual(reviewMetrics([runA]), { evaluated: 1, reviews: 1, firstPass: 100, recovery: null, inconclusive: 0 })
-
-  // 4. E2E Case B (0.0.86 low-1 mixed real + speculative ISSUE): probe keeps exact real ISSUE key -> repeatCheck must NOT false-block -> rework -> warm repair PASS!
+  // E2E: REWORK -> fix -> warm repair review session reuse with de-anchored prompt -> PASS
   const dirB = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-087-spec-rework-')))
   t.after(() => fs.rmSync(dirB, { recursive: true, force: true, maxRetries: 4 }))
   fs.writeFileSync(path.join(dirB, 'PLAN.md'), '# Test\n')
@@ -1687,23 +1520,19 @@ test('0.0.87: 外层入参自有数据字段契约、零工具推测性 REWORK �
     "  emit({type:'thread.started',thread_id:'dev-b1'})",
     "  if(!resumed){",
     "    fs.writeFileSync('helper.mjs', Array.from({length:60},(_,i)=>'export const h_'+i+' = '+i).join('\\n')+'\\n')",
-    "    fs.writeFileSync('app.mjs','export function run(x){ const { a } = x ?? {}; return a }\\n')",
+    "    fs.writeFileSync('app.mjs','export function run(x){ return x.a }\\n')",
     "  }else{",
-    "    fs.writeFileSync('app.mjs','export function run(x){ return Object.getOwnPropertyDescriptor(x, \"a\")?.value }\\n')",
+    "    fs.writeFileSync('app.mjs','export function run(x){ return x ? x.a : undefined }\\n')",
     "  }",
     "  emit({type:'item.completed',item:{type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"app.mjs\",\"helper.mjs\"],\"remaining\":[]}'}})",
     "}else{",
-    "  const isSpecProbe = prompt.includes('包含未经实测或待按规范确认的推测性表述')",
     "  const isWarmRepair = prompt.includes('禁止沿用上轮结论，亦勿把上轮未经规范明确支撑的边界假设当作既定要求')",
-    "  fs.appendFileSync(" + JSON.stringify(logB) + ", JSON.stringify({resumed, isSpecProbe, isWarmRepair}) + '\\n')",
+    "  fs.appendFileSync(" + JSON.stringify(logB) + ", JSON.stringify({resumed, isWarmRepair}) + '\\n')",
     "  emit({type:'thread.started',thread_id:'rev-spec-2'})",
     "  if(!resumed){",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 app.mjs 直接解构入参触发未知 getter\\nISSUE W2 app.mjs 改原型后仍可能被判为普通对象\\nVERDICT: REWORK'}})",
-    "  }else if(isSpecProbe){",
-    "    emit({type:'item.completed',item:{id:'c2',type:'command_execution',command:'node -e \"console.log(1)\"',exit_code:0,aggregated_output:'1\\n'}})",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'探针撤回 W2 猜测，仅确认 W1 真实违约：\\nISSUE W1 app.mjs 直接解构入参触发未知 getter\\nVERDICT: REWORK'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 app.mjs 传入 null 时抛出 TypeError\\nVERDICT: REWORK'}})",
     "  }else{",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'已按描述符修复 W1，无回归\\nVERDICT: PASS'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'已修复空值判断，无回归\\nVERDICT: PASS'}})",
     "  }",
     "}",
   ].join('\n'))
@@ -1715,7 +1544,7 @@ test('0.0.87: 外层入参自有数据字段契约、零工具推测性 REWORK �
     op: 'goal', revision: readPlan(dirB).revision, title: '实现 app.mjs 并独立复核', mode: 'speed', smart: true,
     assignment: '@codex', pool: ['codex'],
     steps: [{ title: '实现 app.mjs', assignment: '@codex:m1', dynamic: true, hint: { token: '@codex:m1', level: 'low', reason: '开发' } }],
-    review: { token: '@codex:m2', reason: '复核', level: 'medium' }, acceptance: ['防止未知 getter'],
+    review: { token: '@codex:m2', reason: '复核', level: 'medium' }, acceptance: ['处理空值输入'],
   })
   const runB = eB.start(null, gB.revision, { auto: true, selection: [gB.line] })
   const endB = Date.now() + 20000
@@ -1723,48 +1552,14 @@ test('0.0.87: 外层入参自有数据字段契约、零工具推测性 REWORK �
   assert.equal(runB.status, 'review_ready', runB.error)
   assert.equal(runB.retries, 1)
   const callsB = fs.readFileSync(logB, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l))
-  assert.equal(callsB.length, 3)
-  assert.equal(callsB[1].isSpecProbe, true)
-  assert.equal(callsB[2].isWarmRepair, true)
-  assert.equal(callsB[2].resumed, 'rev-spec-2')
+  assert.equal(callsB.length, 2)
+  assert.equal(callsB[1].isWarmRepair, true)
+  assert.equal(callsB[1].resumed, 'rev-spec-2')
   assert.deepEqual(reviewMetrics([runB]), { evaluated: 1, reviews: 2, firstPass: 0, recovery: 100, inconclusive: 0 })
 })
 
-test('0.0.88: Object.prototype 原型伪装对称防护、null-only 静态线索、探针不完整兜底、mock getter 防误杀与复核头去重', async (t) => {
-  // 1. boundaryFocus dev/review split: blocks Object.prototype fast-path & formatting-output fallback, review is leaner than dev, zero class/module leaks
-  const spec = { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' }
-  const bfDev = boundaryFocus({ modern: true, goal: 'g', node: { title: '升级并接入 HTTP 与 CLI' } }, spec, false, true)
-  const bfRev = boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '独立复核' } }, spec, true)
-  assert.match(bfDev, /快路径不得因原型是 Object\.prototype 就跳过内部类型核验/)
-  assert.match(bfDev, /格式化字符串输出代替内部类型核验/)
-  assert.match(bfRev, /仅对 null 深检而放行 Object\.prototype/)
-  assert.match(bfRev, /同时测 Object\.prototype 与 null 及顶层与嵌套位置/)
-  assert.ok(bfRev.length < bfDev.length, 'review boundaryFocus should omit dev-only implementation prose')
-  for (const text of [bfDev, bfRev]) {
-    assert.doesNotMatch(text, /WeakRef|FinalizationRegistry|URLSearchParams|Blob|node:inspector|structuredClone|ParcelFlow|fulfillment/)
-  }
-
-  // 2. staticReviewClues catches null-only-internal-check (0.0.87 low-1 post-rework bug) without false positives on full internal checks
-  const revStepMeta = { modern: true, goal: 'g', review: true, node: { title: '复核' } }
-  const nullOnlyDiff = [
-    'diff --git a/src/events.mjs b/src/events.mjs',
-    '+import { Session } from "node:inspector"',
-    '+export function isRecord(v){ return hasShape(v) && (Object.getPrototypeOf(v) !== null || !exotic([v]).has(v)) }',
-    '+function collect(v){ if (hasShape(v) && Object.getPrototypeOf(v) === null) candidates.push(v) }',
-  ].join('\n')
-  const nullClues = staticReviewClues(revStepMeta, spec, { diff: nullOnlyDiff })
-  assert.equal(nullClues.length, 1)
-  assert.equal(nullClues[0].code, 'null-only-internal-check')
-  assert.match(formatStaticClues(nullClues), /Object\.prototype 与 null.*顶层记录与嵌套项/)
-
-  const cleanInternalDiff = [
-    'diff --git a/src/events.mjs b/src/events.mjs',
-    '+import { Session } from "node:inspector"',
-    '+export function isRecord(v){ return hasShape(v) && !rejectedRecords([v]).has(v) }',
-  ].join('\n')
-  assert.deepEqual(staticReviewClues(revStepMeta, spec, { diff: cleanInternalDiff }), [])
-
-  // 3. inlineAssertion ignores mock getter `throw new Error` in scratch runtime probes while preserving real assertions
+test('0.0.88: mock getter 内联探针防误杀（旧原型伪装静态线索与探针回路已退役）', () => {
+  // inlineAssertion ignores mock getter `throw new Error` in scratch runtime probes while preserving real assertions
   const mockGetterProbe = `pwsh.exe -Command "@'\nimport { Session } from 'node:inspector'\nObject.defineProperty(v,'constructor',{get(){throw new Error('constructor run')}})\nObject.defineProperty(v,'tag',{get: () => { throw new Error('tag run') }})\n'@ | node --input-type=module"`
   assert.equal(inlineAssertion(mockGetterProbe), false)
   assert.equal(failedCheck([{ role: 'work', tree: 'v1', checkScope: 's1', activities: [{ kind: '命令', label: mockGetterProbe, status: 'failed', exitCode: 1 }] }], 'v1'), false)
@@ -1772,84 +1567,6 @@ test('0.0.88: Object.prototype 原型伪装对称防护、null-only 静态线索
   assert.equal(inlineAssertion('node -e "import {f} from \'./a.mjs\'; if(!f()) throw new Error(\'bad\')"'), true)
   assert.equal(inlineAssertion('node -e "import assert from \'node:assert\'; const x={get a(){throw new Error(\'g\')}}; assert.throws(()=>f(x))"'), true)
   assert.equal(inlineAssertion('node --input-type=module -e "if(!ok) process.exit(1)"'), true)
-
-  // 4. E2E Case A (0.0.87 low-2/low-3 catch): shallow-record-check + null-only probe + PASS -> 1 warm clue-incomplete-probe-pass -> REWORK -> fix -> warm repair PASS!
-  const runIncompleteProbeCase = async (probeCoversObjectProto) => {
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-088-inc-probe-')))
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4 }))
-    fs.writeFileSync(path.join(dir, 'PLAN.md'), '# Test\n')
-    fs.writeFileSync(path.join(dir, 'SPEC.md'), 'Node.js 导出函数 normalize(events) 处理普通记录数组。\n')
-    fs.writeFileSync(path.join(dir, 'events.mjs'), 'export function normalize(a){ return a }\n')
-    fs.writeFileSync(path.join(dir, 'service.mjs'), 'export function run(a){ return a }\n')
-    const log = path.join(dir, '.agent-runs', 'rev.jsonl')
-    const worker = path.join(dir, '.agent-runs', 'worker.cjs')
-    fs.mkdirSync(path.dirname(worker))
-    const firstProbeCmd = probeCoversObjectProto
-      ? 'node -e "Object.setPrototypeOf(new URL(\'https://a.test\'), Object.prototype); Object.setPrototypeOf(new URL(\'https://a.test\'), null); console.log(1)"'
-      : 'node -e "const u=Object.setPrototypeOf(new URL(\'https://a.test\'), null); console.log(Object.prototype.toString.call(u))"'
-    fs.writeFileSync(worker, [
-      "const fs=require('node:fs'), prompt=fs.readFileSync(0,'utf8')",
-      "const resumeIdx=process.argv.indexOf('resume')",
-      "const resumed=resumeIdx>=0?process.argv[resumeIdx+1]:null",
-      "const emit=obj=>console.log(JSON.stringify(obj))",
-      "if(!prompt.includes('VERDICT:')){",
-      "  emit({type:'thread.started',thread_id:'dev-88'})",
-      "  if(!resumed){",
-      "    fs.writeFileSync('service.mjs', Array.from({length:60},(_,i)=>'export const helper_'+i+' = '+i).join('\\n')+'\\n')",
-      "    fs.writeFileSync('events.mjs', 'import { inspect, types } from \"node:util\"\\nexport function normalize(a){ const p=Object.getPrototypeOf(a[0]); if(p!==null)return true; return inspect(a[0]).startsWith(\"[Object\") }\\n')",
-      "  }else{",
-      "    fs.writeFileSync('events.mjs', 'import { Session } from \"node:inspector\"\\nexport function normalize(a){ return Boolean(Session && Object.getOwnPropertyDescriptor(a[0],\"id\")) }\\n')",
-      "  }",
-      "  emit({type:'item.completed',item:{type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"events.mjs\",\"service.mjs\"],\"remaining\":[]}'}})",
-      "}else{",
-      "  const isIncompleteChallenge = prompt.includes('未覆盖将原型替换为 Object.prototype 的反例')",
-      "  const isWarmRepair = prompt.includes('增量复核续接')",
-      "  fs.appendFileSync(" + JSON.stringify(log) + ", JSON.stringify({resumed, isIncompleteChallenge, isWarmRepair}) + '\\n')",
-      "  emit({type:'thread.started',thread_id:'rev-88'})",
-      "  if(!resumed){",
-      "    emit({type:'item.completed',item:{id:'c1',type:'command_execution',command:" + JSON.stringify(firstProbeCmd) + ",exit_code:0,aggregated_output:'1\\n'}})",
-      "    emit({type:'item.completed',item:{type:'agent_message',text:'探针拒绝了目标对象\\nVERDICT: PASS'}})",
-      "  }else if(isIncompleteChallenge){",
-      "    emit({type:'item.completed',item:{id:'c2',type:'command_execution',command:'node -e \"Object.setPrototypeOf(new URL(\\'https://a.test\\'), Object.prototype); console.log(0)\"',exit_code:0,aggregated_output:'0\\n'}})",
-      "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 events.mjs 将原型改为 Object.prototype 时短路放行\\nVERDICT: REWORK'}})",
-      "  }else{",
-      "    emit({type:'item.completed',item:{type:'agent_message',text:'已全面核验 Object.prototype 与 null 两类原型替换，无回归\\nVERDICT: PASS'}})",
-      "  }",
-      "}",
-    ].join('\n'))
-    const e = new Engine(dir, () => {}, { codex: { command: process.execPath, protocol: 'codex', transport: 'exec', args: [worker], models: ['m1', 'm2'] } })
-    e.folder = true
-    e.scheduler = new Scheduler(e, () => ({ mode: 'speed', pool: [] }), () => {}, () => ({}))
-    e.scheduler.refresh = async () => {}
-    const g = await workflow(e, {
-      op: 'goal', revision: readPlan(dir).revision, title: '先读 SPEC.md 实现 events.mjs 并独立复核', mode: 'speed', smart: true,
-      assignment: '@codex', pool: ['codex'],
-      steps: [{ title: '实现 events.mjs', assignment: '@codex:m1', dynamic: true, hint: { token: '@codex:m1', level: 'low', reason: '开发' } }],
-      review: { token: '@codex:m2', reason: '复核', level: 'medium' }, acceptance: ['遵守 SPEC.md'],
-    })
-    const run = e.start(null, g.revision, { auto: true, selection: [g.line] })
-    const end = Date.now() + 20000
-    while (['starting', 'running'].includes(run.status) && Date.now() < end) await delay(40)
-    const calls = fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l))
-    return { run, calls }
-  }
-
-  // Null-only probe -> triggers clue-incomplete-probe-pass -> catches bug -> REWORK -> warm repair PASS
-  const caught = await runIncompleteProbeCase(false)
-  assert.equal(caught.run.status, 'review_ready', caught.run.error)
-  assert.equal(caught.run.retries, 1)
-  assert.equal(caught.calls.length, 3)
-  assert.equal(caught.calls[1].isIncompleteChallenge, true)
-  assert.equal(caught.calls[1].resumed, 'rev-88')
-  assert.equal(caught.calls[2].isWarmRepair, true)
-  assert.equal(caught.run.adjustments.some((a) => a.reviewProbe === 'clue-incomplete-probe-pass'), true)
-
-  // Probe already tested Object.prototype -> passes directly in 1 call with 0 extra probe turns!
-  const direct = await runIncompleteProbeCase(true)
-  assert.equal(direct.run.status, 'review_ready', direct.run.error)
-  assert.equal(direct.run.retries, 0)
-  assert.equal(direct.calls.length, 1)
-  assert.equal((direct.run.adjustments || []).some((a) => a.reviewProbe === 'clue-incomplete-probe-pass'), false)
 })
 
 test('0.0.89: 同条自撤 ISSUE 豁免、排序与去重区分、0 改动契约反驳热复核（rebuttal）与改前探索去重收口预算', async (t) => {
@@ -1870,14 +1587,7 @@ test('0.0.89: 同条自撤 ISSUE 豁免、排序与去重区分、0 改动契约
   const structDefect = 'VERDICT_JSON {"state":"PASS","defects":["src/events.mjs 漏校验"]}\nVERDICT: PASS'
   assert.equal(verdict({ processAudit: { strict: false, suspect: [] }, snapshots: [] }, { modern: true, last: structDefect }).state, 'REWORK')
 
-  // 2. P0-B Part 1: boundaryFocus distinguishes explicit sort keys vs dedup keys / input-order preservation
-  const spec = { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' }
-  const bfDev = boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, spec, false, true)
-  const bfRev = boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '独立复核' } }, spec, true)
-  assert.match(bfDev, /仅对规范明确规定的排序键.*勿把去重键或同值保序误当作额外排序键/)
-  assert.match(bfRev, /勿将“按某键去重”或“同值保留原输入顺序”误读为按该键排序/)
-
-  // 3. P1: Pre-edit passing scratch exploration command omitted in non-strict review (strict & failed & assertions preserved); 8600+ diff caps at 14000
+  // 2. P1: Pre-edit passing scratch exploration command omitted in non-strict review (strict & failed & assertions preserved); 8600+ diff caps at 14000
   assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'medium' } }, { files: ['a', 'b', 'c', 'd', 'e', 'f'], diff: '+export const line = 1234567890\n'.repeat(800) }), 13700)
   assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'medium' } }, { files: ['a', 'b', 'c', 'd', 'e', 'f'], diff: '+export const line = 1234567890\n'.repeat(850) }), 14000)
 
@@ -1891,7 +1601,7 @@ test('0.0.89: 同条自撤 ISSUE 豁免、排序与去重区分、0 改动契约
   const nonStrictRev = dispatchPrompt({ folder: true, processAudit: { names: ['联网'], suspect: [], strict: false }, steps: [srcStep, revStep], index: 1, snapshots: [workSnap] }, revStep, [{ source: srcStep }], revObj)
   assert.ok(!nonStrictRev.prompt.includes('SCRATCH_ONLY_OUT_999'))
   assert.ok(nonStrictRev.prompt.includes('node --test tests/a.test.mjs'))
-  assert.match(nonStrictRev.prompt, /仅对最终确认的未解决缺陷写 ISSUE 前缀/)
+  assert.match(nonStrictRev.prompt, /仅在确认存在阻断性违约时列 ISSUE/)
   const strictRev = dispatchPrompt({ folder: true, processAudit: { names: ['联网'], suspect: [], strict: true }, steps: [srcStep, revStep], index: 1, snapshots: [workSnap] }, revStep, [{ source: srcStep }], revObj)
   assert.ok(strictRev.prompt.includes('SCRATCH_ONLY_OUT_999'))
 
@@ -2030,12 +1740,7 @@ test('0.0.90: 起始小源码预内联、单轮探测与免重复测试提示、
   assert.match(devPrompt, /避免展开冗长重复样板/)
   assert.match(devPrompt, /指定测试通过后若仅执行了只读规模验证且未改动任何文件，无需重跑同一指定测试/)
 
-  // 3. P0-3: dev boundaryFocus covers legacy outer wrappers; review boundaryFocus clarifies getOwnPropertyDescriptor; speculativeIssue catches 可能执行
-  const spec = { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' }
-  const bfDev = boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, spec, false, true)
-  const bfRev = boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '复核' } }, spec, true)
-  assert.match(bfDev, /读取所有外层与嵌套入参（含兼容旧入口/)
-  assert.match(bfRev, /Object\.getOwnPropertyDescriptor 仅读描述符而不触发目标对象 getter/)
+  // 3. speculativeIssue catches 可能执行 (boundaryFocus retired cleanly)
   assert.equal(isSpeculativeRework([
     'ISSUE [w1] W2 src/http.mjs v1 分支对请求字段重复读取且直接读取 `body`，可能执行未知 getter；需先安全读取。',
   ]), true)
@@ -2258,16 +1963,8 @@ test('0.0.91: 瞬断配额探测退避与规划强制自愈（严格保底真实
   assert.ok(strict.prompt.includes('PROBE_SECRET_091_A'))
   assert.ok(strict.prompt.includes('同版本已通过命令'))
 
-  // 3. P1: Verbatim spec citation discipline in both review boundaryFocus and modern review prompt (zero class/domain leaks)
-  const spec = { content: 'Node.js 导出函数处理普通记录数组并按字符串排序' }
-  const bfDev = boundaryFocus({ modern: true, goal: 'g', node: { title: '实现核心清洗' } }, spec, false, true)
-  const bfRev = boundaryFocus({ modern: true, goal: 'g', review: true, node: { title: '独立复核' } }, spec, true)
-  assert.match(bfRev, /指控排序、保序、去重键或稀疏元素违约前须逐字摘录规范「…」核对/)
-  assert.match(nonStrict.prompt, /每项失败须逐字摘录规范条款「…」及代码\/复现路径；规范已明示的调用方前提\/输入保证、未明示边界语义与契约外建议不作缺陷/)
-  assert.ok(bfRev.length < bfDev.length)
-  for (const text of [bfDev, bfRev]) {
-    assert.doesNotMatch(text, /WeakRef|FinalizationRegistry|URLSearchParams|Blob|node:inspector|structuredClone|ParcelFlow|fulfillment/)
-  }
+  // 3. Modern review prompt focuses on blocking defects without speculative rework
+  assert.match(nonStrict.prompt, /不要因为吹毛求疵或规范未明示的假设发起返工/)
 })
 
 test('0.0.92 Route A: 小型自包含项目免空转本地单步直配、HANDOFF risks 复核隔离、按语言按需精简提示词与零工具未引述 REWORK 探针门禁', async (t) => {
@@ -2369,60 +2066,13 @@ test('0.0.92 Route A: 小型自包含项目免空转本地单步直配、HANDOFF
   )
   assert.ok(!revBuilt.prompt.includes(caveatLine), 'HANDOFF.risks caveat must not be fed into AI reviewer prompt')
 
-  // 4. Unquoted precondition/order zero-tool REWORK gate (0.0.91 low-3 rescue) + real quoted/clue bug still immediate REWORK
+  // 4. isUnquotedClaimRework helper stays available (over-defensive zero-tool review_probe loop retired)
   assert.equal(isUnquotedClaimRework([
     'ISSUE [w1] W1 src/events.mjs：规范要求数量及合计在安全整数范围。normalize 合并同 SKU 数量时没有验证合计仍为安全整数。',
   ]), true)
   assert.equal(isUnquotedClaimRework([
     'ISSUE [w1] W2 src/events.mjs：规范规定「只接受下面四类普通记录」及「items 非空数组」。clean 未拒绝空数组。',
   ]), false)
-
-  // E2E Engine test: zero-tool unquoted precondition REWORK -> 1 warm unquoted-rework-zero-tool probe -> withdraws & PASS (0 dev reworks!)
-  const dirP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-092-unquoted-')))
-  t.after(() => fs.rmSync(dirP, { recursive: true, force: true, maxRetries: 4 }))
-  fs.writeFileSync(path.join(dirP, 'PLAN.md'), '# Test\n')
-  fs.writeFileSync(path.join(dirP, 'app.mjs'), 'export const add = (a, b) => a + b\n')
-  const probeLog = path.join(dirP, '.agent-runs', 'probe.jsonl')
-  const workerP = path.join(dirP, '.agent-runs', 'worker.cjs')
-  fs.mkdirSync(path.dirname(workerP))
-  fs.writeFileSync(workerP, [
-    "const fs=require('node:fs'), prompt=fs.readFileSync(0,'utf8')",
-    "const resumeIdx=process.argv.indexOf('resume')",
-    "const resumed=resumeIdx>=0?process.argv[resumeIdx+1]:null",
-    "const emit=obj=>console.log(JSON.stringify(obj))",
-    "if(!prompt.includes('VERDICT:')){",
-    "  fs.writeFileSync('app.mjs','export const add = (a, b) => a + b // v2\\n')",
-    "  emit({type:'item.completed',item:{type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"app.mjs\"],\"remaining\":[]}'}})",
-    "}else{",
-    "  fs.appendFileSync(" + JSON.stringify(probeLog) + ", JSON.stringify({resumed, isUnquotedProbe: prompt.includes('未逐字摘录规范条款原文')}) + '\\n')",
-    "  emit({type:'thread.started',thread_id:'rev-unq-92'})",
-    "  if(!resumed){",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 app.mjs 规范要求合计在安全整数范围，add 没有验证合计溢出。\\nVERDICT: REWORK'}})",
-    "  }else{",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'核对规范原文「所有相加值保证在安全范围」，属于调用方前提保证，撤回误判。\\nVERDICT: PASS'}})",
-    "  }",
-    "}",
-  ].join('\n'))
-  const eP = new Engine(dirP, () => {}, { codex: { command: process.execPath, protocol: 'codex', transport: 'exec', args: [workerP], models: ['m1', 'm2'] } })
-  eP.folder = true
-  eP.scheduler = new Scheduler(eP, () => ({ mode: 'speed', pool: [] }), () => {}, () => ({}))
-  eP.scheduler.refresh = async () => {}
-  const gP = await workflow(eP, {
-    op: 'goal', revision: readPlan(dirP).revision, title: '升级 app.mjs 并独立复核', mode: 'speed', smart: true,
-    assignment: '@codex', pool: ['codex'],
-    steps: [{ title: '升级 app.mjs', assignment: '@codex:m1', dynamic: true, hint: { token: '@codex:m1', level: 'low', reason: '开发' } }],
-    review: { token: '@codex:m2', reason: '复核', level: 'medium' }, acceptance: ['完成升级'],
-  })
-  const runP = eP.start(null, gP.revision, { auto: true, selection: [gP.line] })
-  const endP = Date.now() + 20000
-  while (['starting', 'running'].includes(runP.status) && Date.now() < endP) await delay(40)
-  assert.equal(runP.status, 'review_ready', runP.error)
-  assert.equal(runP.retries, 0, 'false unquoted precondition REWORK should be cancelled by warm probe with 0 dev reworks')
-  const pCalls = fs.readFileSync(probeLog, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l))
-  assert.equal(pCalls.length, 2)
-  assert.equal(pCalls[1].resumed, 'rev-unq-92')
-  assert.equal(pCalls[1].isUnquotedProbe, true)
-  assert.ok((runP.adjustments || []).some((a) => a.reviewProbe === 'unquoted-rework-zero-tool'))
   void autoPlan
 })
 

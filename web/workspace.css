@@ -57,7 +57,6 @@
 }
 .sidebarPrimary,
 .sidebarTools button,
-.sidebarActions button,
 .projectRow {
   display: flex;
   align-items: center;
@@ -81,33 +80,10 @@
   border: 1px solid var(--line);
   box-shadow: 0 2px 4px #513e2408;
 }
-#projectActions summary {
-  display: grid;
-  place-items: center;
-  list-style: none;
-  width: 35px;
-  height: 100%;
-  cursor: pointer;
-  border-radius: 0 9px 9px 0;
-  border-left: 1px solid var(--soft-line);
-}
-#projectActions summary::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  transform: translateY(-2px) rotate(45deg);
-  border: solid var(--muted);
-  border-width: 0 1.5px 1.5px 0;
-}
-#projectActions summary:hover,
-#projectActions[open] summary {
-  background: var(--tint);
-}
 .sidebarPrimary .glyph {
   color: var(--accent);
 }
 .sidebarTools button,
-.sidebarActions button,
 .projectRow {
   border: 1px solid transparent;
   background: transparent;
@@ -115,7 +91,6 @@
   color: light-dark(#63594f,#bebbb7);
 }
 .sidebarTools button:hover,
-.sidebarActions button:hover,
 .projectRow:hover,
 .iconButton:hover {
   background: light-dark(#e9e3d9,#3a3c43);
@@ -173,39 +148,41 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.projectSignals {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 18px;
+  font-variant-numeric: tabular-nums;
+}
 .projectDot {
   width: 7px;
   height: 7px;
-  background: #53765c;
   border-radius: 50%;
+  background: var(--ok);
 }
 .projectPending {
-  min-width: 20px;
-  background: light-dark(#f8e9dc,#2e3036);
-  color: light-dark(#873e26,#ffac8a);
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 7px;
+  box-sizing: border-box;
+  min-width: 18px;
+  padding-inline: 4px;
+  height: 18px;
+  border-radius: 999px;
   text-align: center;
-  padding-inline: 5px;
+  font: 600 11px/18px var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: light-dark(#8a5311,#ffca82);
+  background: color-mix(in srgb,var(--attention) 15%,transparent);
+}
+.projectPending.urgent {
+  color: light-dark(#a1392d,#ffaca3);
+  background: color-mix(in srgb,var(--issue) 15%,transparent);
 }
 .projectEmpty {
   color: var(--muted);
   font-size: 12px;
   padding: 0 9px;
-}
-.sidebarActions {
-  position: absolute;
-  z-index: 3;
-  inset: calc(100% + 5px) 0 auto;
-  background: var(--surface);
-  padding: 5px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  box-shadow: var(--popup-shadow);
-}
-.sidebarActions button {
-  font-size: 12px;
 }
 .sidebarFoot {
   margin-top: auto;
@@ -797,21 +774,10 @@
     opacity: 1;
   }
 }
-#inbox {
-  padding: 10px 12px 9px;
-  margin: 0 0 20px;
-}
 .composerPrompt {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.composerPrompt #quick {
-  min-width: 0;
-  height: 44px;
-  padding: 0 4px;
-  font-size: 15px;
-  outline: none;
 }
 .composerHeading {
   display: flex;
@@ -1012,22 +978,6 @@
   border: solid currentColor;
   border-width: 0 0 1.4px 1.4px;
 }
-.cloneIcon::before,
-.cloneIcon::after {
-  width: 9px;
-  height: 9px;
-  border: 1.4px solid currentColor;
-  border-radius: 2px;
-}
-.cloneIcon::before {
-  left: 1px;
-  top: 1px;
-}
-.cloneIcon::after {
-  right: 1px;
-  bottom: 1px;
-  background: var(--sidebar-bg, var(--surface));
-}
 .listIcon::before {
   left: 5px;
   width: 10px;
@@ -1130,18 +1080,12 @@
     gap: 1px;
   }
 }
-#projectList .projectDivider {
-  height: 1px;
-  background: light-dark(#e1d8ca,#3a3c43);
-  margin: 6px 7px;
-}
-.projectPin {
-  width: 7px;
-  height: 7px;
-  transform: rotate(45deg);
-  border: 1px solid light-dark(#8c7059,#ac8874);
-  border-radius: 1px;
-}
+#projectList .projectGroupName{font:500 12px/20px var(--sans);color:var(--muted);padding:0 9px;margin:18px 0 6px}
+#projectList .projectRow .projectPin{width:16px;height:16px;flex:none;color:var(--muted)}
+#projectList .projectRow[aria-current] .projectPin{color:var(--accent)}
+#workTabs #quickProjectSettings{display:grid;place-items:center;width:30px;height:30px;min-height:30px;flex:none;border:0;padding:0;background:none;box-shadow:none;border-radius:8px;color:var(--muted);-webkit-app-region:no-drag}
+#workTabs #quickProjectSettings:hover{color:var(--ink);background:var(--soft)}
+@media(hover:hover){#workTabs:not(:hover,:focus-within) #quickProjectSettings{opacity:0}}
 #projectList .projectRow.dragged {
   opacity: 0.48;
 }
@@ -1160,7 +1104,6 @@
   top: auto;
   bottom: 0;
 }
-.projectMenu,
 .mentionMenu {
   position: fixed;
   z-index: 12;
@@ -1170,10 +1113,6 @@
   border-radius: 10px;
   padding: 4px;
 }
-.projectMenu {
-  width: 156px;
-}
-.projectMenu button,
 .mentionMenu > button {
   display: flex;
   align-items: center;
@@ -1186,17 +1125,9 @@
   font-size: 13px;
   border-radius: 6px;
 }
-.projectMenu button:hover,
-.projectMenu button:focus,
 .mentionMenu > button:hover,
 .mentionMenu > button[aria-selected='true'] {
   background: light-dark(#f1e9dd,#3a3c43);
-}
-.projectMenu .removeProject {
-  border-top: 1px solid light-dark(#ede5d9,#484950);
-  border-radius: 0 0 6px 6px;
-  color: light-dark(#8a4c35,#ffac8a);
-  margin-top: 3px;
 }
 .mentionMenu {
   width: min(252px, calc(100vw - 16px));
@@ -1551,14 +1482,6 @@
   #chooseModel {
     max-width: 84px;
   }
-}
-#modalBody .cloneRunOption {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-block: 11px;
-  font-size: 12px;
-  color: var(--muted);
 }
 .row .nodeDrag {
   opacity: 0;
@@ -1944,13 +1867,11 @@ aside:not(.reviewWide) .drawerFeedback {
   margin: 9px 0 2px;
   font-size: 12px;
 }
-.changeScope,
-.executionContext > summary {
+.changeScope {
   list-style: none;
   cursor: pointer;
 }
-.changeScope::-webkit-details-marker,
-.executionContext > summary::-webkit-details-marker {
+.changeScope::-webkit-details-marker {
   display: none;
 }
 .changeScope {
@@ -1962,17 +1883,6 @@ aside:not(.reviewWide) .drawerFeedback {
   border-radius: 7px;
   color: var(--ink);
   background: light-dark(#f8f4ed,#2e3036);
-}
-.executionContext > summary::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border: solid var(--muted);
-  border-width: 0 1px 1px 0;
-  transform: rotate(45deg) translateY(-1px);
-}
-.executionContext[open] > summary::after {
-  transform: rotate(225deg);
 }
 .changeScopeOptions {
   position: absolute;
@@ -2036,26 +1946,6 @@ aside:not(.reviewWide) .drawerFeedback {
 }
 .drawerExecution {
   padding-block: 9px 5px;
-}
-.executionContext {
-  margin-bottom: 9px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: light-dark(#f8f4ed,#2e3036);
-}
-.executionContext > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 11px;
-  font-size: 12px;
-}
-.executionContext .executionPrompt {
-  max-height: min(210px, 30vh);
-  margin: 0;
-  border-width: 1px 0 0;
-  border-radius: 0;
-  padding: 9px 11px;
 }
 .drawerExecution .executionLog {
   margin: 0;
@@ -2329,21 +2219,41 @@ aside.reviewWide .controls button.primary {
   background: light-dark(#f1cac2, #732933);
 }
 :is(.patchRow,.prose) .hljs-keyword,
-:is(.patchRow,.prose) .hljs-selector-tag {
-  color: light-dark(#a02858,#ffac8a);
+:is(.patchRow,.prose) .hljs-selector-tag,
+:is(.patchRow,.prose) .hljs-operator {
+  color: light-dark(#a02858,#ff9d80);
 }
 :is(.patchRow,.prose) .hljs-string,
-:is(.patchRow,.prose) .hljs-regexp {
-  color: light-dark(#28613e,#91d1a8);
+:is(.patchRow,.prose) .hljs-regexp,
+:is(.patchRow,.prose) .hljs-template-tag {
+  color: light-dark(#24663c,#8cd49e);
 }
-:is(.patchRow,.prose) :is(.hljs-number, .hljs-literal, .hljs-built_in) {
-  color: light-dark(#245f9d,#91d1a8);
+:is(.patchRow,.prose) :is(.hljs-number, .hljs-literal) {
+  color: light-dark(#b35900,#f0bc68);
 }
-:is(.patchRow,.prose) :is(.hljs-title, .hljs-property, .hljs-attr) {
-  color: light-dark(#644894,#a2cfff);
+:is(.patchRow,.prose) :is(.hljs-built_in, .hljs-type, .hljs-class .hljs-title) {
+  color: light-dark(#1f659c,#7cc4fa);
+}
+:is(.patchRow,.prose) :is(.hljs-title, .hljs-title\.function_, .hljs-property, .hljs-attr) {
+  color: light-dark(#644894,#c7a8ff);
+}
+:is(.patchRow,.prose) :is(.hljs-variable, .hljs-params, .hljs-symbol) {
+  color: light-dark(#3b4f6b,#d8dee9);
+}
+:is(.patchRow,.prose) :is(.hljs-meta, .hljs-tag, .hljs-name) {
+  color: light-dark(#9a3e28,#e8a27c);
+}
+:is(.patchRow,.prose) .hljs-addition {
+  color: light-dark(#1e6b3a,#85dc9b);
+  background: light-dark(#e6f6ec,#1c3828);
+}
+:is(.patchRow,.prose) .hljs-deletion {
+  color: light-dark(#a62c22,#ff938a);
+  background: light-dark(#fcebe9,#3c1f22);
 }
 :is(.patchRow,.prose) :is(.hljs-comment, .hljs-quote) {
-  color: light-dark(#6e746b,#bebbb7);
+  color: light-dark(#6e746b,#8d95a3);
+  font-style: italic;
 }
 
 .reviewEmpty {
@@ -3125,9 +3035,6 @@ dialog:has(.workSheet) #dialogTitle {
 .workSheet .inputView pre {
   max-height: 180px;
 }
-.workSheet .rawInput summary {
-  padding: 6px 0;
-}
 .workSheet[data-mode='split'] > details > summary {
   padding: 0;
   color: var(--muted);
@@ -3326,74 +3233,6 @@ aside #panel .drawerCommand {
   border-radius: 9px;
   scrollbar-width: thin;
 }
-#panel .executionContext {
-  background: var(--surface);
-  border-radius: 10px;
-}
-.executionContext > summary {
-  padding: 10px 14px;
-  min-height: 40px;
-  font: 500 13px/20px var(--sans);
-}
-.executionContext .executionPrompt {
-  border-top: 1px solid var(--line);
-  max-height: min(360px, 45vh);
-  overflow: auto;
-  scrollbar-width: thin;
-  padding: 14px;
-}
-.inputReading {
-  display: grid;
-  gap: 13px;
-  font: 13px/1.75 var(--sans);
-  overflow-wrap: anywhere;
-}
-.inputReading section {
-  min-width: 0;
-}
-.inputReading strong {
-  display: block;
-  font: 500 12px/18px var(--sans);
-  color: light-dark(#895139,#ffac8a);
-  margin-bottom: 3px;
-}
-.inputReading p {
-  font: inherit;
-  color: var(--ink);
-  white-space: pre-wrap;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.inputView .inputReading {
-  padding: 12px;
-  background: light-dark(#faf7f2,#2e3036);
-  border-radius: 9px;
-}
-.rawInput {
-  margin-top: 12px;
-  border-top: 1px solid var(--line);
-  padding-top: 7px;
-}
-.rawInput summary {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.executionContext .rawInput summary::after {
-  content: '';
-  display: block;
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: rotate(-45deg);
-}
-.executionContext .rawInput[open] summary::after {
-  transform: rotate(45deg);
-}
 .drawerExecution .executionLog {
   font:
     12px/1.65 Consolas,
@@ -3460,28 +3299,9 @@ aside #panel .drawerCommand {
 .rawLog .executionLog {
   margin-top: 10px;
 }
-.rawLog summary:hover,
-.rawInput summary:hover {
+.rawLog summary:hover {
   color: var(--accent);
 }
-.inputReading section {
-  display: grid;
-  grid-template-columns: 66px minmax(0, 1fr);
-  gap: 10px;
-}
-.inputReading strong {
-  line-height: 22px;
-  margin: 0;
-}
-.inputReading section:first-child p {
-  font-weight: 550;
-}
-@media (max-width: 380px) {
-  .inputReading section {
-    display: block;
-  }
-}
-
 /* Shared agent identity in the composer, task drawer and planning sheet. */
 .agentPicker .agentName {
   min-width: 0;
@@ -3870,9 +3690,6 @@ dialog.sideSheet .workFooter {
 #queueStatus .workLink + .workLink {
   margin-left: 0;
 }
-.projectMenu button {
-  min-height: var(--control);
-}
 .workSheet .draftActions details {
   min-width: 0;
 }
@@ -4076,30 +3893,6 @@ dialog.sideSheet .workFooter {
 }
 #outline .dropGroup {
   background: var(--tint);
-}
-#panel .executionContext,
-#panel .executionPrompt {
-  padding: 0;
-  border: none;
-  background: none;
-  max-height: none;
-}
-#panel .executionContext .inputReading {
-  gap: 14px;
-  padding: 4px 0;
-}
-#panel .executionContext section {
-  background: none;
-  border: 0;
-  padding: 0;
-}
-#panel .executionContext section p {
-  font: 14px/1.65 var(--sans);
-  margin-top: 4px;
-}
-#panel .executionContext section strong {
-  font-size: 12px;
-  color: var(--muted);
 }
 aside #panel h2,
 aside.reviewWide #panel h2 {

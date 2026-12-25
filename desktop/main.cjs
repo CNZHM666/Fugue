@@ -8,7 +8,6 @@ const {
   dialog,
   ipcMain,
   Menu,
-  nativeImage,
   nativeTheme,
   Notification,
   powerSaveBlocker,
@@ -23,18 +22,7 @@ const isMac = process.platform === 'darwin'
 const testing = process.env.FUGUE_DESKTOP_TEST === '1'
 const production = app.isPackaged && !testing
 const base = path.join(__dirname, '..')
-const iconLight = path.join(__dirname, 'fugue-light.ico')
-const iconDark = path.join(__dirname, 'fugue-dark.ico')
-const iconLightPng = path.join(__dirname, 'fugue-light.png')
-const iconDarkPng = path.join(__dirname, 'fugue-dark.png')
-const isDarkTheme = () => nativeTheme.shouldUseDarkColors
-const currentWindowIcon = () => (isWin ? (isDarkTheme() ? iconDark : iconLight) : (isDarkTheme() ? iconDarkPng : iconLightPng))
-const currentNotifyIcon = () => (isDarkTheme() ? iconDarkPng : iconLightPng)
-const currentTrayIcon = () => {
-  if (isWin) return currentWindowIcon()
-  const img = nativeImage.createFromPath(currentNotifyIcon())
-  return isMac ? img.resize({ width: 18, height: 18 }) : img
-}
+const {appId,dark:isDarkTheme,brand,applyBrand}=require('./brand.cjs')
 const healthDir = process.env.FUGUE_HEALTH_DIR
 const healthVersion = process.env.FUGUE_HEALTH_VERSION
 delete process.env.FUGUE_HEALTH_DIR
@@ -54,13 +42,13 @@ let window,
 
 function syncThemeChrome() {
   const dark = isDarkTheme()
-  const winIcon = currentWindowIcon()
   if (window && !window.isDestroyed()) {
     try { window.setBackgroundColor(dark ? '#191a1d' : '#faf8f4') } catch {}
-    if (!isMac) { try { window.setIcon(winIcon) } catch {} }
+    applyBrand(window)
+    for(const child of window.getChildWindows())applyBrand(child)
   }
   if (tray && !tray.isDestroyed?.()) {
-    try { tray.setImage(currentTrayIcon()) } catch {}
+    try { tray.setImage(brand().tray) } catch { tray.setImage(brand().png) }
   }
 }
 
@@ -100,6 +88,43 @@ function initialProject() {
   return root
 }
 const projects=new Set(), sessions=new Map()
+const previews=require('./preview.cjs')(()=>window)
+ipcMain.handle('fugue:preview',(event,id,args)=>{
+  checkWindow(event)
+  return previews.act(id,args)
+})
+ipcMain.handle('fugue:copy-output',async(event,root,name,sha)=>{
+  checkWindow(event)
+  if(!projects.has(root)||typeof name!=='string'||!name||/[:\\/]/.test(name)||!/^[a-f0-9]{64}$/.test(sha))throw Error('无效的交付文件')
+  const file=path.join(fs.realpathSync(root),'out',name)
+  const result=await dialog.showSaveDialog(window,{defaultPath:name})
+  if(result.canceled||!result.filePath||result.filePath===file)return
+  if(fs.realpathSync(file)!==file||!fs.statSync(file).isFile())throw Error('交付文件已更改')
+  const hash=require('node:crypto').createHash('sha256')
+  for await(const part of fs.createReadStream(file))hash.update(part)
+  if(hash.digest('hex')!==sha)throw Error('交付文件已更改，请重新核实')
+  await fs.promises.copyFile(file,result.filePath)
+})
+ipcMain.handle('fugue:run-output',async(event,root,name,sha)=>{
+  checkWindow(event)
+  if(!isWin||!projects.has(root)||typeof name!=='string'||!/^([^:\\/]+)\.exe$/i.test(name)||
+      !/^[a-f0-9]{64}$/.test(sha))throw Error('无效的可执行文件。')
+  const file=path.join(fs.realpathSync(root),'out',name)
+  async function verify(){
+    if(fs.realpathSync(file)!==file||!fs.lstatSync(file).isFile())throw Error('产物路径已更改。')
+    const hash=require('node:crypto').createHash('sha256')
+    for await(const part of fs.createReadStream(file))hash.update(part)
+    if(hash.digest('hex')!==sha)throw Error('产物已变化，请重新核实后运行。')
+  }
+  await verify()
+  const {response}=await dialog.showMessageBox(window,{type:'question',buttons:['取消','运行程序'],defaultId:0,cancelId:0,
+    message:'运行 '+name+'？',detail:'程序将以当前用户权限在电脑上运行。请仅打开可信的构建产物。\n'+file})
+  if(response!==1)return false
+  await verify()
+  const error=await require('electron').shell.openPath(file)
+  if(error)throw Error(error)
+  return true
+})
 function releaseShells(){
   for(const shell of sessions.values())try{shell.kill()}catch{}
   sessions.clear()
@@ -109,6 +134,7 @@ function checkWindow(e){
   if(e.sender!==window?.webContents || e.senderFrame!==e.sender.mainFrame || e.senderFrame.url!==origin+'/')throw Error('无效窗口')
 }
 function shellDirectory(root,task){
+  if(root==="@computer"&&!task)return app.getPath("home")
   if(!projects.has(root)||!path.isAbsolute(root)||task&&!/^[\da-f-]+$/i.test(task))throw Error('无效项目')
   const dir=task?path.join(root,'.agent-runs','worktrees',task):root
   try{
@@ -119,6 +145,11 @@ function shellDirectory(root,task){
   }catch{}
   throw Error(task?'任务目录已失效，请新建项目终端':'项目目录不可用，请重新打开项目')
 }
+ipcMain.handle('fugue:open-project-folder',async(event,root)=>{
+  checkWindow(event)
+  const error=await require('electron').shell.openPath(shellDirectory(root))
+  if(error)throw Error(error)
+})
 ipcMain.handle('fugue:show-file',(event,root,task,name)=>{
   checkWindow(event)
   const dir=shellDirectory(root,task),file=path.resolve(dir,name)
@@ -161,7 +192,7 @@ function show() {
       minWidth: 720,
       minHeight: 540,
       backgroundColor: isDarkTheme()?'#191a1d':'#faf8f4',
-      icon: currentWindowIcon(),
+      icon: brand().window,
       show: false,
       autoHideMenuBar: true,
       webPreferences: {
@@ -171,9 +202,12 @@ function show() {
         sandbox: true,
       },
     })
+    applyBrand(window)
+    window.webContents.on('did-finish-load',syncThemeChrome)
     window.webContents.on('did-start-loading',releaseShells)
     window.webContents.on('render-process-gone',releaseShells)
     window.webContents.on('destroyed',releaseShells)
+    window.webContents.on('destroyed',()=>previews.reset())
     window.webContents.on('context-menu', (event, params) => {
       const items = []
       if (params.isEditable) {
@@ -236,7 +270,6 @@ function show() {
   }
 }
 async function start() {
-  if (isWin) app.setAppUserModelId(production ? 'com.squirrel.Fugue.Fugue' : testing ? 'Fugue.Desktop.Test' : 'Fugue.Desktop.Dev')
   if (isMac) {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { role: 'appMenu' },
@@ -382,6 +415,7 @@ async function start() {
   })
   worker.stdout.on('data', () => {})
   worker.on('message', (msg) => {
+    if(msg.type?.startsWith('preview-'))previews.message(msg,worker).catch(e=>console.warn(e.message))
     if(msg.type==='project-open')projects.add(msg.root)
     if(msg.type==='update-prepared')updateBackup=msg.backup
     if(msg.type==='update-blocked'){
@@ -394,7 +428,7 @@ async function start() {
       if (msg.theme) nativeTheme.themeSource=msg.theme
       if (msg.type === 'ready') {
         origin = 'http://127.0.0.1:' + msg.port
-        tray = new Tray(currentTrayIcon())
+        tray = new Tray(brand().tray)
         tray.on('click', show)
       }
       syncThemeChrome()
@@ -428,7 +462,7 @@ async function start() {
           const note = new Notification({
             title: String(msg.title || 'Fugue'),
             body: String(msg.body || ''),
-            icon: currentNotifyIcon(),
+            icon: brand().png,
             silent: !wantSound || playInRenderer,
           })
           note.on('click', () => {
@@ -455,6 +489,7 @@ async function start() {
     }
   })
   worker.on('exit', (code) => {
+    previews.reset()
     worker = null
     live = 0
     syncSleepBlocker()
@@ -474,6 +509,7 @@ async function start() {
     app.quit()
   })
 }
+if (isWin) app.setAppUserModelId(appId)
 if ((isWin && require('electron-squirrel-startup')) || !app.requestSingleInstanceLock())
   app.quit()
 else {

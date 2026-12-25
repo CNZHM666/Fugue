@@ -1,12 +1,15 @@
 import {requestedItems,priorityItems} from '/results.mjs'
 import {localDraft} from '/local-draft.mjs'
-import {readIntent,simpleAnalysis} from '/intent.mjs'
+import {readIntent,simpleAnalysis,discussionIntent,planReply,memoryRequest,projectInstruction} from '/intent.mjs'
+import {chatFeed,installScrollRail} from './flow.js'
+import {projectTasks} from './project-tasks.js'
+import {projectDiscussion} from './discussion.js'
 import {translate} from './locale.js'
 import {settingsPage} from '/settings.js';
 import {parseRoutine as isRoutine,routineView,formatRoutineCycle} from "/routines.js";
 import {materials} from "/materials.js";
 import {revisionEditor} from '/revise.js';
-import {modes,displayCaption,quotaOf} from "/routing.mjs";
+import {inheritedAgent,modelExcluded,modes,displayCaption,quotaOf} from "/routing.mjs";
 import {usageView,taskBreakdown} from "/usage.js";
 import { goalPlanner } from "/goals.js";
 import {launchMode,explicitPlan} from '/launch.js'
@@ -18,9 +21,13 @@ import {
   stageStateMeta,
   renderStageContextAndHandoff,
 } from "/run-inspector.js";
-import { icon, decorate, copyButton, runAction } from "/ui.js";
-import { flowView, enableResize, suggestions } from "/flow.js";
-import { assignments, displayCriteria } from "/parse.mjs";
+import { icon, decorate, copyButton, runAction, renderGreeting, placeComposerMenu, anchorPopover, permissionItem, openPermissions } from "/ui.js";
+import { createQuickSearch } from "/quick-search.js";
+import { renderQuestionCard, renderPlanConfirmCard, renderApprovalCard } from "/cards.js";
+import { normalizeDraftSteps, buildSubmitSteps } from "/draft-graph.js";
+import { flowView, enableResize, suggestions, handoffChip } from "/flow.js";
+import { assignments } from "/parse.mjs";
+import { runInspector } from "./run-inspect.js";
 import { editor } from "/editor.js";
 import {
   setProfiles,
@@ -41,6 +48,7 @@ css.rel = "stylesheet";
 css.href = "/xterm.css";
 document.head.append(css);
 const $ = (s) => document.querySelector(s);
+installScrollRail($('#conversationSurface'))
 let terminal,
   terminalText = "",
   inputQueue = Promise.resolve();
@@ -76,7 +84,7 @@ let state,
   quotaRing,
   sidePreview,
   sideGit,
-  activeSideTab = "files",
+  activeSideTab = "new",
   activeWorkTab = "console",
   openTaskTabs = [],
   taskRefs = [],
@@ -112,10 +120,25 @@ const attachMentions = mentions(
     state.modelPreferences[agent] = next;
     syncComposerModel();
   },
+  () => agentHealth(),
 );
 let selectedLines = [], pendingGoals = [],
   startingPlan = false;
+import {workbenchData} from './workbench-data.js'
+const workspaceData=workbenchData(api,()=>root,report)
+const inspector=runInspector({api,modal,el,btn,report})
+const taskPane=projectTasks({$,el,btn,icon,readable,label:runLabel,manage:()=>showManager(),
+  source:node=>discussion.view(node.meta.discussion,node.meta.uid).catch(report),
+  async open(node,run){
+    if(innerWidth<980)closeTools()
+    if(run)return openRun(run.id)
+    if(node.meta.goal&&node.meta.uid)return planGoal.pending(node.meta.uid)
+    showManager(node.line)
+  }
+})
 const notebook = editor({
+  onEntries:entries=>{taskPane.load(root,entries);taskPane.select(selected);discussion.attention(entries.filter(e=>e.group==="attention"||e.group==="review").length)},
+  workspaceData, modal,
   api,
   report,
 
@@ -131,11 +154,16 @@ const notebook = editor({
   },
   openRun,
   openPending:id=>planGoal.pending(id),
-  manageGoals:async(ids,action)=>{
-    if(action==='drop'&&!await confirmArchive('从项目列表删除所选 '+ids.length+' 项任务？运行记录仍保留。','删除归档任务','删除'))return
+  openDiscussion:(id,uid)=>discussion.view(id,uid),
+  manageGoals:async(lines,action)=>{
+    const project=root, revision=state.plan.revision
+    if(action==='drop'&&!await confirmArchive('从项目列表删除所选 '+lines.length+' 项任务？运行记录仍保留。','删除归档任务','删除'))return false
     await notebook.flush()
-    await api('manage-goals',{root,revision:state.plan.revision,ids,action})
+    if(project!==root)return false
+    await api('manage-goals',{root:project,revision,action,lines})
     await sync()
+    if(root===project)report(({archive:'已归档',restore:'已恢复',drop:'已删除'})[action]+' '+lines.length+' 项任务')
+    return true
   },
   referenceRun: (id) => {
     switchWorkTab("console");
@@ -143,61 +171,65 @@ const notebook = editor({
   },
   archiveGoal: async (line, archived) => {
     if (!root) return;
+    const project=root,revision=state.plan.revision
     await notebook.flush();
-    await api("goal-meta", { root, line, archived });
+    if(root!==project)return
+    await api("goal-meta", { root:project, revision, line, archived });
     await sync();
     report(archived ? "任务已归档（仍可在输入框通过 @ 引用）" : "已取消归档");
   },
   tagGoal: async (line, currentTag, existingTags = []) => {
     if (!root) return;
+    const project=root,revision=state.plan.revision
     await notebook.flush();
+    if(root!==project)return
     const form = el("form", "", "tagPickerForm");
     const input = el("input", "", "tagPickerInput");
     input.type = "text";
     input.maxLength = 24;
-    input.placeholder = "输入自定义分组名（如：性能优化、登录模块）";
+    input.placeholder = "例如 性能优化、登录模块";
     input.value = currentTag || "";
     const presets = el("div", "", "tagPresetRow");
     for (const tag of existingTags) {
       const chip = btn("# " + tag, () => {
         input.value = tag;
+        update()
         input.focus();
       }, "tagPresetChip" + (tag === currentTag ? " active" : ""));
       chip.type = "button";
       presets.append(chip);
     }
-    const clearBtn = currentTag
-      ? btn("移除分组", async () => {
-          $("dialog").close();
-          await api("goal-meta", { root, line, tag: "" });
-          await sync();
-          report("已移除任务分组");
-        }, "textButton")
-      : null;
-    if (clearBtn) clearBtn.type = "button";
-    const saveBtn = el("button", "保存分组", "primary");
+    const saveBtn = el("button", currentTag ? "保存标签" : "添加标签", "primary");
     saveBtn.type = "submit";
     const cancelBtn = btn("取消", () => $("dialog").close(), "textButton");
     cancelBtn.type = "button";
-    const actions = dialogActions(
-      saveBtn,
-      cancelBtn,
-      ...(clearBtn ? [clearBtn] : []),
-    );
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      const val = input.value.trim();
-      $("dialog").close();
-      await api("goal-meta", { root, line, tag: val });
-      await sync();
-      report(val ? `已归入分组「${val}」` : "已移除任务分组");
-    };
+    const clearBtn = currentTag ? btn("移除标签",()=>save(""),"textButton") : null;
+    if(clearBtn)clearBtn.type="button"
+    const update=()=>{saveBtn.disabled=!input.value.trim()||input.value.trim()===currentTag}
+    input.oninput=update
+    update()
+    let busy=false
+    async function save(tag){
+      if(busy||project!==root)return
+      busy=true
+      try{
+        await api("goal-meta",{root:project,revision,line,tag})
+        if(form.isConnected)$("dialog").close()
+        await sync()
+        if(project===root)report(tag?"已保存标签":"已移除标签")
+      }catch(error){report(error)}
+      finally{busy=false}
+    }
+    form.onsubmit=e=>{
+      e.preventDefault()
+      if(!saveBtn.disabled)save(input.value.trim())
+    }
     form.append(
-      labeledField("分组名称", input),
+      labeledField("标签名称",input),
       ...(existingTags.length ? [presets] : []),
-      actions,
-    );
-    modal("设置任务分组", form);
+      dialogActions(saveBtn,cancelBtn,...(clearBtn?[clearBtn]:[]))
+    )
+    modal(currentTag?"编辑标签":"添加标签",form)
     setTimeout(() => {
       input.focus();
       input.select();
@@ -212,6 +244,7 @@ const notebook = editor({
 window.fuguePrepareUpdate = async () => {
   const unsent = d => d?.text?.trim() || d?.files?.length || d?.refs?.length
   if (sending || $('#quick').value.trim() || uploads.items.length || uploads.refs.length ||
+      [...starterDrafts.values()].some(unsent)||unsent(starter?.base)||
       [...composerDrafts].some(([key,d])=>key!==root && unsent(d)) ||
       [...drawerDrafts.values()].some(unsent)) throw Error('还有未发送的内容，请先保存或清空后再更新')
   await window.fugueFlush()
@@ -232,8 +265,8 @@ function chatUI() {
     },
     showStage: () => {
       activeWorkTab = "chat";
-      $("#consoleStage").hidden = true;
-      $("#taskStage").hidden = false;
+      $('#panel').hidden = false
+      showSurface('task')
       paintWorkTabs();
     },
     flush: notebook.flush,
@@ -241,7 +274,8 @@ function chatUI() {
     available:state.availableAgents,
     pickModel: openUnifiedModelPicker,
     closeTools,
-    attachChatRef,
+    attachChatRef,canNative:!state.folder,
+    referenceSlots:()=>6-taskRefs.length,
     currentRoot:()=>root,chooseLocal,
     root,
     locateImport: async (chat, origin) => {
@@ -269,13 +303,38 @@ async function agentHealth(name,retry){
   if($("dialog").open)$("dialog").close()
   await usage.open({name,retry,detect:true})
 }
+function resolveDuplicate(agent) {
+  return new Promise(resolve=>{
+    const box=el('dialog','','duplicateAccount')
+    const finish=choice=>box.close(choice)
+    const use=btn('使用已有账号',()=>finish('existing'),'primary')
+    const login=btn('换个账号登录',()=>finish('retry'))
+    const close=btn('',()=>finish('cancel'),'uiIconButton','取消')
+    close.append(icon('close',16))
+    const head=el('div','','duplicateHead')
+    head.append(el('strong','此账号已添加'),close)
+    box.setAttribute('aria-label','此账号已添加')
+    box.append(head,el('p','与「'+agentLabel(agent)+'」共用额度，可直接使用已有账号。'),dialogActions(use,login))
+    box.onclose=()=>{box.remove();resolve(box.returnValue||'cancel')}
+    document.body.append(box)
+    box.showModal()
+    use.focus()
+  })
+}
 async function authorize(id,project,control,existing=false){
   const dialog=$("dialog")
   const valid=()=>project===root&&control.isConnected&&(!control.closest('dialog')||dialog.open)
-  let result
+  let result, retry=false, cancelled=false
   const check=async()=>{
     result=await api("login-status",{root:project,agent:id,afterLogin:true})
-    return result.status==="ready"
+    while(result.status==='duplicate'||result.status==='unverified'){
+      const resolution=result.status==='duplicate'?await resolveDuplicate(result.agent):
+        confirm('暂时无法核实此账号是否已添加。是否保留此账号？自动接力将保持关闭。')?'unverified':'cancel'
+      if(!valid()||resolution==='cancel'){cancelled=true;return true}
+      if(resolution==='retry'){retry=true;return true}
+      result=await api('login-status',{root:project,agent:id,afterLogin:true,resolution})
+    }
+    return ['ready','existing'].includes(result.status)
   }
   if(!existing||!await check()){
     if(!valid())return false
@@ -286,7 +345,8 @@ async function authorize(id,project,control,existing=false){
     }
     const pi=/^pi(-|$)/.test(id)
     const message=pi?"请在 Pi 输入 /login":"等待授权…"
-    if(control.classList.contains('uiIconButton')){
+    if(control.id==='usageEntry')report(message)
+    else if(control.classList.contains('uiIconButton')){
       decorate(control,'running',message)
       if(pi)report(message)
     }else control.textContent=message
@@ -297,13 +357,16 @@ async function authorize(id,project,control,existing=false){
       if(i===44)throw Error("尚未完成登录，请重试。")
     }
   }
-  if(!valid())return false
+  if(!valid()||cancelled)return false
+  if(retry)return authorize(id,project,control)
   await sync()
   quotaRing?.sync(true)
   return result
 }
 function reportConnection(id,project,result,message){
   if(project!==root)return
+  if(result?.unverified)return report('已保留账号，等待同步身份')
+  if(result?.shared)return report('已归入同一账号，共用额度')
   if(!result?.relayEnabled)return report(message)
   report(message+'，已加入所有项目的接力名单',async()=>{
     await api('relay-member',{root,agent:id,enabled:false})
@@ -456,7 +519,8 @@ function addAccount(initialProto){
         if(result){
           $("dialog").close()
           await usage.refresh()
-          reportConnection(res.id,project,result,'账号已添加')
+          if(result.status==='existing')await switchQuotaAccount(result.agent)
+          else reportConnection(res.id,project,result,'账号已添加')
         }
       }catch(err){if(form.isConnected&&$("dialog").open)report(err)}
       finally{lock(false);if(browse)browse.disabled=false;const opened=adv.open;updateProfile();adv.open=opened}
@@ -481,6 +545,23 @@ const accountActions={
       await usage.refresh()
       reportConnection(id,project,result,agentLabel(id)+' 已登录')
     }
+  },
+  note(id,name){
+    const project=root
+    const input=el('input')
+    input.maxLength=24
+    input.value=name||''
+    input.placeholder='例如，工作账号'
+    const save=btn('保存',async()=>{
+      if(project!==root)return
+      await api('account-name',{root:project,agent:id,name:input.value})
+      $('dialog').close()
+      await usage.refresh()
+      quotaRing?.refreshCache()
+    },'primary')
+    input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)save.click()}
+    modal('账号备注',labeledField('备注',input),dialogActions(save))
+    input.select()
   },
   rename(id){
     const project=root
@@ -544,7 +625,8 @@ function report(e, undo, actionLabel = "撤销") {
     return;
   }
   const t = $("#toast");
-  t.textContent = e.message || String(e);
+  t.replaceChildren(el("span",e.message || String(e),"toastText"));
+  if(e.retryProject)t.append(btn('重试',()=>switchTo(e.retryProject),'textButton'))
   if (typeof undo === "function") {
     const project = root;
     const action = btn(
@@ -562,12 +644,15 @@ function report(e, undo, actionLabel = "撤销") {
     t.append(action);
   }
   t.hidden = false;
+  const message=t.firstElementChild
+  message.classList.toggle('isLong',message.scrollHeight>message.clientHeight)
   clearTimeout(timer);
   timer = setTimeout(() => (t.hidden = true), 5500);
 }
 async function api(endpoint, data = {}) {
+  if(endpoint==='discussion'||endpoint==='control')data={...data,continuous:true}
   let grant;
-  if (["start","auto","chat-follow"].includes(endpoint) && !data.interactive) {
+  if ((["start","auto","chat-follow"].includes(endpoint)||endpoint==='discussion'&&data.confirming) && !data.interactive) {
     grant = settings.nextGrant(data.root||root);
     data = {...data,...settings.consumeGrant(data.root||root)}
   }
@@ -580,10 +665,13 @@ async function api(endpoint, data = {}) {
     body: JSON.stringify({ root, ...data }),
   });
   const result = await res.json();
+  if(!res.ok&&data.key&&['discussion','control'].includes(endpoint)&&/^(已停止回复|已停止讨论|已停止规划|已取消规划)$/.test(result.error))return {cancelled:true}
   if (!res.ok) throw Error(result.error);
   if (grant) settings.completeGrant(grant);
   return result;
 }
+let starter=null,switchingStarter=false
+const starterDrafts=new Map()
 let bootComplete=false, latestSync
 function sync() {
   const seq = ++generation;
@@ -591,7 +679,9 @@ function sync() {
     // A launch and its event can both refresh the list. Wait for the winning
     // refresh before opening a tab, or the list will immediately close it.
     if (seq !== generation) return latestSync === request ? undefined : latestSync;
-    await renderState(next);
+    const prepared=next.listed&&(next.root!==root||!state?.listed)?await prepareProject(next.root):null
+    if(seq!==generation)return latestSync===request?undefined:latestSync
+    await renderState(next,prepared);
     if(!bootComplete && seq===generation){
       await window.fugueDesktop?.healthy?.()
       bootComplete=true
@@ -600,20 +690,17 @@ function sync() {
   latestSync=request;
   return request;
 }
-async function renderState(next) {
-  const switched = root !== next.root;
-  if (switched && root) {
+async function prepareProject(dir){
+  const [thread,draft]=await Promise.all([discussion.read(dir),planGoal.readDraft(dir)])
+  return {thread,draft}
+}
+async function renderState(next,prepared) {
+  const switched = root !== next.root || !!next.listed!==!!state?.listed;
+  if (switched && root && state?.listed) {
+    if(starter)leaveStarter()
     revision.close();
 
-    composerDrafts.set(root, {
-      taskRefs:[...taskRefs], composerMode,dismissedSuggestion,
-      files:uploads.items,
-      refs:uploads.refs,
-      text: $("#quick").value,
-      provider: $("#provider").value,
-      assignment: composerAssignment,
-      request: quickRequest,
-    });
+    composerDrafts.set(root,composerSnapshot())
   }
   state = next;
   settings.refresh();
@@ -630,46 +717,49 @@ async function renderState(next) {
   }
   routines.render(state);
   if (switched) {
+    hideProjectMenu()
     closeTools()
     usage.close()
     preferences(false)
+    sideGit.summary.reset()
+    dock.reset()
+    activeSideTab='new'
     docs.reset()
     docs.resetTree()
-    if(activeSideTab==="terminal")setSideTabVisual("files")
-    if (state.listed) setTimeout(() => {
-      if (root === next.root && document.visibilityState === "visible")
-        api("usage-warm",{root}).catch(() => {})
-    }, 900)
+    setSideTabVisual("new")
+    setTimeout(()=>{if(root===next.root)warmAgents()},350)
     const job=planningJobs.get(root)
     if(job&&!job.closed&&!openTaskTabs.includes(job.id))openTaskTabs.push(job.id)
-    await planGoal.restore(root)
+    setManager(false)
+    discussion.sync(false)
+    if(prepared)discussion.enter(prepared.thread,true)
+    await planGoal.restore(root,prepared?.draft)
     if (state !== next) return
     if(next.skippedRuns)report("已跳过 "+next.skippedRuns+" 条损坏的任务记录，原文件已保留。")
   }
   const hasProject = state.listed || !!selected;
-  $("#toolsToggle").disabled = !hasProject;
+  $("#toolsToggle").disabled = $("#summaryToggle").disabled = !hasProject;
+  $('#quickProjectSettings').hidden=$("#projectOptions").hidden=!state.listed
+  if(state.listed){
+    $("#consoleTab").setAttribute('aria-haspopup','true')
+    $("#consoleTab").setAttribute('aria-expanded',String(menuAnchor===$("#consoleTab")&&!projectMenu.hidden))
+  }else{
+    $("#consoleTab").removeAttribute('aria-haspopup')
+    $("#consoleTab").removeAttribute('aria-expanded')
+  }
+  if(starter)paintStarter()
   $("#emptyWorkspace").hidden = hasProject;
+  $('.workArea').classList.toggle('noProject',!hasProject)
   $(".workspace").hidden = !hasProject;
   $("#shell")?.removeAttribute("data-boot");
 
   $("#projectName").textContent = hasProject
-    ? root.split(/[\\/]/).at(-1)
+    ? projectLabel(root)
     : "项目";
 
   $("#heading").textContent = hasProject
     ? /^# (.+)$/m.exec(state.plan.text)?.[1] || "任务总览"
     : "打开一个项目";
-  const n = (status) => state.global.filter((r) => !r.quotaWait&&r.status === status).length;
-  $("#activityLabel").textContent = "跨项目任务";
-  $("#activity").title = state.global.length
-    ? [
-        n("running") + " 运行中",
-        n("review_ready") + " " + pendingLabel(state.global),
-        n("blocked") + n("failed") + n("interrupted") + " 需处理",
-        n("needs_approval") + " 需审批",
-        ...(state.global.some(r=>r.quotaWait)?[state.global.filter(r=>r.quotaWait).length+" 等待额度"]:[]),
-      ].join(" · ")
-    : "跨项目任务";
   renderProjects();
   renderRoutineOverview();
   if (!hasProject) renderWelcomeHome();
@@ -755,26 +845,13 @@ async function renderState(next) {
 
   }
   if (switched) {
-    const draft = composerDrafts.get(root);
     $("#inbox").hidden = true;
-    uploads.restore(draft?.files, draft?.refs);
-    $("#quick").value = draft?.text || "";
-    const fallback = projectAssignment();
-    composerAssignment = draft?.text ? draft.assignment : fallback;
-    provider.value =
-      draft?.text && state.agents.includes(draft.provider)
-        ? draft.provider
-        : /^@([\w-]+)/.exec(fallback)?.[1] || state.agents[0];
-    quickRequest = draft?.request;
-
-    dismissedSuggestion=draft?.dismissedSuggestion
-    taskRefs=draft?.taskRefs||[]
-    composerMode=draft?.composerMode||''
-    renderTaskRefs()
-    setDirect(false);
+    const draft=composerDrafts.get(root)
+    restoreComposer(draft?.text||draft?.files?.length||draft?.refs?.length||draft?.taskRefs?.length?draft:undefined)
+    setDirect(false)
     attachMentions.close();
   }
-  if (hasProject && !notebook.busy() && activeWorkTab === "console") showComposer(switched && isEmptyInbox());
+  if ((hasProject||starter) && !notebook.busy() && activeWorkTab === "console") showComposer(switched && isEmptyInbox());
   else $("#inbox").hidden=true;
   updateSend();
   paintWorkTabs();
@@ -935,6 +1012,13 @@ function assignmentTitle(title, agent) {
   const { model, effort } = assignmentInfo(/^@[\w-]+:(\S+)/.exec(title)?.[1]);
   return agentSummary(agent, model, effort);
 }
+function taskHeader(title = "", ...actions) {
+  const header = el("div", "", "taskStageTop");
+  const tools = el("div", "", "taskStageActions");
+  tools.append(...actions);
+  header.append(el("h2", title), tools);
+  return header;
+}
 async function openTask(node, run, error, outlineText) {
   docs.task();
   docs.taskFiles.hidden = true;
@@ -945,8 +1029,8 @@ async function openTask(node, run, error, outlineText) {
   await planGoal.leave();
   selected = null;
   activeWorkTab = "task-preview";
-  $("#consoleStage").hidden = true;
-  $("#taskStage").hidden = false;
+  $('#panel').hidden = false
+  showSurface('task')
   $(".taskStageActions")?.replaceChildren();
   paintWorkTabs();
   const { token, provider: agent } = assignments(
@@ -1016,37 +1100,54 @@ async function openTask(node, run, error, outlineText) {
     );
 
   $("#panel").replaceChildren(
-    el("h2", title || "未命名任务"),
+    taskHeader(title || "未命名任务"),
     status,
 
     ...(error ? [el("p", error, "error")] : []),
     actions,
   );
 }
+let navigation=0,selectQueue=Promise.resolve()
 async function switchTo(dir) {
-  if(dir!==root)await planGoal.leave()
-  await notebook.flush();
-  usage.close();
-  sidePreview?.reset();
-  sideGit?.reset();
-  projectFileCache = { root: null, files: [] };
-  const prevTab = $("#sideTabBar [data-side-tab='preview']");
-  if (prevTab) prevTab.hidden = true;
-  pendingLocation = null;
-  selected = null;
-  openTaskTabs = [];
-  activeWorkTab = "console";
-  $("#consoleStage").hidden = false;
-  $("#taskStage").hidden = true;
-  await api("select", { root: dir });
-  const next = await api("state", { root: dir });
-  generation++;
-  await renderState(next);
-  $("aside").hidden = true;
-  hideComposer();
-  $("dialog").close();
-  if (compactSidebar.matches) setSidebar(false);
-  showComposer(true);
+  const seq=++navigation
+  const area=$('.workArea')
+  const timer=setTimeout(()=>{if(seq===navigation)area.dataset.loadingProject=''},200)
+  area.setAttribute('aria-busy','true')
+  try{
+    if(dir!==root)await planGoal.leave()
+    await notebook.flush()
+    if(seq!==navigation)return
+    const [next,prepared]=await Promise.all([api('state',{root:dir}),prepareProject(dir)])
+    if(seq!==navigation)return
+    selectQueue=selectQueue.catch(()=>{}).then(()=>seq===navigation&&api('select',{root:dir}))
+    await selectQueue
+    if(seq!==navigation)return
+    generation++
+    if(starter)leaveStarter()
+    usage.close()
+    sidePreview?.reset()
+    sideGit?.reset()
+    projectFileCache={root:null,files:[]}
+    pendingLocation=selected=null
+    openTaskTabs=[]
+    activeWorkTab='console'
+    showSurface('console')
+    await renderState(next,prepared)
+    if(seq!==navigation||root!==dir)return
+    $('dialog').close()
+    if(compactSidebar.matches)setSidebar(false)
+    showComposer(true)
+  }catch(error){
+    if(seq!==navigation)return
+    error.retryProject=dir
+    throw error
+  }finally{
+    clearTimeout(timer)
+    if(seq===navigation){
+      delete area.dataset.loadingProject
+      area.removeAttribute('aria-busy')
+    }
+  }
 }
 async function openProject() {
   await notebook.flush();
@@ -1092,7 +1193,7 @@ async function registerProject(dir) {
   if (!dir) throw Error("请输入项目文件夹路径。");
   await notebook.flush();
   const x = await api("register", { path: dir });
-  await switchTo(x.root);
+  await chooseStarterTarget(x.root);
 }
 const compactSidebar = matchMedia("(max-width: 760px)");
 function setSidebar(open, persist = false) {
@@ -1126,6 +1227,7 @@ let projectKey = "",
   menuAnchor;
 const projectMenu = $("#projectMenu");
 function hideProjectMenu(restore = false) {
+  menuAnchor?.setAttribute('aria-expanded','false')
   projectMenu.hidden = true;
   if (restore) menuAnchor?.focus();
   menuAnchor = null;
@@ -1133,80 +1235,80 @@ function hideProjectMenu(restore = false) {
 async function projectAction(target, operation, extras = {}) {
   if (["remove", "reset"].includes(operation) && target === root) await notebook.flush();
   await api("project-list", { target, operation, ...extras });
+  if (["remove", "reset"].includes(operation) && target === root) leaveStarter()
   if (operation === "remove" && target === root) {
     selected = null;
     openTaskTabs = [];
     activeWorkTab = "console";
-    $("#consoleStage").hidden = false;
-    $("#taskStage").hidden = true;
+    showSurface('console')
     $("aside").hidden = true;
     hideComposer();
     $("#planDesk").replaceChildren();
     root = null;
   }
+  if (["remove","reset"].includes(operation))discussion.forget(target)
   if (operation === "reset" && target === root) {
+    starterDrafts.delete(root)
+    composerDrafts.delete(root)
+    restoreComposer()
+    selectedLines=[]
     selected = null;
     openTaskTabs = [];
     activeWorkTab = "console";
-    $("#consoleStage").hidden = false;
-    $("#taskStage").hidden = true;
+    showSurface('console')
     $("aside").hidden = true;
     $("#planDesk").replaceChildren();
   }
   await sync();
   if (operation === "reset") report("已清空项目清单与执行记录");
 }
+function openProjectMenuAt(project,anchor){
+  if(!project)return
+  if(menuAnchor===anchor&&!projectMenu.hidden)return hideProjectMenu(true)
+  const rect=anchor.getBoundingClientRect()
+  showProjectMenu(project,anchor,rect.left,rect.bottom+6)
+}
+const projectTab=$('#consoleTab')
+$('#quickProjectSettings').append(icon('settings',15))
+$('#quickProjectSettings').onclick=()=>openProjectSettings('instructions').catch(report)
+$('#projectOptions').append(icon('down',14))
+function toggleCurrentProject(){
+  if(state?.listed)openProjectMenuAt(state.projects.find(p=>p.root===root),projectTab)
+}
+projectTab.onclick=e=>{
+  if(state?.listed&&(projectTab.getAttribute('aria-selected')==='true'||e.target.closest('#projectOptions')))return toggleCurrentProject()
+  hideProjectMenu()
+  showPlanningHome()
+}
+projectTab.onkeydown=e=>{
+  if(e.key!=='ArrowDown'||!state?.listed)return
+  e.preventDefault()
+  e.stopPropagation()
+  toggleCurrentProject()
+}
 function showProjectMenu(project, anchor, x, y) {
   menuAnchor = anchor;
-  const peers = state.projects.filter((p) => p.pinned === project.pinned);
-  const index = peers.findIndex((p) => p.root === project.root);
-  const action = (name, operation, extra) =>
-    btn(name, async () => {
-      hideProjectMenu(true);
-      await projectAction(project.root, operation, extra);
-    });
-  const entries = [
-    action(project.pinned ? "取消置顶" : "置顶项目", "pin", {
-      pinned: !project.pinned,
-    }),
-  ];
-  if (index > 0)
-    entries.push(action("上移", "move", { before: peers[index - 1].root }));
-  if (index + 1 < peers.length)
-    entries.push(action("下移", "move", { before: peers[index + 2]?.root }));
-  if (project.root === root) {
-    const fixed = state.preference.pinned;
-    const value = composerAssignment || "@" + $("#provider").value;
-    const caption = assignmentTitle(value, value.slice(1).split(":")[0]);
-    entries.push(
-      btn(
-        fixed ? "恢复跟随上次配置" : "固定当前执行配置",
-        async () => {
-          hideProjectMenu(true);
-          await api("project-agent", {
-            root: project.root,
-            assignment: fixed ? "" : value,
-          });
-          await sync();
-          if (root === project.root && !$("#quick").value) resetAssignment();
-          report(fixed ? "新任务将跟随上次派发" : "已固定 " + caption);
-        },
-        "",
-        fixed
-          ? "已固定 " + assignmentTitle(fixed, fixed.slice(1).split(":")[0])
-          : "项目默认 · " + caption,
-      ),
-    );
+  anchor.setAttribute('aria-expanded','true')
+  const entries=[]
+  const add=(name,glyph,handle,cls='')=>{
+    const button=btn(name,async()=>{hideProjectMenu(true);await handle()},cls)
+    button.prepend(icon(glyph,16))
+    entries.push(button)
   }
-  entries.push(
-    btn("清空清单与记录", async () => {
-      hideProjectMenu(true);
-      if (!confirm("清空此项目的任务清单、草稿和执行记录？（不会改动任何项目源码文件）")) return;
-      await projectAction(project.root, "reset");
-    }),
-  );
-  entries.push(action("从列表移除", "remove"));
-  entries.at(-1).className = "removeProject";
+  const target=project.root
+  add('项目设置','settings',()=>openProjectSettings('instructions',target))
+  if(target===root)add('重置对话上下文','refresh',async()=>{
+    if(sending||discussion.loading||!confirm('接下来的项目对话将从新上下文开始。历史消息、任务和已保存的记忆都会保留。'))return
+    showPlanningHome()
+    await discussion.resetContext()
+  })
+  if(window.fugueDesktop?.openProjectFolder)
+    add('打开项目文件夹','project',()=>window.fugueDesktop.openProjectFolder(target))
+  add(project.pinned?'取消置顶':'置顶项目','pin',()=>projectAction(target,'pin',{pinned:!project.pinned}))
+  add('从列表移除','trash',async()=>{
+    if(confirm('从列表移除「'+projectLabel(target)+'」？项目文件和任务记录将保留。'))
+      await projectAction(target,'remove')
+  },'removeProject')
   projectMenu.replaceChildren(...entries);
   projectMenu.hidden = false;
   projectMenu.style.left =
@@ -1231,40 +1333,15 @@ projectMenu.onkeydown = (e) => {
   }
 };
 document.addEventListener("pointerdown", (e) => {
-  if (!projectMenu.contains(e.target)) hideProjectMenu();
+  if (!projectMenu.contains(e.target)&&!menuAnchor?.contains(e.target)) hideProjectMenu();
 });
-function warmWelcomeCopy(firstTime) {
-  if (firstTime) {
-    return {
-      title: "初次见面，多多指教 👋",
-      sub: "选一个本地项目，我们随时开始",
-    };
-  }
-  const now = new Date();
-  const h = now.getHours();
-  const hm = h * 60 + now.getMinutes();
-  const title =
-    h >= 5 && h < 9
-      ? "早上好，新的一天慢慢开始 ☀️"
-      : hm >= 540 && hm < 690
-        ? "上午好，今天想先推进哪一块？"
-        : hm >= 690 && h < 14
-          ? "中午好，喝杯咖啡让我们继续吧 ☕"
-          : h >= 14 && h < 18
-            ? "下午好，手头有什么新想法？"
-            : h >= 18 && h < 22
-              ? "晚上好，今晚想搞定哪件事？"
-              : "夜深了，注意休息，我们慢慢来 🌙";
-  return { title, sub: "打开本地目录，或从仓库拉一份新项目" };
-}
 function renderWelcomeHome() {
   if (!state) return;
   const firstTime = !(state.projects && state.projects.length);
-  const copy = warmWelcomeCopy(firstTime);
   const gEl = $("#welcomeGreeting");
   const sEl = $("#welcomeSub");
-  if (gEl) gEl.textContent = copy.title;
-  if (sEl) sEl.textContent = copy.sub;
+  if (gEl) gEl.textContent = firstTime ? "从一个项目开始" : "打开项目";
+  if (sEl) sEl.textContent = "选择已有文件夹，或从空白项目开始";
   for (const holder of document.querySelectorAll("#emptyWorkspace .welcomeCardIcon")) {
     if (!holder.childElementCount && holder.dataset.icon) {
       holder.append(icon(holder.dataset.icon, 19));
@@ -1303,7 +1380,7 @@ function openRoutinesModal() {
       : "";
   if (!groups.length) {
     const empty = el("div", "", "routineModalEmpty");
-    empty.append(icon("clock", 20), el("span", "还没有定时任务"), el("small", "可按天或按周自动只读检查项目进度"));
+    empty.append(icon("schedule", 22), el("span", "还没有定时任务"), el("small", "可按天或按周自动只读检查项目进度"));
     wrap.append(empty);
   } else {
     for (const grp of groups) {
@@ -1430,7 +1507,7 @@ function renderRoutineOverview() {
   const warnCount = all.filter((x) => x.unknown || x.count >= x.limit || x.used >= x.budget || x.failures >= 2).length;
   btnEl.hidden = false;
   btnEl.replaceChildren(
-    icon("clock", 16),
+    icon("schedule", 17),
     el("span", "定时任务"),
     ...(warnCount ? [el("i", "", "routineWarnDot")] : []),
   );
@@ -1439,16 +1516,9 @@ function renderRoutineOverview() {
 }
 const expandedProjects=new Set(), allRecent=new Set()
 let lastSideRoot, searchDelay
-$('#projectActions summary').append(icon('plus',16))
-$('#projectSearch').append(icon('searchLog',16),el('span','搜索'))
-$('#sideNew').onclick=async()=>{
-  if(!state?.listed)return $('#openProject').click()
-  try{
-    await planGoal.leave(true)
-    preferences(false)
-    quickRun()
-  }catch(e){report(e)}
-}
+$('#projectActions').append(icon('plus',16))
+$('#projectSearch').append(icon('searchLog',16),el('span','搜索'),el('kbd',/Mac/i.test(navigator.platform)?'⌘ K':'Ctrl K','sideKbd'))
+$('#sideNew').onclick=()=>(starter?.computer?control.load():startTask()).catch(report)
 // Only completions during this session should draw attention on the sidebar.
 const sidebarStarted=Date.now(), viewedCompletions=new Map()
 function markViewed(project,r){
@@ -1465,7 +1535,7 @@ function paintRecent(item){
   if(current&&!document.hidden)viewedCompletions.set(key,stamp)
   const marker=item.querySelector('i')
   if(viewedCompletions.get(key)===stamp)marker.replaceChildren()
-  else if(!marker.firstChild)marker.append(icon('passed',15))
+  else if(!marker.firstChild)marker.append(icon('taskDone',15))
 }
 function paintRecentSelection(){
   if(!document.hidden&&selected&&activeWorkTab===selected)
@@ -1500,7 +1570,7 @@ async function recentFor(host,p){
   const {rows}=await api('sidebar-tasks',{root:p,all})
   if(!host.isConnected)return
   for(const r of all?rows:rows.slice(0,5))host.append(recentButton(r))
-  if(rows.length>5)host.append(btn(all?'收起':'查看更多',()=>{
+  if(rows.length>5)host.append(btn(all?'收起':'展开显示',()=>{
     if(all)allRecent.delete(p)
     else allRecent.add(p)
     projectKey=null
@@ -1508,11 +1578,26 @@ async function recentFor(host,p){
   },'moreRecent'))
 }
 async function searchSidebar(host,query){
-  const [result,files]=await Promise.all([api('sidebar-tasks',{root,query}),ensureProjectFiles()])
-  if(!host.isConnected)return
+  const dir=root
+  const [result,files,project,overview]=await Promise.all([api('sidebar-tasks',{root,query}),ensureProjectFiles(),
+    state.listed?api('discussion',{root,op:'timeline',query}):null,api('control',{op:'timeline',query})])
+  if(!host.isConnected||dir!==root)return
+  for(const [title,list] of [['项目对话',project],['总览',overview]]){
+    if(list?.hits?.length)host.append(el('small',title))
+    for(const t of list?.hits||[]){
+      const item=btn('',async()=>{
+        toggleProjectSearch(false)
+        if(list===project)return discussion.view(t.source,undefined,t.index)
+        if(!starter?.computer)await startTask()
+        if(starter?.computer)await control.load({source:t.source,index:t.index})
+      },'recentTask',t.title)
+      item.append(icon('history',13),el('span',t.title))
+      host.append(item)
+    }
+  }
   let last
   for(const r of result.rows){
-    if(r.root!==last)host.append(el('small',r.root.split(/[\\/]/).at(-1)))
+    if(r.root!==last)host.append(el('small',projectLabel(r.root)))
     host.append(recentButton(r))
     last=r.root
   }
@@ -1544,7 +1629,14 @@ function renderProjects() {
   for (const r of state.global) {
     if(r.quotaWait)continue
     if (r.status === "running") live.add(r.root);
-    else pending.set(r.root, (pending.get(r.root) || 0) + 1);
+    else {
+      const group = pending.get(r.root) || { total: 0, counts: {}, urgent: false };
+      const label = runLabel(r) || "需处理";
+      group.total++;
+      group.counts[label] = (group.counts[label] || 0) + 1;
+      if (["failed", "blocked", "interrupted"].includes(r.status)) group.urgent = true;
+      pending.set(r.root, group);
+    }
   }
   for (const g of state.allRoutines || []) {
     const active = g.items.filter((x) => !x.paused).length;
@@ -1565,52 +1657,95 @@ function renderProjects() {
   hideProjectMenu();
   const matches = [...state.projects]
     .sort((a, b) => Number(b.pinned) - Number(a.pinned))
-    .filter((p) => p.root.toLocaleLowerCase().includes(query));
+    .filter((p) => (p.root+' '+(p.name||'')).toLocaleLowerCase().includes(query));
   const list = $("#projectList");
 
   const newTask=$('#sideNew')
-  newTask.replaceChildren(icon('plus',17),el('span',state.listed?'新建任务':'打开项目'))
+  newTask.replaceChildren(icon('hub',17),el('span','总览'))
   clearTimeout(searchDelay)
   list.replaceChildren();
+  const pinned=!query&&matches.some(p=>p.pinned)
+  $('.projectsHead h2').textContent=document.documentElement.lang==='en'?(pinned?'Pinned':'Projects'):(pinned?'置顶':'项目')
   for (const [index, project] of matches.entries()) {
     const p = project.root,
-      name = p.split(/[\\/]/).at(-1);
-    if (index > 0 && matches[index - 1].pinned && !project.pinned)
-      list.append(el("div", "", "projectDivider"));
+      name = project.name||projectLabel(p);
+    if(pinned&&index>0&&matches[index-1].pinned&&!project.pinned)list.append(el('h2',document.documentElement.lang==='en'?'Projects':'项目','projectGroupName'))
+    const expanded=expandedProjects.has(p)
     const b = btn("", () => {
+      if(p===root&&$('.workArea').hasAttribute('aria-busy'))return switchTo(p)
+      if(!query&&p===root&&!starter&&(activeWorkTab!=='console'||managerOpen())){
+        showPlanningHome()
+        if(compactSidebar.matches)setSidebar(false)
+        return
+      }
+      if(!query && p===root && !starter){
+        if(expanded)expandedProjects.delete(p)
+        else expandedProjects.add(p)
+        const focused=b.matches(':focus-visible')
+        projectKey=null
+        renderProjects()
+        if(focused)list.querySelector('.projectRow[aria-current]')?.focus({preventScroll:true})
+        return
+      }
       if(query)toggleProjectSearch(false)
       if(p===root){
+        if(starter&&!expanded){expandedProjects.add(p);projectKey=null;renderProjects()}
         usage.close()
         preferences(false)
-        switchWorkTab('console')
+        showPlanningHome()
         if(compactSidebar.matches)setSidebar(false)
         return
       }
       return switchTo(p)
     }, "projectRow", p);
-    b.append(icon("project"), el("span", name, "projectLabel"));
-    if (project.pinned) {
-      const pin = el("i", "", "projectPin");
-      pin.title = "已置顶";
-      b.append(pin);
+    if(!query)b.setAttribute("aria-expanded",String(expanded))
+    const folderIcon=icon(project.pinned?'pin':query||expanded?'project':'projectClosed',16)
+    if(project.pinned)folderIcon.classList.add('projectPin')
+    folderIcon.onclick=event=>{
+      if(query||p!==root||starter)return
+      event.stopPropagation()
+      if(expanded)expandedProjects.delete(p)
+      else expandedProjects.add(p)
+      projectKey=null
+      renderProjects()
+    }
+    b.append(folderIcon)
+    b.append(el("span", name, "projectLabel"));
+    const sideAdd=el('button','','sideProjectAddBtn')
+    sideAdd.type='button'
+    sideAdd.title='在此项目新建独立任务'
+    sideAdd.setAttribute('aria-label',`在 ${name} 新建独立任务`)
+    sideAdd.append(icon('plus',13))
+    sideAdd.onclick=e=>{
+      e.stopPropagation()
+      openNewTaskTab(p).catch(report)
     }
     if (p === root) b.setAttribute("aria-current", "true");
+    const signals = el("span", "", "projectSignals");
+    const status = [];
     if (live.has(p)) {
-      const dot = el("i", "", "projectDot");
-      dot.title = "运行中";
-      b.append(dot);
+      signals.append(el("i", "", "projectDot"));
+      status.push("运行中");
     }
-    if (pending.has(p)) {
-      const count = el("span", pending.get(p), "projectPending");
-      count.title = pending.get(p) + " 项待处理";
-      b.append(count);
-    }
-    if (routineCounts.has(p)) {
-      const rc = routineCounts.get(p);
+    const rc = routineCounts.get(p);
+    if (rc) {
       const pill = el("span", "", "projectRoutineBadge" + (rc.active ? "" : " paused"));
-      pill.title = rc.active ? `${rc.active} 项活跃定时任务` : `${rc.total} 项定时任务已暂停`;
-      pill.append(icon("clock", 11), document.createTextNode(String(rc.active || rc.total)));
-      b.append(pill);
+      pill.append(icon("schedule", 14), String(rc.active || rc.total));
+      status.push(rc.active ? `${rc.active} 项活跃定时任务` : `${rc.total} 项定时任务已暂停`);
+      signals.append(pill);
+    }
+    const attention = pending.get(p);
+    if (attention) {
+      const count = el("span", attention.total > 99 ? "99+" : attention.total, "projectPending");
+      if (attention.urgent) count.classList.add("urgent");
+      status.push(...Object.entries(attention.counts).map(([label, n]) => `${n} 项${label}`));
+      signals.append(count);
+    }
+    if (status.length) {
+      signals.setAttribute("aria-hidden", "true");
+      b.append(signals);
+      b.title = [p, ...status].join(" · ");
+      b.setAttribute("aria-label", [name, ...status].join("，"));
     }
     b.draggable = !query;
     b.oncontextmenu = (e) => {
@@ -1677,26 +1812,17 @@ function renderProjects() {
     };
     const group=el('div','','sideGroup')
     const line=el('div','','sideProject')
-    line.append(b)
+    const more=btn('',()=>openProjectMenuAt(project,more),'projectMore','项目操作 · '+name)
+    more.setAttribute('aria-label',more.title)
+    more.setAttribute('aria-expanded','false')
+    more.append(icon('more',17))
+    line.append(b,sideAdd,more)
     group.append(line)
     list.append(group)
-    if(!query){
-      const expanded=expandedProjects.has(p)
-      const toggle=btn('',()=>{
-        if(expanded)expandedProjects.delete(p)
-        else expandedProjects.add(p)
-        projectKey=null
-        renderProjects()
-      },'sideFold',expanded?'收起任务':'展开任务')
-      toggle.setAttribute('aria-expanded',String(expanded))
-      toggle.setAttribute('aria-label',toggle.title+' · '+name)
-      toggle.append(icon(expanded?'down':'right',14))
-      line.append(toggle)
-      if(expanded){
-        const host=el('div','','sideRecents')
-        group.append(host)
-        recentFor(host,p).catch(report)
-      }
+    if(!query&&expanded){
+      const host=el('div','','sideRecents')
+      group.append(host)
+      recentFor(host,p).catch(report)
     }
   }
   if(query){
@@ -1706,20 +1832,87 @@ function renderProjects() {
   }else if (!matches.length)
     list.append(el("p", query ? "没有匹配的项目" : "暂无项目", "projectEmpty"));
 }
-function toggleProjectSearch(open) {
-  $("#projectFilter").hidden = !open;
-  $("#projectSearch").setAttribute("aria-expanded", String(open));
-  if (open) {
-    setSidebar(true);
-    $("#projectQuery").focus();
-    $("#projectQuery").select();
-  } else {
-    $("#projectQuery").value = "";
-    renderProjects();
+let quickSearchModal
+function getQuickSearch() {
+  if (!quickSearchModal) {
+    quickSearchModal = createQuickSearch({
+      dialog: $("#quickSearchDialog"),
+      el,
+      icon,
+      api,
+      getState: () => state,
+      getRoot: () => root,
+      projectLabel,
+      ensureProjectFiles,
+      runTabState,
+      readable,
+      onSelectProject: async (p) => {
+        if (p === root) {
+          usage.close()
+          preferences(false)
+          showPlanningHome()
+        } else {
+          await switchTo(p)
+        }
+        if (compactSidebar.matches) setSidebar(false)
+      },
+      onSelectTask: async (targetRoot, runId) => {
+        usage.close()
+        preferences(false)
+        if (targetRoot && targetRoot !== root) await switchTo(targetRoot)
+        if (root !== targetRoot) return
+        if (compactSidebar.matches) setSidebar(false)
+        await openRun(runId)
+      },
+      onSelectDiscussion: async (hit) => {
+        usage.close()
+        preferences(false)
+        if (compactSidebar.matches) setSidebar(false)
+        await discussion.view(hit.source, undefined, hit.index)
+      },
+      onSelectOverview: async (hit) => {
+        usage.close()
+        preferences(false)
+        if (compactSidebar.matches) setSidebar(false)
+        if (!starter?.computer) await startTask()
+        if (starter?.computer) await control.load({ source: hit.source, index: hit.index })
+      },
+      onSelectFile: async (file, targetRoot) => {
+        usage.close()
+        preferences(false)
+        if (targetRoot && targetRoot !== root) await switchTo(targetRoot)
+        switchSideTab('files')
+        await docs.open(file, null, targetRoot || root)
+      },
+      onSelectMemory: async (m) => {
+        usage.close()
+        preferences(false)
+        if (m.root && m.root !== root) await switchTo(m.root)
+        if (m.runId) {
+          await openRun(m.runId)
+        } else {
+          await openProjectSettings('instructions')
+        }
+      },
+      onQuickAction: async (action) => {
+        if (action === 'newTask') await openNewTaskTab(root)
+        else if (action === 'overview') await (starter?.computer ? control.load() : startTask())
+        else if (action === 'usage') await agentHealth()
+        else if (action === 'settings') preferences(true)
+      },
+    })
   }
+  return quickSearchModal
+}
+function toggleProjectSearch(open) {
+  $("#projectFilter").hidden = true
+  $("#projectSearch").setAttribute("aria-expanded", String(!!open))
+  const qs = getQuickSearch()
+  if (open) qs.open()
+  else qs.close()
 }
 $("#projectSearch").onclick = () =>
-  toggleProjectSearch($("#projectFilter").hidden);
+  toggleProjectSearch(!quickSearchModal?.isOpen())
 $("#projectQuery").oninput = renderProjects;
 $("#projectQuery").onkeydown = (e) => {
   if (e.isComposing) return;
@@ -1730,68 +1923,352 @@ $("#projectQuery").onkeydown = (e) => {
     $("#projectSearch").focus();
   }
 };
-$("#openProject").onclick = () => {
-  $("#projectActions").open = false;
-  openProject().catch(report);
-};
-$("#cloneProject").onclick = () => {
-  $("#projectActions").open = false;
-  cloneDialog();
-};
-$("#emptyOpen").onclick = $("#openProject").onclick;
-$("#emptyClone").onclick = $("#cloneProject").onclick;
-if ($("#scratchProject")) $("#scratchProject").onclick = async () => {
-  $("#projectActions").open=false;
+$("#emptyOpen").onclick = () => openProject().catch(report)
+$("#emptyCreate").onclick = createProjectDialog
+$("#projectActions").onclick = createProjectDialog
+function projectLabel(dir){
+  return state?.projects.find(p=>p.root===dir)?.name||dir.split(/[\\/]/).at(-1)
+}
+function createProjectDialog(seed){
+  const seedItem=seed&&typeof seed==='object'&&!('target' in seed)?seed:null
+  const form=el('form','','projectCreator')
+  const name=el('input')
+  name.placeholder='输入名称，或从文件夹自动填写'
+  name.maxLength=100
+  name.autocomplete='off'
+  if(seedItem?.question)name.value=String(seedItem.question).replace(/[^\w\u4e00-\u9fff -]/g,'').trim().slice(0,32)
+  const nameField=labeledField('项目名称',name)
+  nameField.querySelector('.inputRow').prepend(icon('project',17))
+  const source=el('div','','projectSource')
+  const pathField=el('input')
+  pathField.placeholder='已有文件夹的绝对路径'
+  pathField.setAttribute('aria-label','源文件夹路径')
+  pathField.hidden=true
+  const selected=el('div','','chosenFolder')
+  const pathText=el('span')
+  const remove=btn('',()=>pick(''),'clearSource','移除文件夹')
+  remove.type='button'
+  remove.setAttribute('aria-label','移除文件夹')
+  remove.append(icon('close',14))
+  selected.append(icon('project',16),pathText,remove)
+  const parent=el('input')
+  parent.value=state.defaultParent
+  parent.setAttribute('aria-label','存放目录')
+  const browse=window.fugueDesktop?btn('选择目录',async()=>{
+    const dir=await window.fugueDesktop.chooseFolder()
+    if(dir)parent.value=dir
+  }):null
+  if(browse)browse.type='button'
+  const location=el('details','','projectLocation')
+  location.append(el('summary','更改存放目录'),labeledField('存放目录',parent,browse))
+  const submit=el('button','创建项目','primary')
+  submit.type='submit'
+  let dir='',autoName='',busy=false
+  function syncForm(){
+    const existing=!!dir
+    selected.hidden=!existing
+    add.hidden=existing||!pathField.hidden
+    location.hidden=existing||!name.value.trim()
+    submit.textContent=existing?'打开项目':'创建项目'
+    submit.disabled=busy||!name.value.trim()||(!pathField.hidden&&!dir)
+    source.classList.toggle('filled',existing)
+  }
+  function pick(folder){
+    dir=folder
+    if(!dir){pathField.value='';pathField.hidden=true}
+    const next=dir?projectLabel(dir):''
+    if(!name.value.trim()||name.value===autoName)name.value=next
+    autoName=next
+    pathText.textContent=pathText.title=dir
+    syncForm()
+  }
+  const add=btn('添加已有文件夹',async()=>{
+    if(window.fugueDesktop){
+      const folder=await window.fugueDesktop.chooseFolder()
+      if(folder&&form.isConnected)pick(folder)
+    }else{
+      pathField.hidden=false
+      syncForm()
+      pathField.focus()
+    }
+  },'addSource')
+  add.type='button'
+  add.prepend(icon('plus',15))
+  add.id='openProject'
+  pathField.oninput=()=>{
+    const path=pathField.value.trim()
+    if(path)pick(path)
+    else {pick('');pathField.hidden=false;syncForm()}
+  }
+  name.oninput=syncForm
+  source.append(add,pathField,selected)
+  if(window.fugueDesktop?.filePath)source.ondrop=e=>{
+    e.preventDefault()
+    const file=e.dataTransfer.files[0]
+    if(!e.dataTransfer.items[0]?.webkitGetAsEntry?.()?.isDirectory)return
+    const folder=window.fugueDesktop.filePath(file)
+    if(folder)pick(folder)
+  }
+  const folderGroup=el('div','','formField')
+  folderGroup.append(el('label','源文件夹'),source)
+  const actions=el('div','','modalActions')
+  actions.append(submit)
+  form.append(nameField,folderGroup,location,actions)
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    if(submit.disabled||busy)return
+    const label=name.value.trim(),path=dir
+    busy=true
+    syncForm()
+    try{
+      await notebook.flush()
+      const next=path?await api('register',{path,name:label}):await api('new-project',{name:label,parent:parent.value.trim()})
+      if(!form.isConnected||!$('dialog').open)return
+      $('dialog').close()
+      if(next.root===root)await sync()
+      await chooseStarterTarget(next.root)
+      if(seedItem&&root===next.root)await discussion.receive(seedItem)
+    }catch(error){report(error)}
+    finally{busy=false;syncForm()}
+  }
+  syncForm()
+  modal('创建项目',form)
+}
+function composerSnapshot(){
+  return {taskRefs:[...taskRefs],composerMode,dismissedSuggestion,files:uploads.items,refs:uploads.refs,
+    text:$('#quick').value,provider:$('#provider').value,assignment:composerAssignment,request:quickRequest}
+}
+function restoreComposer(draft){
+  const fallback=projectAssignment()
+  composerAssignment=draft?.assignment??fallback
+  $('#provider').value=state.agents.includes(draft?.provider)?draft.provider:/^@([\w-]+)/.exec(fallback)?.[1]||state.agents[0]
+  $('#quick').value=draft?.text||''
+  quickRequest=draft?.request
+  dismissedSuggestion=draft?.dismissedSuggestion
+  taskRefs=draft?.taskRefs||[]
+  composerMode=draft?.composerMode||''
+  uploads.restore(draft?.files,draft?.refs)
+  renderTaskRefs()
+}
+const starterPicker=$('#starterProjects'),starterButton=$('#starterProject')
+import {controlHub} from '/control.js'
+const control=controlHub({$,el,btn,icon,api,sync,report,current:()=>state,
+  prose:(text,streaming=false)=>flowView({el,btn,api,modal,report,project:root,overview:true,openDocument:docs.open}).prose(text,undefined,streaming),
+  refreshInput:updateSend,historyChanged:refreshHistory,
+  async transfer(item,target){
+    if(state.hubAccess==='readonly')return report('总览当前为只读，请先切换权限。')
+    if(target){
+      if(sending||!state.projects.some(p=>p.root===target.root))return
+      await switchTo(target.root)
+      if(root!==target.root)return
+      await discussion.receive(item)
+      return
+    }
+    const list=el('div','','discussionHistory')
+    for(const p of state.projects){
+      const row=btn(projectLabel(p.root),async()=>{
+        if(sending)return
+        await switchTo(p.root)
+        if(root===p.root)await discussion.receive(item)
+      },'textButton',p.root)
+      row.prepend(icon('project',16))
+      list.append(row)
+    }
+    if(!state.projects.length)list.append(el('small','请先打开本地项目，再交接任务。'))
+    modal('选择交接项目',list)
+  },
+  pickModel:openUnifiedModelPicker,mark,assignmentTitle,
+  onCreateProject:item=>createProjectDialog(item),
+  enter:async (dir,id)=>{await switchTo(dir);if(root!==dir)return;if(id)await openRun(id);else if(state.planning)switchWorkTab(state.planning.id)},
+  onTheme:theme=>settings.renderTheme(theme),
+  active:()=>!!starter?.computer})
+$('#computerScope').onclick=()=>{
+  if(!starter||starter.computer||sending||switchingStarter)return
+  const draft=composerSnapshot()
+  if(draft.text&&starterDrafts.get('@computer')?.text)return report('此计算机已有草稿，请先处理当前内容。')
+  if(draft.taskRefs.length||draft.refs.length||draft.files.length)return report('请先移除项目附件和引用。')
+  settings.completeGrant(settings.nextGrant(root))
+  manualChoices.delete(root)
+  plannerChoices.delete(root)
+  setDirect(false)
+  starter.computer=true
+  starter.project='@computer'
+  restoreComposer({text:draft.text||starterDrafts.get('@computer')?.text})
+  starterDrafts.delete('@computer')
+  paintStarter()
+  updateSend()
+  showComposer(true)
+}
+function paintStarter(){
+  const open=!!starter
+  if(document.body.classList.contains('hubView')!==open){
+    closeTools()
+    dock.setHub(open)
+    activeSideTab='new'
+    document.body.classList.toggle('hubView',open)
+  }
+  $('#summaryToggle').disabled=open||!state.listed
+  $('#toolsToggle').disabled=!open&&!state.listed
+  $('#consoleStage').classList.toggle('startingTask',open)
+  $('#starterTitle').hidden=!open
+  $('#starterTools').hidden=true
+  $('#sideNew').toggleAttribute('data-active',open)
+  const computer=!!starter?.computer
+  $('#consoleStage').classList.toggle('computerMode',computer)
+  $('#hubTasksToggle').hidden=!computer
+  if(!computer&&$('#hubTasksToggle').getAttribute('aria-expanded')==='true')sideGit.summary.close()
+  control.show(computer)
+  if(open){
+    renderGreeting($('#starterTitle'))
+    $('#computerScope').replaceChildren(icon('monitor',15),el('span','此计算机'))
+    $('#computerScope').setAttribute('aria-pressed',String(computer))
+    const name=!computer&&state.listed?projectLabel(root):'选择项目'
+    starterButton.title=!computer&&state.listed?root:name
+    starterButton.replaceChildren(icon('project',15),el('span',name),icon('down',13))
+  }else if(starterPicker.matches(':popover-open'))starterPicker.hidePopover()
+}
+function leaveStarter(done=false){
+  if(!starter)return
+  const {base,project}=starter
+  settings.completeGrant(settings.nextGrant(root))
+  manualChoices.delete(project)
+  plannerChoices.delete(project)
+  if(!done)starterDrafts.set(project,starter.computer?{text:$('#quick').value}:composerSnapshot())
+  else starterDrafts.delete(project)
+  starter=null
+  paintStarter()
+  restoreComposer(base)
+  setDirect(false)
+  $('#consoleTab').setAttribute('aria-selected',String(activeWorkTab==='console'))
+  if(!state.listed)$('#inbox').hidden=true
+}
+async function startTask(draft,chosen=false){
+  if(sending||switchingStarter)return
+  preferences(false)
+  usage.close()
+  if(starter){if(!starter.computer&&!$('#quick').value)$('#computerScope').click();showComposer(true);return}
+  manualChoices.delete(root)
+  plannerChoices.delete(root)
+  await planGoal.leave(true)
+  if(sending||starter)return
+  revision.close()
+  switchWorkTab('console')
+  selectedLines=[]
+  paintToolbar()
+  closeTools()
+  settings.completeGrant(settings.nextGrant(root))
+  const saved=starterDrafts.get(root)
+  const computer=true
+  const key='@computer'
+  starter={base:composerSnapshot(),project:key,computer}
+  restoreComposer(draft||starterDrafts.get(key))
+  starterDrafts.delete(key)
+  setDirect(false)
+  paintStarter()
+  updateSend()
+  paintWorkTabs()
+  if(compactSidebar.matches)setSidebar(false)
+  showComposer(true)
+}
+async function chooseStarterTarget(target){
+  if(!starter)return switchTo(target)
+  if(sending||switchingStarter)return
+  if(target===root&&state.listed&&!starter.computer)return showComposer(true)
+  const draft=composerSnapshot()
+  if(draft.taskRefs.length||draft.refs.length)return report('请先移除当前项目的引用，再切换项目。')
+  if(draft.files.length)return report('请先移除附件，再切换项目。')
+  const carry=!!draft.text
+  const previous=starter.project
+  const existing=starterDrafts.get(target)
+  if(carry&&(existing?.text||existing?.files.length||existing?.refs.length||existing?.taskRefs.length))
+    return report('目标项目有未发送的草稿，请先处理该草稿。')
+  if(target===root&&state.listed){
+    starter.computer=false
+    starter.project=root
+    restoreComposer(carry?{text:draft.text}:existing)
+    starterDrafts.delete(target)
+    paintStarter()
+    updateSend()
+    return showComposer(true)
+  }
+  switchingStarter=true
+  updateSend()
   try{
-    await notebook.flush();
-    const next=await api("scratch-project",{});
-    await switchTo(next.root);
-    showComposer(true);
-  }catch(error){report(error)}
-};
-$("#newProject").onclick = () => {
-  $("#projectActions").open=false;
-  const name = el("input");
-  name.placeholder = "例如，个人主页";
-  name.setAttribute("aria-label", "项目名称");
-  const folder = el("input");
-  folder.value = state.defaultParent;
-  folder.setAttribute("aria-label", "存放目录");
-  const create = btn(
-    "创建项目",
-    async () => {
-      if (create.disabled) return;
-      create.disabled = true;
-      try {
-        await notebook.flush();
-        const next = await api("new-project", {
-          name: name.value,
-          parent: folder.value,
-        });
-        await switchTo(next.root);
-      } finally {
-        create.disabled = false;
-      }
-    },
-    "primary",
-  );
-  const choose = window.fugueDesktop
-    ? btn("选择目录", async () => {
-        const picked = await window.fugueDesktop.chooseFolder();
-        if (picked) folder.value = picked;
-      })
-    : null;
-  modal(
-    "新建项目",
-    labeledField("项目名称", name),
-    labeledField("存放目录", folder, choose),
-    dialogActions(create),
-  );
-  name.onkeydown = (e) => {
-    if (e.key === "Enter" && !e.isComposing) create.click();
-  };
-  name.focus();
-};
+    await switchTo(target)
+  }catch(error){
+    switchingStarter=false
+    if(!starter&&root===previous)await startTask()
+    throw error
+  }finally{
+    switchingStarter=false
+    updateSend()
+  }
+  if(root!==target)return
+  starterDrafts.delete(previous)
+  await startTask(carry?{text:draft.text}:undefined,true)
+}
+function positionStarterPicker(){
+  if(!starterPicker.matches(':popover-open'))return
+  const rect=starterButton.getBoundingClientRect()
+  const above=rect.top>innerHeight-rect.bottom
+  starterPicker.style.maxHeight=Math.max(96,(above?rect.top:innerHeight-rect.bottom)-16)+'px'
+  starterPicker.style.top=above?'auto':rect.bottom+6+'px'
+  starterPicker.style.bottom=above?innerHeight-rect.top+6+'px':'auto'
+  starterPicker.style.left=Math.max(8,Math.min(rect.left,innerWidth-starterPicker.offsetWidth-8))+'px'
+}
+starterPicker.onbeforetoggle=e=>{
+  const open=e.newState==='open'
+  starterButton.setAttribute('aria-expanded',String(open))
+  if(!open)return
+  const actions=el('div','','starterActions'),rows=el('div','','starterRows')
+  const action=(label,glyph,run)=>{
+    const button=btn(label,()=>{starterPicker.hidePopover();return run()})
+    button.type='button'
+    button.prepend(icon(glyph,15))
+    actions.append(button)
+  }
+  const withoutRefs=run=>()=>taskRefs.length||uploads.refs.length?report('请先移除当前项目的引用，再切换项目。'):run()
+  action('打开本地项目','project',withoutRefs(openProject))
+  action('创建项目','plus',withoutRefs(createProjectDialog))
+  const search=el('input')
+  search.type='search'
+  search.placeholder='搜索项目'
+  search.setAttribute('aria-label',search.placeholder)
+  search.hidden=state.projects.length<7
+  const draw=()=>{
+    rows.replaceChildren()
+    for(const p of state.projects.filter(p=>(p.root+' '+(p.name||'')).toLowerCase().includes(search.value.trim().toLowerCase()))){
+      const item=btn('',()=>{starterPicker.hidePopover();return chooseStarterTarget(p.root)},'starterRow',p.root)
+      item.type='button'
+      const name=el('span')
+      name.append(el('strong',projectLabel(p.root)),el('small',p.root))
+      item.append(icon('project',16),name)
+      if(!starter?.computer&&state.listed&&root===p.root){item.setAttribute('aria-current','true');item.append(icon('check',16))}
+      rows.append(item)
+    }
+    if(!rows.childElementCount&&search.value)rows.append(el('p','没有匹配的项目','sideEmptyNote'))
+  }
+  search.oninput=draw
+  starterPicker.replaceChildren(search,rows,actions)
+  draw()
+}
+starterPicker.ontoggle=()=>{
+  positionStarterPicker()
+  if(starterPicker.matches(':popover-open'))starterPicker.querySelector('input:not([hidden]),button[aria-current],button')?.focus()
+}
+starterPicker.onkeydown=e=>{
+  if(e.isComposing)return
+  const items=[...starterPicker.querySelectorAll('input:not([hidden]),button')]
+  const index=items.indexOf(e.target)
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault()
+    items[(index+items.length+(e.key==='ArrowDown'?1:-1))%items.length]?.focus()
+  }else if(e.key==='Enter'&&e.target.tagName==='INPUT'){
+    e.preventDefault()
+    starterPicker.querySelector('.starterRow')?.click()
+  }
+}
+window.addEventListener('resize',positionStarterPicker)
 function isEmptyInbox() {
   return (
     !state?.plan.nodes.some(n=>n.meta.goal || n.meta.dispatch || n.meta.chat || n.meta.status)
@@ -1814,85 +2291,9 @@ function quickRun() {
   if (compactSidebar.matches) setSidebar(false);
   showComposer(true);
 }
-function cloneDialog() {
-  const url = el("input"),
-    parent = el("input"),
-    progress = el("p", "", "meta");
-  const runAfterClone = el("input"),
-    runOption = el("label", "", "cloneRunOption");
-  runAfterClone.type = "checkbox";
-  runOption.append(
-    runAfterClone,
-    document.createTextNode("克隆后打开快速运行"),
-  );
-  url.placeholder = "owner/repo 或 GitHub 仓库地址";
-  url.setAttribute("aria-label", "GitHub 仓库");
-  parent.value = state.defaultParent;
-  parent.setAttribute("aria-label", "保存到");
-  let jobId;
-  const cancel = btn("取消", async () => {
-    if (jobId) await api("clone-cancel", { id: jobId });
-    else $("dialog").close();
-  });
-  const submit = btn(
-    "克隆并打开项目",
-    async () => {
-      await notebook.flush();
-      const afterClone = runAfterClone.checked;
-      submit.disabled = true;
-      url.disabled = true;
-      parent.disabled = true;
-      try {
-        const job = await api("clone", {
-          url: url.value,
-          parent: parent.value,
-        });
-        jobId = job.id;
-        cancel.textContent = "取消克隆";
-        while (true) {
-          const result = await api("clone-state", { id: job.id });
-          progress.textContent = result.progress;
-          if (result.status === "failed") throw Error(result.error);
-          if (result.status === "ready") {
-            if (progress.isConnected && $("dialog").open) {
-              await switchTo(result.root);
-              if (afterClone) quickRun();
-            } else {
-              await sync();
-              report("克隆完成：" + result.root);
-            }
-            break;
-          }
-          await new Promise((ok) => setTimeout(ok, 450));
-        }
-      } catch (e) {
-        progress.textContent = e.message;
-      } finally {
-        cancel.textContent = "取消";
-        jobId = null;
-        submit.disabled = false;
-        url.disabled = false;
-        parent.disabled = false;
-      }
-    },
-    "primary",
-  );
-  const browse = btn("选择文件夹", async () => {
-    const dir = await window.fugueDesktop.chooseFolder();
-    if (dir) parent.value = dir;
-  });
-  modal(
-    "从 GitHub 新建项目",
-    labeledField("仓库地址", url),
-    labeledField("保存到", parent, window.fugueDesktop ? browse : null),
-    runOption,
-    progress,
-    dialogActions(submit, cancel),
-  );
-  url.focus();
-}
 document.onkeydown = (e) => {
   if(e.target.closest?.("#sideTerminalPane"))return
+  if(e.key==='Escape'&&e.target.matches?.('#auxAside input[type=search]')&&e.target.value)return
   if (e.isComposing || e.keyCode === 229 || !$("#preferences").hidden) return;
   if (
     !e.repeat &&
@@ -1907,45 +2308,47 @@ document.onkeydown = (e) => {
     $("#toast .undo").click();
     return;
   }
-  if (e.key === "Escape" && $("#projectActions").open) {
-    e.preventDefault();
-    $("#projectActions").open = false;
-    $("#projectActions summary").focus();
-    return;
-  }
-
-
   const bindings = state?.keyboard?.bindings;
+  if (quickSearchModal?.isOpen()) return;
   if (!$("dialog").open) {
     if (matchesAction(e, "searchProjects", bindings)) {
       e.preventDefault();
-      if (!$("aside").hidden) $("#close").click();
       toggleProjectSearch(true);
       return;
     }
     if (matchesAction(e, "toggleSidebar", bindings)) {
       e.preventDefault();
-      setSidebar($("#shell").classList.contains("sidebarClosed"), true);
+      if(!exitDockFull())setSidebar($("#shell").classList.contains("sidebarClosed"), true);
       return;
     }
     if (matchesAction(e, "newTaskFocus", bindings)) {
       e.preventDefault();
-      showComposer(true);
-      $("#quick")?.focus();
+      if(state?.listed&&!starter)openNewTaskTab(root).catch(report)
+      else startTask().catch(report)
       return;
+    }
+    if(!e.repeat&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='t'&&state?.listed&&!starter){
+      e.preventDefault()
+      openNewTaskTab(root).catch(report)
+      return
+    }
+    if (matchesAction(e,"newSideTab",bindings)&&(state?.listed||starter)){
+      e.preventDefault()
+      dock.shortcut('t')
+      return
     }
     if (!$("aside").hidden && matchesAction(e, "closePreview", bindings)) {
       e.preventDefault();
-      $("#close").click();
+      dock.close();
       return;
     }
   }
-  if (e.key === "Escape" && !$("dialog").open && !e.defaultPrevented) {
+  if (e.key === "Escape" && !document.querySelector("dialog[open],:popover-open,select:open") && !e.defaultPrevented) {
     if (compactSidebar.matches && !$("#sidebarVeil").hidden) {
       setSidebar(false);
       return;
     }
-    if (!$("aside").hidden) $("#close").click();
+    if (!$("aside").hidden && !exitDockFull()) $("#close").click();
   }
 };
 let chimeCtx = null;
@@ -1976,15 +2379,14 @@ function playCompletionChime() {
   } catch {}
 }
 document.addEventListener("pointerdown", (e) => {
-  if (!$("#projectActions").contains(e.target))
-    $("#projectActions").open = false;
   const history = $(".drawerHistory[open]");
   if (history && !history.contains(e.target)) history.open = false;
   const more = $(".reviewMoreActions[open]");
   if (more && !more.contains(e.target)) more.open = false;
 });
 const settings=settingsPage({
-  api,sync,report,current:()=>state,icon,updateSend,playChime:playCompletionChime,
+  api,sync,report,current:()=>state,icon,updateSend,playChime:playCompletionChime,openProjectSettings,
+  resetProject:target=>projectAction(target,'reset'),
   getActiveAgent:()=>composerAgent(),
   getDirect:()=>directMode(),
   toggleDirect:()=>$("#modeSwitch")?.click(),
@@ -1994,10 +2396,18 @@ $("#settingsToggle").prepend(icon("settings"));
 $("#settingsToggle").onclick=async()=>{await planGoal.leave();preferences(true)}
 $("#consoleTab .folderIcon")?.replaceWith(icon("project", 15));
 
-$("#agentCheck").onclick = () => {
-  agentHealth().catch(report);
-};
-
+$("#projectPlanner").onclick=()=>openUnifiedModelPicker({
+  anchor:$("#projectPlanner"),title:'选择规划模型',currentToken:state.scheduling.planner||'',
+  allowedAgents:state.plannerAgents,plannerOnly:true,
+  onSelect:async planner=>{
+    const id=planner.slice(1).split(':')[0]
+    try{
+      if(!await authorizeOwner(id))return
+      await saveModelChoice('planner-choice',{root,planner,owner:state.scheduling.inheritAccount===false?'':id})
+      await sync()
+    }catch(e){report(e)}
+  },
+})
 
 const composerDrafts = new Map();
 function hideComposer() {
@@ -2032,34 +2442,21 @@ const uploads=materials({
   field:$("#quick"),
   button:$("#quickMode"),
   host:$("#inbox"),
-  api,report,project:()=>root,locked:()=>sending,change:updateSend,
+  api,report,project:()=>root,locked:()=>sending||!!starter?.computer,change:updateSend,
   onImportHistory:()=>importDialog(chatUI()).catch(report),
   getCompletedTasks:completedTasks,
   onPickTaskRef:(id)=>addTaskRef(id),
-  getModes:()=>!willPlan("")?[]:[
-    {
-      id:"plan",
-      icon:"criteria",
-      title:"Plan 方案模式",
-      desc:"只读深度调研，直出完整设计方案（不改文件）",
-      active:composerMode==="plan",
-    },
+  getModes:()=>directMode()||planGoal.currentDraft()?[]:[
     {
       id:"goal",
       icon:"target",
-      title:"Goal 持续推进",
-      desc:"自动多轮自测与重试，直至验收全部通过",
+      title:"自动验证与修复（Goal）",
+      desc:"完成后按真实测试与检查结果自动返工（最多 3 轮）",
       active:composerMode==="goal",
     },
   ],
-  onToggleMode:(id)=>{
-    if(sending)return;
-    composerMode=composerMode===id?"":id;
-    renderTaskRefs();
-    updateSend();
-    $("#quick")?.focus();
-  },
-  onSchedule:()=>routines.create("每天 09:00 检查项目进度",false),
+  onToggleMode:selectChatMode,
+  onSchedule:()=>selectChatMode('routine'),
   getBindings:()=>state?.keyboard?.bindings,
 })
 function removeTaskRef(ref) {
@@ -2069,20 +2466,28 @@ function removeTaskRef(ref) {
   renderTaskRefs();
   updateSend();
 }
+function selectChatMode(mode){
+  if(sending)return
+  if(directMode())setDirect(false)
+  composerMode=composerMode===mode?'':mode
+  renderTaskRefs()
+  updateSend()
+  $('#quick').focus()
+}
 function renderTaskRefs() {
   const strip = $("#taskRefStrip");
   if (!strip) return;
   strip.replaceChildren();
   strip.hidden = !taskRefs.length && !composerMode;
   if (composerMode) {
-    const isPlan = composerMode === "plan";
+    const isPlan = composerMode === "plan",scheduled=composerMode==='routine';
     const chip = el("button", "", "composerModeChip " + composerMode);
     chip.type = "button";
-    chip.title = (isPlan ? "Plan 规划模式 · 只读调研输出方案" : "Goal 持续推进 · 多轮自动验证闭环") + " · 点击取消";
-    chip.setAttribute("aria-label", "取消 " + (isPlan ? "Plan 规划模式" : "Goal 持续推进模式"));
+    chip.title = (scheduled?"定时任务":isPlan ? "只读分析 · 输出方案不改文件" : "自动验证与修复 · 完成后按结果自动返工") + " · 点击取消";
+    chip.setAttribute("aria-label", "取消 " + (scheduled?"定时任务":isPlan ? "只读分析" : "自动验证与修复"));
     chip.append(
-      icon(isPlan ? "criteria" : "target", 13),
-      el("span", isPlan ? "Plan · 只读规划" : "Goal · 持续推进", "composerModeLabel"),
+      icon(scheduled?'schedule':isPlan ? "eye" : "target", 13),
+      el("span", scheduled?'定时任务':isPlan ? "只读规划" : "自动验证与修复", "composerModeLabel"),
       icon("close", 12),
     );
     chip.onclick = () => {
@@ -2092,16 +2497,25 @@ function renderTaskRefs() {
       updateSend();
     };
     strip.append(chip);
+    if(scheduled){
+      const custom=btn('自定义',()=>{
+        if(uploads.items.length||uploads.refs.length||taskRefs.length)return report('定时任务不能附加文件或任务引用。')
+        routines.create($('#quick').value.trim(),true)
+      },'textButton')
+      custom.type='button'
+      strip.append(custom)
+    }
   }
   for (const ref of taskRefs) {
     const isChat = ref.kind === "chat";
     const chip = el("button", "", "taskRefChip" + (isChat ? " chatRef" : ""));
     chip.type = "button";
-    chip.title = (isChat ? "引用外部会话 · " : "引用任务成果 · ") + ref.title + " · 点击移除";
-    chip.setAttribute("aria-label", (isChat ? "移除外部会话引用 " : "移除引用任务 ") + ref.title);
+    const source=isChat?[agentLabel(ref.provider),ref.rounds&&ref.rounds+' 轮',ref.scope==='last'?'最后一轮':'摘要'].filter(Boolean).join(' · '):''
+    chip.title = (isChat ? source+" · " : "引用任务成果 · ") + ref.title + " · 点击移除";
+    chip.setAttribute("aria-label", (isChat ? "移除外部对话引用 " : "移除引用任务 ") + ref.title);
     chip.append(
       isChat ? mark(ref.provider || "codex") : icon("passed", 13),
-      el("span", (isChat ? "会话 · " : "") + ref.title, "taskRefLabel"),
+      el("span", ref.title+(isChat?' · '+(ref.scope==='last'?'最后一轮':ref.rounds?ref.rounds+' 轮':'摘要'):''), "taskRefLabel"),
       icon("close", 12),
     );
     chip.onclick = () => removeTaskRef(ref);
@@ -2109,13 +2523,19 @@ function renderTaskRefs() {
   }
 }
 function attachChatRef(staged, promptText = "") {
-  if (sending || !staged?.id || !state) return;
-  const refId = "chat:" + staged.id;
-  if (!taskRefs.some((x) => x.id === refId)) {
-    if (taskRefs.length >= 6) return report("单次最多引用 6 项任务或外部会话");
-    const title = String(staged.title || "外部会话").replace(/\s+/g, " ").trim().slice(0, 64);
-    taskRefs = [...taskRefs, { id: refId, chatId: staged.id, kind: "chat", provider: staged.provider || "codex", title }];
+  if(sending||!state||starter?.computer)throw Error('请在项目输入区引用外部对话。')
+  const next=[...taskRefs]
+  for(const item of Array.isArray(staged)?staged:[staged]){
+    if(!item?.id)throw Error('无法读取对话。')
+    const id='chat:'+item.id
+    const ref={id,chatId:item.id,kind:'chat',provider:item.provider||'unknown',title:String(item.title||'外部对话').replace(/\s+/g,' ').trim().slice(0,64),rounds:item.rounds,scope:item.scope}
+    const index=next.findIndex(x=>x.id===id)
+    if(index>=0)next[index]=ref
+    else next.push(ref)
   }
+  if(next.length>6)throw Error('单次最多引用 6 项任务或外部对话。')
+  taskRefs=next
+  if(!starter)showPlanningHome()
   renderTaskRefs();
   if (promptText && !$("#quick").value.trim()) {
     $("#quick").value = promptText;
@@ -2170,7 +2590,7 @@ async function openContextMention(anchor, opts = {}) {
   const taskMatches = (opts.modelsOnly ? [] : completedTasks()).filter(r => q
     ? (r.title + " " + r.group).toLowerCase().includes(q)
     : !r.archived)
-  const allFiles = opts.onReference && !onlyTasks && !opts.modelsOnly ? await ensureProjectFiles() : []
+  const allFiles = !onlyTasks && !opts.modelsOnly ? await ensureProjectFiles() : []
   if (version !== mentionVersion || project !== root) return
   const fileMatches = allFiles.filter(f=>!uploads.refs.includes(f) && (!q || f.toLowerCase().includes(q)))
   if(q) {
@@ -2258,7 +2678,7 @@ async function openContextMention(anchor, opts = {}) {
   if (!onlyTasks && !opts.noModels && (opts.range || opts.onPick)) {
     const candidates = new Map()
     const add = (agent,model='',effort='')=>{
-      if (!state.agents.includes(agent)||opts.allowedAgents&&!opts.allowedAgents.includes(agent)) return
+      if (!state.agents.includes(agent)||modelAccountBlocked(agent)||opts.allowedAgents&&!opts.allowedAgents.includes(agent)) return
       const token='@'+agent+(model?':'+encodeURIComponent(model):'')+(effort?'~'+effort:'')
       const title=agentSummary(agent,model,effort)
       if(q && !(agent+' '+token+' '+title+' '+model).toLowerCase().includes(q)) return
@@ -2323,21 +2743,15 @@ async function openContextMention(anchor, opts = {}) {
   contextState.highlight = highlight;
 
   if (!contextMenu.matches(":popover-open")) contextMenu.showPopover();
-  const rect = anchor.getBoundingClientRect();
-  const top =
-    rect.bottom + contextMenu.offsetHeight + 10 <= innerHeight
-      ? rect.bottom + 6
-      : Math.max(8, rect.top - contextMenu.offsetHeight - 6);
-  const left = Math.max(8, Math.min(innerWidth - contextMenu.offsetWidth - 8, rect.left));
-  contextMenu.style.top = top + "px";
-  contextMenu.style.left = left + "px";
+  anchorPopover(contextMenu, anchor);
 }
 async function buildTaskRefContext(refs=taskRefs) {
   if(!refs.length||!root)return null
   const project=root
   const runIds = refs.filter(r => r.kind !== 'chat').map(r => r.id).filter(Boolean)
   const chatIds = refs.filter(r => r.kind === 'chat').map(r => r.chatId || String(r.id || '').replace(/^chat:/, '')).filter(Boolean)
-  const ref=await api('task-reference',{root:project,ids:runIds,chats:chatIds})
+  const scopes=Object.fromEntries(refs.filter(r=>r.kind==='chat').map(r=>[r.chatId,r.scope]))
+  const ref=await api('task-reference',{root:project,ids:runIds,chats:chatIds,scopes})
   if(root!==project)throw Error('项目已切换，请重新发送。')
   return ref
 }
@@ -2355,37 +2769,109 @@ function quickAnalysis(text){
 }
 const willPlan = text => (!directMode() && !!composerMode) || (!quickAnalysis(text)&&launchMode(state?.scheduling,text,directMode())==='plan')
 function requestedRange(value){
-  if (directMode() || revision.active())return
+  if (starter || directMode() || revision.active())return
   const m=/^(?:请|帮我)?(?:只|仅)?(?:运行|执行)(前|第)([一二两三四五六七八九十]|\d{1,2})(?:项|个任务|步)[。！]?$/.exec(value)
   if(!m)return
   const n=Number(m[2]) || '一二三四五六七八九十'.indexOf(m[2].replace('两','二'))+1
   if(n>0)return m[1]==='前'?[n,0]:[1,n-1]
 }
-const willRevise = value => !directMode() && (pendingGoals.length || revision.active()) && (selectedLines.length>0 || revision.active() ||
+const willRevise = value => !starter && !directMode() && (pendingGoals.length || revision.active()) && (selectedLines.length>0 || revision.active() ||
    /^(?:please )?(?:edit|revise|rewrite|update|reorder|simplify|split|merge|remove|delete|adjust) (?:the |this |my )?(?:outline|checklist|task list|step \d+|task \d+|acceptance criteria)\b/i.test(value) ||
    /^(?:请|帮我|请帮我|麻烦)?\s*(?:(?:调整|修改|精简|优化|重写|补充|整理|重排|更新|改下|合并|拆分|删除|移除|在|给|为|把|将).{0,12}(?:清单|待办|第[一二三四五六七八九十\d]+(?:步|项|个任务)|这几项|这两项|最后一项|验收标准|重复的任务)|第[一二三四五六七八九十\d]+(?:步|项|个任务).{0,6}(?:改|拆|删|移|合并)|(?:添加|补充|增加|加上)(?:一条|一个)?(?:验收|要求|约束))/.test(value))
+let stoppingReply
+function showStopReply(send){
+  const hub=!!starter?.computer
+  const key=hub?control.stopKey:discussion.stopKey
+  if(key){
+    const project=root
+    send.type='button'
+    send.disabled=stoppingReply===key
+    send.title=send.disabled?'正在停止…':'停止回复'
+    send.setAttribute('aria-label',send.title)
+    send.replaceChildren(icon('stop',14))
+    send.onclick=async()=>{
+      if(stoppingReply===key)return
+      stoppingReply=key
+      updateSend()
+      try{await api(hub?'control':'discussion',{root:project,op:'stop',key})}
+      catch(error){report(error)}
+      finally{if(stoppingReply===key)stoppingReply=null;updateSend()}
+    }
+    return
+  }
+}
 function updateSend() {
   sideGit?.syncSources()
   const value = $("#quick").value.trim(), direct = directMode(), plan = willPlan(value);
   const send = $(".send");
-  send.disabled = sending || !value || /^@\S+$/.test(value);
+  starterButton.disabled=sending||switchingStarter
+  send.disabled = sending || switchingStarter || (starter&&!starter.computer&&!state?.listed) || !value || /^@\S+$/.test(value);
   $("#saveQuick").disabled = send.disabled;
-  $("#quick").readOnly = sending;
-  $("#quickMode").disabled = $("#chooseModel").disabled = sending;
+  $("#quick").readOnly = sending || switchingStarter;
+  const unassigned=!!starter&&(!state?.listed||starter.computer)
+  $("#chooseModel").disabled = sending || switchingStarter || unassigned;
+  $("#quickMode").disabled = sending || switchingStarter || (!!starter && !starter.computer && !state?.listed);
+  $("#permissionTrigger").disabled = unassigned || switchingStarter || sending
+  send.type='submit'
+  send.onclick=null
   if (!state) return;
+  paintConversationSelection()
+  syncContinuousCtxButton()
+  if(starter?.computer){
+    discussion.sync(false)
+    $("#permissionTrigger").hidden=true
+    $("#quick").placeholder=$("#consoleStage").classList.contains("hubChat")?"继续总览对话，或输入 @项目名 跨项目查询…":"询问任何问题，输入 @项目名 跨项目分析，或安排跨项目工作…"
+    $("#quick").title=send.title="发送到总览"
+    send.replaceChildren(icon("send",18))
+    send.setAttribute("aria-label","发送到总览")
+    showStopReply(send)
+    return
+  }
+  const activeDraft = activeDraftTask()
+  if (activeDraft) {
+    discussion.sync(false)
+    $("#permissionTrigger").hidden = false
+    $("#chatCtxBtn").hidden = true
+    $("#saveQuick").hidden = true
+    $("#chooseModel").hidden = false
+    $("#quickMode").hidden = false
+    $("#quick").readOnly = sending || switchingStarter || !!activeDraft.planning
+    $("#intentHint").textContent = direct ? "直写" : ""
+    activeDraft.text = $("#quick").value
+    activeDraft.autoVerify = composerMode === "goal"
+    $("#quick").placeholder = activeDraft.plan
+      ? "补充要求或自然语言调整上方方案…"
+      : composerMode === "goal"
+        ? "描述最终目标，Agent 将自动多轮验证推进直至达成…"
+        : composerMode === "plan"
+          ? "描述需求，仅做只读深度分析与实施方案规划…"
+          : "描述你想完成的具体任务…"
+    const sendMode = state.keyboard?.sendMode || "enter"
+    const sendKeyHint = sendMode === "ctrl-enter" ? "Ctrl/⌘ Enter" : "Enter"
+    const nlKeyHint = sendMode === "ctrl-enter" ? "Enter" : "Shift Enter"
+    const label = activeDraft.plan ? "调整方案" : "发送任务"
+    send.title = label + " · " + sendKeyHint
+    send.setAttribute("aria-label", label)
+    $("#quick").title = send.title + "，" + nlKeyHint + " 换行"
+    send.replaceChildren(icon(activeDraft.planning ? "refresh" : "send", 18))
+    send.disabled = sending || switchingStarter || !!activeDraft.planning || !value || /^@\S+$/.test(value)
+    syncComposerModel()
+    return
+  }
+  $("#permissionTrigger").hidden=false
   const range=requestedRange(value);
-  const revising=!range && (plan||revision.active()||selectedLines.length)&&willRevise(value);
+  const revising=!range && !planGoal.currentDraft()&&!discussion.active&&(plan||revision.active()||selectedLines.length)&&willRevise(value);
   $("#quick").placeholder=revision.active() ? "继续调整这份清单…"
       : selectedLines.length
         ? "想怎样调整所选内容？"
-        : composerMode === "plan"
+        : composerMode === 'routine'?'例如，每周一 09:00 检查项目进度…': composerMode === "plan"
           ? "描述需求，仅做只读深度分析与实施方案规划…"
           : composerMode === "goal"
             ? "描述最终目标，Agent 将自动多轮验证推进直至达成…"
             : "描述你想完成的任务…";
   $("#chooseModel").hidden=revising;
   $("#quickMode").hidden=revision.active();
-  $("#intentHint").textContent= isRoutine(value)&&!revision.active()?"定时任务":range ? "选择待办" : revising ? "调整清单" : direct ? "直写" : value && !composerMode && readIntent(value) ? "只读分析" : "";
+  $("#intentHint").textContent= isRoutine(value)&&!revision.active()?"定时任务":range ? "选择待办" : revising ? "调整清单" : direct ? "直写" : "";
   $(".send").setAttribute("aria-label",range?"选择待办":revising?"预览修改":"派发任务");
 
   const sendMode = state.keyboard?.sendMode || "enter";
@@ -2397,72 +2883,83 @@ function updateSend() {
   if (!direct && !revision.active()) {
     try { specified = explicitPlan(value,state.agents,state.modelOptions)?.ready && !/^#.+\n[-*] \[ \]/.test(value) } catch {}
   }
-  send.title = (specified ? "按分工运行" : isRoutine(value)&&!revision.active()?"预览定时任务":range?"选择待办":revising?"预览修改":direct ? "直写运行" : plan ? (state.scheduling.autoExecute?"规划并运行":"规划任务") : "直接运行") + " · " + sendKeyHint;
+  send.title = (specified ? "按分工运行" : isRoutine(value)&&!revision.active()?"预览定时任务":range?"选择待办":revising?"预览修改":direct ? "直写运行" : plan ? (state.scheduling.autoExecute?"规划并运行":"规划任务") : "手动编排") + " · " + sendKeyHint;
   $("#quick").title = send.title + "，" + nlKeyHint + " 换行";
+  discussion.sync(!starter&&state.listed&&!revision.active()&&!selectedLines.length&&!direct)
+  const draft=planGoal.currentDraft()
+  const intent=projectIntent(value)
+  if(!starter&&!direct&&!composerMode&&!revision.active()&&!selectedLines.length){
+    $("#quick").placeholder=discussion.thread?.plan?.schedule?'确认创建，或调整时间和目标…':discussion.thread?.plan?.blocked?'请重新说明需要调整的分工…':discussion.thread?.plan?"继续讨论，或确认执行…":discussion.active?"继续讨论…":"提出问题、讨论方案或交给我执行…"
+    if(intent){
+      const label=planReply(value,discussion.thread?.plan)==='confirm'?(discussion.thread?.plan?.schedule?'确认创建':'确认执行'):'发送消息'
+      $("#intentHint").textContent=""
+      send.title=label+" · "+sendKeyHint
+      send.setAttribute('aria-label',label)
+      $("#quick").title=send.title
+    }
+    if(draft?.busy()||discussion.loading)send.disabled=true
+    if(discussion.handoff){
+      $("#quick").placeholder="希望新任务做什么？"
+      send.title="交接新任务 · 确认执行安排"
+      send.setAttribute('aria-label','交接新任务')
+      $("#quick").title=send.title
+    }
+  }
+  if(composerMode&&!direct){
+    send.title=(composerMode==='routine'?'预览定时任务':'查看执行安排')+' · '+sendKeyHint
+    send.setAttribute('aria-label',send.title)
+  }
   syncComposerModel();
+  showStopReply(send)
 }
+import { selectionSource } from '/learning.mjs'
+const manualChoices=new Map(),plannerChoices=new Map()
 let composerAssignment = "";
 function renderRulesBadge() {
   const badge = $("#rulesBadge");
   if (!badge) return;
+  const ov = state?.memoryOverview;
   const rules = state?.projectRules || [];
   const convText = state?.projectConventions?.text || "";
-  badge.hidden = !rules.length && !convText.trim();
+  const userChars = ov?.userPreferences?.usedChars || state?.userPreferences?.text?.length || 0;
+  const episodicCount = ov?.episodic?.total || 0;
+  const activeCount = (userChars ? 1 : 0) + (convText.trim() ? 1 : 0) + rules.filter(r => r.name !== 'FUGUE.md' && r.name !== '本地项目说明').length;
+  badge.hidden = !activeCount && !episodicCount;
   if (badge.hidden) return;
-  const names = rules.length ? rules.map((r) => r.name) : ["FUGUE.md"];
-  badge.replaceChildren(icon("criteria", 12), el("span", names.join(" · ")));
-  badge.title = "项目说明（点击查看或修改）：" + names.join("、");
-  badge.onclick = () => openProjectConventionsModal();
-}
-function openProjectConventionsModal() {
-  const pc = state?.projectConventions || { text: "", charBudget: 4000 };
-  const extRules = (state?.projectRules || []).filter((r) => r.name !== "FUGUE.md");
-  const maxLen = pc.charBudget || 4000;
-  const body = el("div", "", "rulesModalBox");
-  const topRow = el("div", "", "plainNoteTop");
-  const counter = el("span", "", "plainNoteCount");
-  topRow.append(counter);
-  const area = el("textarea", "", "plainNoteArea");
-  area.rows = 10;
-  area.maxLength = maxLen;
-  area.value = typeof pc.text === "string" ? pc.text : (pc.items || []).map((x) => x.text).join("\n");
-  area.placeholder = "例如：“保持现有目录和代码风格”、“修改配置时兼容旧版本数据”、“改完跑一遍单元测试”";
-  const helper = el(
-    "p",
-    "这些说明仅对当前项目生效，保存在项目目录 FUGUE.md，不会越过你的权限和审批设置。",
-    "plainNoteHelper",
-  );
-  const syncCount = () => {
-    counter.textContent = `${area.value.length.toLocaleString()} / ${maxLen.toLocaleString()}`;
-  };
-  area.oninput = syncCount;
-  syncCount();
-  body.append(topRow, area, helper);
-  for (const r of extRules) {
-    const det = el("details", "", "rulesExtDetails");
-    det.append(el("summary", `已自动参考：${r.name}（${(r.size / 1024).toFixed(1)} KB）`), el("pre", r.preview || ""));
-    body.append(det);
-  }
-  const saveBtn = btn("保存", async () => {
-    saveBtn.disabled = true;
-    try {
-      await api("project-conventions", { root: project, text: area.value });
-      await sync();
-      $("dialog").close();
-      report("项目说明已保存");
-    } catch (err) {
-      saveBtn.disabled = false;
-      report(err);
+  const truncated = !!(ov?.ruleBudget?.anyTruncated || ov?.projectInstructions?.truncated || ov?.userPreferences?.truncated);
+  badge.replaceChildren(icon("criteria", 12), el("span", `已生效 ${activeCount} 项说明` + (truncated ? ' · 截断' : '')));
+  badge.title = "查看本次实际生效的说明、字符预算与自动记忆索引";
+  badge.onclick = () => {
+    const pop = $("#rulesPopover");
+    if (!pop) return openProjectSettings('instructions').catch(report);
+    if (pop.matches(':popover-open')) return pop.hidePopover();
+    pop.replaceChildren(el('strong', '当前生效说明与记忆'));
+    const addRow = (title, meta, warn = false) => {
+      const row = el('div', '', 'rulesPopRow');
+      row.append(el('span', title), el('small', meta, warn ? 'memBudgetPill warn' : 'memBudgetPill'));
+      pop.append(row);
+    };
+    addRow('个人说明（全局）', userChars ? `${userChars}/${ov?.userPreferences?.budget || 2000} 字` : '未设置', !!ov?.userPreferences?.truncated);
+    const storageLabel = state?.projectConventions?.storage === 'local' ? '项目说明（仅本机）' : '项目说明（FUGUE.md）';
+    addRow(storageLabel, convText.trim() ? `${convText.length}/${ov?.projectInstructions?.budget || 4000} 字` : '未设置', !!ov?.projectInstructions?.truncated);
+    for (const r of rules) {
+      if (r.name === 'FUGUE.md' || r.name === '本地项目说明') continue;
+      addRow(r.name, `${r.includedChars ?? r.preview?.length ?? 0}/${r.totalChars ?? r.size ?? 0} 字` + (r.truncated ? ' · 截断' : ''), !!r.truncated);
     }
-  }, "primary");
-  area.onkeydown = (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-      e.preventDefault();
-      saveBtn.click();
-    }
+    addRow('自动记忆与交付索引', `${episodicCount} 条 · 按需召回`);
+    const foot = el('div', '', 'rulesPopFoot');
+    const manageBtn = btn('管理项目说明与记忆…', () => {
+      pop.hidePopover();
+      openProjectSettings('instructions').catch(report);
+    }, 'fgSecondaryCta');
+    manageBtn.type = 'button';
+    const closeBtn = btn('关闭', () => pop.hidePopover(), 'fgGhostBtn');
+    closeBtn.type = 'button';
+    foot.append(manageBtn, closeBtn);
+    pop.append(foot);
+    pop.showPopover();
+    anchorPopover(pop, badge, { alignEnd: true });
   };
-  modal("项目说明", body, dialogActions(btn("取消", () => $("dialog").close()), saveBtn));
-  setTimeout(() => area.focus(), 20);
 }
 function toolbarRun() {
   return state.runs.find(r=>r.auto && !["discarded","merged","completed"].includes(r.status));
@@ -2532,8 +3029,124 @@ function paintToolbar() {
   pause.title = "当前步骤完成后暂停";
   paintWorkTabs();
 }
+// Overview '+' quick menu (reuses standard .attachOption/.attachModeOption styles)
+$("#quickMode")?.addEventListener("click", (e) => {
+  if (!starter?.computer) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  const menu = $("#attachMenu")
+  const trigger = $("#quickMode")
+  if (!menu || !trigger) return
+  if (menu.matches(":popover-open") && menu._owner === trigger) return menu.hidePopover()
+  if (menu.matches(":popover-open")) menu.hidePopover()
+  menu._owner = trigger
+  menu.replaceChildren()
+  const addItem = (glyph, title, desc, fn) => {
+    const b = el("button", "", "attachOption attachModeOption")
+    b.type = "button"
+    const copy = el("span", "", "attachModeCopy")
+    copy.append(el("strong", title), el("small", desc))
+    b.append(icon(glyph, 15), copy)
+    b.onclick = () => { menu.hidePopover(); fn() }
+    menu.append(b)
+  }
+  addItem("project", "引用项目（@项目名）", "在总览对话中显式引用指定项目对比或查询", () => {
+    const q = $("#quick")
+    q.value = (q.value ? q.value.trimEnd() + " " : "") + "@"
+    q.focus()
+    q.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  addItem("plus", "新建或导入项目", "创建空白项目文件夹或打开已有目录", () => {
+    createProjectDialog()
+  })
+  addItem("taskList", "跨项目全部任务", "打开右侧跨项目任务与操作记录面板", () => {
+    if ($("#hubTasksToggle")?.getAttribute("aria-expanded") !== "true") $("#hubTasksToggle")?.click()
+  })
+  addItem("terminal", "检查本机开发环境", "检测 Git、Node、Python 与各 CLI 安装状态", () => {
+    $("#quick").value = "检查开发环境"
+    updateSend()
+    submitQuick()
+  })
+  menu.showPopover()
+  anchorPopover(menu, trigger)
+}, true)
+
+function paintSmallCtxRing(pct) {
+  const ns = "http://www.w3.org/2000/svg"
+  const svg = document.createElementNS(ns, "svg")
+  svg.setAttribute("viewBox", "0 0 18 18")
+  svg.setAttribute("width", "15")
+  svg.setAttribute("height", "15")
+  svg.setAttribute("aria-hidden", "true")
+  svg.classList.add("ctxRingSvg")
+  const r = 6.5, c = 2 * Math.PI * r
+  const bg = document.createElementNS(ns, "circle")
+  bg.setAttribute("cx", "9"); bg.setAttribute("cy", "9"); bg.setAttribute("r", String(r))
+  bg.setAttribute("class", "ctxRingTrack")
+  const fg = document.createElementNS(ns, "circle")
+  fg.setAttribute("cx", "9"); fg.setAttribute("cy", "9"); fg.setAttribute("r", String(r))
+  fg.setAttribute("class", "ctxRingArc")
+  fg.setAttribute("stroke-dasharray", c.toFixed(1))
+  fg.setAttribute("stroke-dashoffset", (c * (1 - Math.min(100, Math.max(4, pct)) / 100)).toFixed(1))
+  fg.setAttribute("transform", "rotate(-90 9 9)")
+  svg.append(bg, fg)
+  return svg
+}
+
+function syncContinuousCtxButton() {
+  const ctxBtn = $("#chatCtxBtn")
+  if (!ctxBtn) return
+  const isHub = !!starter?.computer
+  const thread = isHub ? control.thread : (activeWorkTab === "console" && !managerOpen() ? discussion.thread : null)
+  const turns = thread?.activeTurns || 0
+  const chars = thread?.activeChars || 0
+  const hasCtx = turns > 0 || (thread?.summaryChars || 0) > 0
+  ctxBtn.hidden = !hasCtx
+  if (!hasCtx) return
+  const pct = Math.min(100, Math.max(6, Math.round((chars / 24000) * 100)))
+  ctxBtn.dataset.level = pct >= 80 ? "high" : pct >= 55 ? "warn" : "low"
+  ctxBtn.replaceChildren(paintSmallCtxRing(pct), el("span", `${turns} 轮`))
+  const approxK = Math.max(1, Math.round(chars / 1000))
+  ctxBtn.title = `当前持续上下文 · ${turns} 轮 · 约 ${approxK}k 字 · 点击压缩或开始新话题`
+  ctxBtn.onclick = () => {
+    const pop = $("#contextPopover")
+    if (!pop) return
+    if (pop.matches(":popover-open")) return pop.hidePopover()
+    pop.replaceChildren()
+    const head = el("div", "", "ctxPopHead")
+    head.append(el("strong", isHub ? "总览对话上下文" : "项目对话上下文"), el("span", `${turns} 轮 · ~${approxK}k 字`, "ctxPopPct"))
+    const meta = el("div", "", "ctxPopMeta")
+    meta.append(el("span", thread?.summaryChars ? `已保留 ${thread.summaryChars} 字结构化摘要` : "压缩后将自动沉淀至项目记忆索引，不丢失历史记录"))
+    const acts = el("div", "", "ctxPopActions")
+    const compactBtn = btn("压缩上下文（保留决策）", async () => {
+      pop.hidePopover()
+      try {
+        if (isHub) await control.compactContext()
+        else await discussion.compactContext()
+        updateSend()
+      } catch (e) { report(e) }
+    }, "ctxCompactPrimary")
+    compactBtn.type = "button"
+    const resetBtn = btn("开始新话题", async () => {
+      pop.hidePopover()
+      if (!confirm("接下来将从全新上下文开始。历史消息和已保存的说明都会保留。")) return
+      try {
+        if (isHub) await control.resetContext()
+        else await discussion.resetContext()
+        updateSend()
+      } catch (e) { report(e) }
+    }, "textButton")
+    resetBtn.type = "button"
+    acts.append(compactBtn, resetBtn)
+    pop.append(head, meta, acts)
+    pop.showPopover()
+    anchorPopover(pop, ctxBtn, { alignEnd: true })
+  }
+}
+
 function runTabState(r) {
   if (!r) return "done";
+  if (r.status === "draft") return "draft";
   if(r.quotaWait)return "waiting"
   if (["running", "starting"].includes(r.status)) return "running";
   if (["review_ready", "needs_approval"].includes(r.status)) return "review";
@@ -2541,23 +3154,364 @@ function runTabState(r) {
   return "done";
 }
 const planningJobs=new Map()
+const draftTaskTabs = new Map()
+const consoleSavedText = new Map()
+const activeDraftTask = () => (!starter && draftTaskTabs.has(activeWorkTab)) ? draftTaskTabs.get(activeWorkTab) : null
+
+function saveCurrentComposerDraft() {
+  const cur = draftTaskTabs.get(activeWorkTab)
+  if (cur) {
+    cur.text = $("#quick").value
+    cur.autoVerify = composerMode === "goal"
+  } else if (activeWorkTab === "console" && !starter && root) {
+    consoleSavedText.set(root, $("#quick").value)
+  }
+}
+
+function syncDraftTaskView() {
+  const draft = activeDraftTask()
+  const stage = $("#consoleStage")
+  const host = $("#draftTaskStage")
+  if (stage) stage.classList.toggle("inDraftTask", !!draft)
+  if (host) host.hidden = !draft
+  if (draft) {
+    $("#inbox").hidden = false
+    renderDraftTaskStage(draft.id)
+  }
+}
+
+async function openNewTaskTab(targetRoot = root, initialText = '') {
+  if (sending) return
+  saveCurrentComposerDraft()
+  preferences(false)
+  usage.close()
+  if (starter && !sending) leaveStarter()
+  if (targetRoot && targetRoot !== root) await switchTo(targetRoot)
+  if (!state?.listed) return
+  await planGoal.leave()
+  revision.close()
+  setManager(false)
+  const id = 'draft-' + crypto.randomUUID()
+  draftTaskTabs.set(id, {
+    id,
+    root,
+    usageId: crypto.randomUUID(),
+    title: '新任务',
+    text: initialText || '',
+    autoVerify: false,
+    plan: null,
+    planning: false,
+    error: '',
+  })
+  openTaskTabs.push(id)
+  selected = null
+  activeWorkTab = id
+  $("#quick").value = initialText || ''
+  composerMode = ''
+  taskRefs = []
+  uploads.restore()
+  renderTaskRefs()
+  showSurface('console')
+  syncDraftTaskView()
+  updateSend()
+  paintWorkTabs()
+  if (compactSidebar.matches) setSidebar(false)
+  requestAnimationFrame(() => $("#quick").focus())
+}
+
+async function commitDraftPlan(draft, saveOnly = false) {
+  const plan = draft?.plan
+  if (!plan || draft.planning) return
+  const grantMode = settings.nextGrant(draft.root)?.mode
+  const effectivePerm = plan.taskPermission || (plan.readOnly ? 'readonly' : grantMode || state?.permission || 'default')
+  if (effectivePerm === 'full' && !confirm('允许本次任务完全访问？\n\nAgent 可直接执行命令、联网及修改工作区外文件。')) return
+  draft.planning = true
+  draft.error = ''
+  renderDraftTaskStage(draft.id)
+  updateSend()
+  try {
+    await notebook.flush()
+    const fresh = await api('state', { root: draft.root })
+    const fallbackTok = '@' + (inheritedAgent(state.scheduling) || composerAgent())
+    const steps = buildSubmitSteps(plan.steps, s => ({
+      token: s.assignment || s.hint?.token || fallbackTok,
+      dynamic: !s.assignment && !!plan.auto,
+    }))
+    const out = await api('workflow', {
+      root: draft.root,
+      op: 'goal',
+      selfCheck: true,
+      revision: fresh.plan.revision,
+      title: plan.title,
+      originalRequest: plan.originalRequest,
+      planner: plan.plannerChoice || state.scheduling.planner,
+      smart: !!plan.auto,
+      mode: state.scheduling.mode || 'balanced',
+      assignment: fallbackTok,
+      parallel: plan.parallel !== false && state.scheduling.concurrency !== 1,
+      steps,
+      acceptance: plan.checks,
+      readOnly: effectivePerm === 'readonly' || !!plan.readOnly,
+      modeKind: draft.autoVerify && effectivePerm !== 'readonly' ? 'goal' : '',
+      review: plan.review,
+      reviewer: plan.reviewer,
+      reviewRequired: !!plan.reviewRequired,
+      retry: effectivePerm !== 'readonly',
+      files: plan.files,
+    })
+    if (saveOnly) {
+      draftTaskTabs.delete(draft.id)
+      closeTaskTab(draft.id)
+      await sync()
+      report('已保存为项目待办。')
+      return
+    }
+    const grant = settings.nextGrant(draft.root)
+    const consumed = grant ? settings.consumeGrant(draft.root) : {}
+    if (grant) settings.completeGrant(grant)
+    const access = effectivePerm === 'readonly'
+      ? { readOnly: true }
+      : effectivePerm === 'full'
+        ? { fullAccess: true }
+        : { taskPermission: effectivePerm, ...consumed }
+    const started = await api('auto', {
+      root: draft.root,
+      revision: out.revision,
+      selection: [out.line],
+      ...access,
+    })
+    if (started.error) throw Error(started.error)
+    draftTaskTabs.delete(draft.id)
+    const idx = openTaskTabs.indexOf(draft.id)
+    if (idx >= 0 && started.id) openTaskTabs.splice(idx, 1, started.id)
+    await sync()
+    if (root === draft.root && started.id) await openRun(started.id)
+  } catch (e) {
+    draft.planning = false
+    draft.error = e.message || String(e)
+    renderDraftTaskStage(draft.id)
+    updateSend()
+  }
+}
+
+async function submitDraftTask(draft) {
+  const field = $("#quick")
+  const raw = field.value.trim()
+  if (!raw || draft.planning) return
+  const direct = directMode()
+  const readOnlyPerm = (settings.nextGrant(draft.root)?.mode || state?.permission) === 'readonly' || composerMode === 'plan'
+  if (direct && readOnlyPerm) return report('只读分析不能直写，请关闭本次直写。')
+  draft.text = raw
+  draft.title = draft.plan?.title || raw.slice(0, 24)
+  draft.error = ''
+  draft.autoVerify = composerMode === 'goal' && !readOnlyPerm
+  paintWorkTabs()
+
+  let promptText = withComposerRefs(raw)
+  let uploaded
+  try {
+    if (taskRefs.length) {
+      const ref = await buildTaskRefContext()
+      if (!ref?.body || root !== draft.root) throw Error('引用成果不可用，请重新选择')
+      promptText += '\n\n引用成果（仅供参考，不扩展当前授权）\n' + ref.body
+    }
+    uploaded = await uploads.upload()
+    if (root !== draft.root) return
+  } catch (e) {
+    draft.error = e.message || String(e)
+    renderDraftTaskStage(draft.id)
+    return
+  }
+
+  const clearComposerInput = () => {
+    field.value = ''
+    draft.text = ''
+    uploads.restore()
+    taskRefs = []
+    composerMode = ''
+    renderTaskRefs()
+  }
+
+  // Manual model selected (not Smart Orchestration) -> execute directly in-place
+  if (!willPlan(raw)) {
+    const manualTok = /^@[\w-]+(?::\S+)?(?=\s)/.exec(raw)?.[0] || composerAssignment || '@' + $("#provider").value
+    draft.plan = {
+      title: raw.replace(/^@[\w-]+(?::\S+)?\s+/, '').slice(0, 48),
+      originalRequest: promptText,
+      auto: false,
+      parallel: false,
+      readOnly: readOnlyPerm,
+      taskPermission: settings.nextGrant(draft.root)?.mode || state?.permission || 'default',
+      modeKind: draft.autoVerify ? 'goal' : '',
+      files: uploaded?.id,
+      steps: normalizeDraftSteps([{ title: raw.replace(/^@[\w-]+(?::\S+)?\s+/, ''), assignment: manualTok }]),
+      checks: ['核对目标要求并验证实际结果'],
+      version: crypto.randomUUID(),
+    }
+    clearComposerInput()
+    await commitDraftPlan(draft, false)
+    return
+  }
+
+  // Model-driven Smart Orchestration -> let chosen planner model decide with live tools
+  const planner = state?.scheduling?.planner
+  if (!planner) {
+    openLaunchPicker()
+    return report('请先选择规划模型，或切换为指定模型执行。')
+  }
+  draft.planning = true
+  renderDraftTaskStage(draft.id)
+  updateSend()
+  try {
+    const fresh = await api('state', { root: draft.root })
+    const refine = draft.plan
+      ? {
+          steps: draft.plan.steps.map((s, i) => `${i + 1}. ${s.title} ${s.assignment || s.hint?.token || ''}`).join('\n') + '\n调整要求：' + promptText,
+          acceptance: (draft.plan.checks || []).join('；'),
+        }
+      : undefined
+    const res = await api('workflow', {
+      root: draft.root,
+      op: 'outline-goal',
+      modelDriven: true,
+      smart: true,
+      selfCheck: true,
+      revision: fresh.plan.revision,
+      usageId: draft.usageId,
+      planner,
+      mode: state.scheduling.mode || 'balanced',
+      assignment: '@' + (inheritedAgent(state.scheduling) || composerAgent()),
+      title: draft.plan?.title || raw.slice(0, 80),
+      originalRequest: draft.plan?.originalRequest || promptText,
+      readOnly: readOnlyPerm,
+      modeKind: draft.autoVerify ? 'goal' : '',
+      files: uploaded?.id || draft.plan?.files,
+      language: document.documentElement.lang,
+      refine,
+    })
+    const steps = normalizeDraftSteps((res.steps || [raw]).map((t, i) => ({
+      title: t,
+      hint: res.hints?.[i],
+      assignment: '',
+    })))
+    const isReadOnly = readOnlyPerm || res.readOnly === true
+    draft.plan = {
+      title: res.label || draft.plan?.title || raw.slice(0, 48),
+      originalRequest: draft.plan?.originalRequest || promptText,
+      explanation: res.explanation || '',
+      auto: true,
+      parallel: true,
+      plannerChoice: planner,
+      readOnly: isReadOnly,
+      taskPermission: isReadOnly ? 'readonly' : (settings.nextGrant(draft.root)?.mode || state?.permission || 'default'),
+      modeKind: draft.autoVerify && !isReadOnly ? 'goal' : undefined,
+      files: uploaded?.id || draft.plan?.files,
+      steps,
+      review: res.review,
+      reviewRequired: !!res.reviewRequired,
+      checks: (res.acceptance || '按确认的要求验证结果').split(/[；;]/).map(s => s.trim()).filter(Boolean),
+      version: crypto.randomUUID(),
+      awaiting: true,
+    }
+    draft.title = draft.plan.title
+    draft.planning = false
+    clearComposerInput()
+    paintWorkTabs()
+    if (state.scheduling.autoExecute && !refine && !isReadOnly) {
+      await commitDraftPlan(draft, false)
+      return
+    }
+    renderDraftTaskStage(draft.id)
+    updateSend()
+  } catch (e) {
+    draft.planning = false
+    draft.error = e.message || String(e)
+    renderDraftTaskStage(draft.id)
+    updateSend()
+  }
+}
+
+function renderDraftTaskStage(tabId) {
+  const host = $("#draftTaskStage")
+  const draft = draftTaskTabs.get(tabId)
+  if (!host || !draft || activeWorkTab !== tabId) return
+  host.replaceChildren()
+
+  if (!draft.plan && !draft.planning && !draft.error) {
+    const empty = el('div', '', 'discussionEmpty')
+    empty.append(
+      el('strong', `新任务 · ${projectLabel(draft.root)}`),
+      el('small', '独立任务上下文 · 支持 @文件、/命令、附件与智能编排'),
+    )
+    host.append(empty)
+    return
+  }
+
+  if (draft.error) {
+    host.append(el('p', draft.error, 'error'))
+  }
+  if (draft.planning) {
+    const spin = el('div', '', 'planLiveHead')
+    spin.append(el('i', '', 'planLiveSpinner'), el('span', '规划模型正在结合实时额度与可用模型自主判断分工…', 'planLivePhase'))
+    host.append(spin)
+  }
+  if (draft.plan && !draft.planning) {
+    if (draft.plan.explanation) {
+      const exp = el('div', '', 'discussionReply')
+      exp.append(flowView({ el, btn, api, modal, report, project: draft.root, workTools, openDocument: docs.open }).prose(draft.plan.explanation))
+      host.append(exp)
+    }
+    host.append(renderPlanConfirmCard({
+      plan: draft.plan,
+      busy: !!draft.planning,
+      el,
+      icon,
+      assignmentTitle,
+      onPatch: (p) => {
+        if (typeof p.autoVerify === 'boolean') {
+          draft.autoVerify = p.autoVerify
+          draft.plan.modeKind = p.autoVerify ? 'goal' : undefined
+          composerMode = p.autoVerify ? 'goal' : ''
+          renderTaskRefs()
+        }
+        renderDraftTaskStage(tabId)
+      },
+      onPickModel: (stepIndex, step, anchor) => {
+        openUnifiedModelPicker({
+          anchor,
+          popoverEl: $('#followupModelMenu'),
+          currentToken: stepIndex < 0 ? (draft.plan.reviewer || draft.plan.review?.token || '') : (step.assignment || step.hint?.token || ''),
+          allowedAgents: stepIndex < 0 ? state?.reviewAgents : undefined,
+          onSelect: (token) => {
+            if (stepIndex < 0) draft.plan.reviewer = token
+            else draft.plan.steps[stepIndex].assignment = token
+            renderDraftTaskStage(tabId)
+          },
+        })
+      },
+      onConfirm: () => commitDraftPlan(draft, false),
+      onSave: () => commitDraftPlan(draft, true),
+      onCancel: () => { draft.plan = null; renderDraftTaskStage(tabId); updateSend() },
+    }))
+  }
+}
+
 function showPlanning(job){
+  sidePreview?.reset()
+  if(activeSideTab==="preview")setSideTabVisual("files")
   selected=null
   activeWorkTab=job.id
-  $("#consoleStage").hidden=true
-  $("#taskStage").hidden=false
+  $('#panel').hidden = false
+  showSurface('task')
   const stop=btn('',async()=>{
     stop.disabled=true
     try{await api('plan-cancel',{root:job.root})}catch(error){report(error);stop.disabled=false}
   },'planStopBtn','停止规划')
   stop.append(icon('stop',11),el('span','停止'))
-  const topActions=$(".taskStageActions")
-  if(topActions)topActions.replaceChildren(stop)
   const row=el('div','','planLiveHead')
   job.statusText=el('span',job.phase,'planLivePhase')
   row.append(el('i','','planLiveSpinner'),job.statusText)
-  if(!topActions)row.append(stop)
-  $("#panel").replaceChildren(el('h2',job.title),row)
+  $("#panel").replaceChildren(taskHeader(job.title,stop),row)
   paintWorkTabs()
 }
 async function launchAuto(data,clear){
@@ -2611,14 +3565,34 @@ function paintWorkTabs() {
   const pending=planningJobs.get(root)
   const runs = pending ? [...state.runs,pending] : state?.runs || [];
   const byId = new Map(runs.map((r) => [r.id, r]));
+  if(state.listed)byId.set('project-settings',{id:'project-settings',title:document.documentElement.lang==='en'?'Project settings':'项目设置'})
+  for(const [did,d] of draftTaskTabs){
+    if(d.root===root)byId.set(did,{id:did,title:d.title||'新任务',status:d.planning?'starting':'draft'})
+  }
+  const newTabBtn=$('#newTaskTab')
+  if(newTabBtn){
+    newTabBtn.hidden=!state?.listed||!!starter
+    if(!newTabBtn.childElementCount)newTabBtn.append(icon('plus',15))
+    newTabBtn.onclick=()=>openNewTaskTab(root).catch(report)
+  }
   openTaskTabs = openTaskTabs.filter((id) => byId.has(id));
   if (activeWorkTab !== "console" && activeWorkTab !== "chat" && activeWorkTab !== "task-preview" && !byId.has(activeWorkTab)) {
     activeWorkTab = "console";
     selected = null;
-    $("#consoleStage").hidden = false;
-    $("#taskStage").hidden = true;
+    showSurface('console')
   }
-  consoleBtn.setAttribute("aria-selected", String(activeWorkTab === "console"));
+  $("#projectSettings").hidden=activeWorkTab!=='project-settings'
+  settings.placeProject()
+  paintConversationSelection()
+  taskPane.select(selected)
+  const home=activeWorkTab==="console"&&!starter
+  consoleBtn.setAttribute("aria-selected",String(home))
+  const name=$("#projectName").textContent
+  if($('#auxAside').classList.contains('reviewExpanded'))paintDockOrigin()
+  const english=document.documentElement.lang==='en'
+  const intent=home&&state?.listed?(english?'Project menu':'项目菜单'):(english?'Project home':'项目主页')
+  consoleBtn.setAttribute('aria-label',name+' · '+intent)
+  consoleBtn.title=name+' · '+intent
   const runningCount = runs.filter((r) => ["running", "starting"].includes(r.status)).length;
   const reviewCount = runs.filter((r) => ["review_ready", "needs_approval"].includes(r.status)).length;
   if (badge) {
@@ -2643,13 +3617,16 @@ function paintWorkTabs() {
     const r = byId.get(id);
     if (!r) continue;
     const isCurrent = activeWorkTab === id;
-    const st = runTabState(r);
+    const st = id==='project-settings'?'settings':runTabState(r);
     const title = readable(r.goalCaption || r.goalTitle || r.title || "任务").trim();
     const current = existing.get(id)
     if(current){
       current.classList.toggle("active",isCurrent)
       current.dataset.state=st
-      current.querySelector(".workTabDot").dataset.state=st
+      if(st!=='settings'&&st!=='draft'){
+        const dotEl=current.querySelector(".workTabDot")
+        if(dotEl)dotEl.dataset.state=st
+      }
       const button=current.querySelector(".workTabBtn")
       button.setAttribute("aria-selected",String(isCurrent))
       if(button.title!==title){
@@ -2667,11 +3644,12 @@ function paintWorkTabs() {
     tabBtn.setAttribute("aria-selected", String(isCurrent));
     const dot = el("i", "", "workTabDot");
     dot.dataset.state = st;
-    tabBtn.append(dot, el("span", title, "workTabLabel"));
+    tabBtn.append(st==='settings'?icon('settings',15):st==='draft'?icon('edit',14):dot, el("span", title, "workTabLabel"));
     const closeBtn = btn("", (e) => {
       e?.stopPropagation?.();
       closeTaskTab(id);
     }, "workTabClose", "关闭标签页，任务仍会在后台运行");
+    if(st==='settings')closeBtn.title='关闭项目设置'
     closeBtn.setAttribute("aria-label", "关闭标签页 " + title);
     closeBtn.append(icon("close", 12));
     wrap.append(tabBtn, closeBtn);
@@ -2684,19 +3662,61 @@ function paintWorkTabs() {
     else if(tab.right>bounds.right)list.scrollLeft+=tab.right-bounds.right+4
   }
 }
+async function openProjectSettings(section='',target=root){
+  if(sending||!state?.projects.some(p=>p.root===target))return
+  preferences(false)
+  usage.close()
+  await planGoal.leave()
+  if(target!==root)await switchTo(target)
+  if(innerWidth<980)closeTools()
+  if(target!==root||!state.listed)return
+  leaveStarter()
+  await notebook.flush()
+  if(root!==target)return
+  if(activeWorkTab!=='project-settings'){
+    switchWorkTab('console')
+    if(!openTaskTabs.includes('project-settings'))openTaskTabs.push('project-settings')
+    activeWorkTab='project-settings'
+    showSurface('settings')
+    $('#inbox').hidden=true
+    paintWorkTabs()
+  }
+  if(compactSidebar.matches)setSidebar(false)
+  settings.showProject(section)
+}
+// Keep each live feed and its input mounted so background runs cannot take focus.
+function showSurface(kind){
+  const surface=$('#conversationSurface')
+  const target=kind==='task'?'taskStage':kind==='settings'?'projectSettings':'consoleStage'
+  for(const pane of surface.children){
+    if(pane.id===target)pane.hidden=false
+    else if(['consoleStage','projectSettings','taskStage'].includes(pane.id))pane.hidden=true
+  }
+  surface.dataset.view=kind
+  if(kind==='console')taskPane.select(null)
+  syncDraftTaskView()
+}
 function switchWorkTab(tabId) {
+  if(tabId==='project-settings')return openProjectSettings().catch(report)
+  saveCurrentComposerDraft()
+  if(starter&&!sending)leaveStarter()
   usage.close();
   if (tabId === "console") {
+    sidePreview?.reset()
+    if(activeSideTab==="preview")setSideTabVisual("new")
     activeWorkTab = "console";
     selected = null;
     if(activeSideTab==="terminal")openShell.syncTask()
-    $("#taskStage").hidden = true;
-    $("#consoleStage").hidden = false;
+    if (consoleSavedText.has(root)) $("#quick").value = consoleSavedText.get(root)
+    composerMode = ""
+    renderTaskRefs()
+    showSurface('console')
     $(".taskStageActions")?.replaceChildren();
-    const revTab = $("#sideTabBar [data-side-tab='review']");
-    if (revTab) revTab.hidden = true;
-    if (activeSideTab === "review") setSideTabVisual("files", false);
+    dock.changeTask()
+    if(activeSideTab==='review')setSideTabVisual('new')
+    sideGit.syncSources()
     if (state?.listed && !notebook.busy()) showComposer(false);
+    updateSend();
     paintWorkTabs();
     if (!$("aside").hidden && activeSideTab === "files" && !$("aside").classList.contains("reading")) {
       docs.showFiles();
@@ -2704,10 +3724,24 @@ function switchWorkTab(tabId) {
     return;
   }
   if(planningJobs.get(root)?.id===tabId)return showPlanning(planningJobs.get(root))
+  if(draftTaskTabs.has(tabId)){
+    selected=null
+    activeWorkTab=tabId
+    const draft = draftTaskTabs.get(tabId)
+    $("#quick").value = draft.text || ""
+    composerMode = draft.autoVerify ? "goal" : ""
+    renderTaskRefs()
+    showSurface('console')
+    updateSend()
+    paintWorkTabs()
+    requestAnimationFrame(() => $("#quick").focus())
+    return
+  }
   if (activeWorkTab === tabId && !$("#taskStage").hidden) return;
   openRun(tabId).catch(report);
 }
 function closeTaskTab(id) {
+  if(draftTaskTabs.has(id))draftTaskTabs.delete(id)
   if(planningJobs.get(root)?.id===id)planningJobs.get(root).closed=true
   const idx = openTaskTabs.indexOf(id);
   if (idx >= 0) openTaskTabs.splice(idx, 1);
@@ -2722,7 +3756,6 @@ function closeTaskTab(id) {
     paintWorkTabs();
   }
 }
-$("#consoleTab")?.addEventListener("click", () => switchWorkTab("console"));
 async function saveProjectAgent(value) {
   const project = root;
   try {
@@ -2864,10 +3897,10 @@ function buildModelSwitch(label, symbol) {
   bar.append(title,sw)
   return {bar,sw}
 }
-function buildFastToggleBar(project) {
+function buildFastToggleBar(project, local) {
   const {bar,sw}=buildModelSwitch("Fast 模式","zap")
   const syncVisual = () => {
-    const on = !!state?.scheduling?.fastMode;
+    const on = local ? local.enabled : !!state?.scheduling?.fastMode;
     sw.setAttribute("aria-checked", String(on));
     sw.setAttribute("aria-label", on ? "关闭 Fast 模式" : "开启 Fast 模式");
     bar.classList.toggle("active", on);
@@ -2876,6 +3909,7 @@ function buildFastToggleBar(project) {
   sw.onclick = async (e) => {
     e.stopPropagation();
     if (sw.disabled) return;
+    if(local){local.enabled=!local.enabled;syncVisual();return}
     const next = !state?.scheduling?.fastMode;
     sw.disabled = true;
     try {
@@ -2923,13 +3957,13 @@ function syncComposerModel() {
     const choice=state?.scheduling?.planner
     let name='选择规划模型'
     let plannerAgent=''
-    if(choice){
+    if(choice&&!modelAccountBlocked(choice.slice(1).split(':')[0])){
       const [prefix,spec='']=choice.split(/:(.*)/s)
       const info=assignmentInfo(spec)
       plannerAgent=prefix.slice(1)
       const rawPretty=info.model?(state?.modelOptions?.[plannerAgent]?.models?.find(m=>m.id===info.model)?.label||info.model):''
       const pretty=rawPretty?formatModelName(rawPretty):agentLabel(plannerAgent)
-      name=pretty+(info.effort?' · '+effortLabel(info.effort):'')+' · 规划'
+      name=pretty+(info.effort?' · '+effortLabel(info.effort):'')+(modelExcluded(state.scheduling,brandOf(plannerAgent),info.model)?' · 已排除':'')
     }
     const showFast = fastOn && (!plannerAgent || supportsFastMode(plannerAgent));
     const fastTag = showFast ? el('span', '', 'fastChip') : null;
@@ -2938,12 +3972,18 @@ function syncComposerModel() {
       fastTag.append(icon('zap', 11));
     }
     renderModel(plannerAgent, name, fastTag)
-    control.title="选择规划模型" + (showFast ? " · Fast 已开启" : "")
+    control.title="选择项目规划模型" + (showFast ? " · Fast 已开启" : "")
     control.setAttribute("aria-label",control.title)
     quotaRing?.paint()
     return
   }
   control.setAttribute("aria-label","选择执行模型")
+  if(modelAccountBlocked(agent)){
+    renderModel(agent,agentLabel(agent)+' · 尚未登录')
+    control.title='选择已登录的账号'
+    quotaRing?.paint()
+    return
+  }
   const fastTag = fastOn && supportsFastMode(agent) ? el("span", "", "fastChip") : null;
   if (fastTag) {
     fastTag.title = "Fast 模式已开启";
@@ -2965,7 +4005,6 @@ $("#quick").resetAgent=()=>{
   updateSend();
 };
 const dispatchOptions=$("#dispatchOptions");
-const pickModel=()=>attachMentions.open($("#quick"), composerAgent(), composerAssignment);
 const plannerButton=$("#chooseModel")
 plannerButton.setAttribute('aria-controls','dispatchOptions')
 dispatchOptions.ontoggle=()=>plannerButton.setAttribute('aria-expanded',String(dispatchOptions.matches(':popover-open')))
@@ -2975,11 +4014,16 @@ function saveModelChoice(endpoint,data){
   modelWrites=write.catch(()=>{})
   return write
 }
-async function saveLaunch(mode,executor){
+async function saveLaunch(mode,executor,picked=false){
   const project=root
+  const previous=manualChoices.get(project)
+  const before=previous?.before??composerAssignment
   await saveModelChoice('launch-choice',{root:project,mode,executor})
   if(project!==root)return false
   state.scheduling.launchMode=mode
+  if(picked)manualChoices.set(project,{before,token:executor,source:!previous&&before===executor?'manual':selectionSource(before,executor,state.profiles)})
+  else manualChoices.delete(project)
+  plannerChoices.delete(project)
   if(executor)state.scheduling.executor=executor
   if(mode==='direct'){
     composerMode=''
@@ -2990,22 +4034,28 @@ async function saveLaunch(mode,executor){
   updateSend()
   return true
 }
-function launchTabs(mode,popup){
+function launchTabs(mode,popup,strategies){
+  const header=el('div','','launchHeader')
   const tabs=el('div','','launchTabs')
-  for(const [key,label] of [['plan','智能编排'],['direct','直接运行']]){
-    const tab=btn(label,async()=>{
-      if(key===mode)return
+  for(const [key,label] of [['plan','智能编排'],['direct','手动编排']]){
+    const tab=btn(key==='plan'?'智能':'手动',async()=>{
+      if(key===mode){popup.hidePopover();return}
       if(await saveLaunch(key)){
         popup.hidePopover()
         plannerButton.click()
       }
     })
     tab.type='button'
+    tab.title=label
+    tab.setAttribute('aria-label',label)
+    tab.prepend(icon(key==='plan'?'sparkle':'sliders',15))
     tab.dataset.launch=key
     tab.setAttribute('aria-pressed',String(key===mode))
     tabs.append(tab)
   }
-  return tabs
+  header.append(tabs)
+  if(strategies)header.append(strategies)
+  return header
 }
 function plannerControls(project){
   const bar=el('div','','launchTabs planStrategies')
@@ -3036,29 +4086,28 @@ function plannerControls(project){
   }
   return {bar,auto}
 }
+const shortEffort=level=>!level?(document.documentElement.lang==='en'?'Auto':'默认'):document.documentElement.lang==='en'?({none:'Off',minimal:'Min',low:'Low',medium:'Med',high:'High',xhigh:'XHigh',max:'Max',ultra:'Ultra',persistent:'Max+'}[level]||level):effortLabel(level)
 function effortSlider(bar,stops,index,pick){
   const planner=bar.classList.contains('plannerEffort')
   const available=stops.map((_,i)=>i).filter(i=>!stops[i].disabled)
   bar.replaceChildren()
   bar.hidden=stops.length<2||!available.length
   if(bar.hidden)return
-  const value=el('span','','effortValue')
+  const value=el('span',document.documentElement.lang==='en'?'Effort':'强度','effortLabel')
+  bar.classList.toggle('compactEffort',stops.length>7)
   const track=el('div','','effortTrack')
-  const fill=el('div','','effortFill')
   track.style.touchAction='none'
   track.style.userSelect='none'
   track.setAttribute('role','radiogroup')
   track.setAttribute('aria-label','思考强度')
-  track.append(fill)
   let current=available.includes(index)?index:available[0],pointer=null
   const dots=stops.map((s,i)=>{
-    const dot=el('button','',planner?'effortDot':'effortStop')
+    const dot=el('button',s.label,planner?'effortDot':'effortStop')
     dot.type='button'
     dot.disabled=!!s.disabled
     dot.title=s.title||'思考强度 · '+s.label
     dot.setAttribute('aria-label',s.label)
     dot.setAttribute('role','radio')
-    if(!planner)dot.style.left=i*100/(stops.length-1)+'%'
     dot.onclick=e=>{e.stopPropagation();if(!e.detail)commit(i)}
     dot.onkeydown=e=>{
       const pos=available.indexOf(i)
@@ -3075,8 +4124,6 @@ function effortSlider(bar,stops,index,pick){
     return dot
   })
   function paint(i){
-    value.textContent=stops[i].label
-    fill.style.width=planner?'calc((100% - 12px) * '+i/(stops.length-1)+')':i*100/(stops.length-1)+'%'
     dots.forEach((dot,k)=>{
       dot.tabIndex=k===i?0:-1
       dot.setAttribute('aria-checked',String(k===i))
@@ -3089,9 +4136,8 @@ function effortSlider(bar,stops,index,pick){
     pick(stops[i])
   }
   function nearest(x){
-    const rect=track.getBoundingClientRect()
-    const inset=planner?9:0
-    const target=(x-rect.left-inset)*(stops.length-1)/Math.max(1,rect.width-inset*2)
+    const first=dots[0].getBoundingClientRect()
+    const target=(x-first.left)/Math.max(1,first.width)-.5
     return available.reduce((a,b)=>Math.abs(b-target)<Math.abs(a-target)?b:a)
   }
   track.onpointerdown=e=>{
@@ -3100,34 +4146,120 @@ function effortSlider(bar,stops,index,pick){
     pointer=e.pointerId
     if(track.contains(document.activeElement))document.activeElement.blur()
     track.setPointerCapture(pointer)
-    fill.style.transition='none'
     paint(nearest(e.clientX))
   }
   track.onpointermove=e=>{if(pointer===e.pointerId)paint(nearest(e.clientX))}
   track.onpointerup=e=>{
     if(pointer!==e.pointerId)return
     pointer=null
-    fill.style.transition=''
     commit(nearest(e.clientX))
   }
   track.onlostpointercapture=track.onpointercancel=e=>{
     if(pointer!==e.pointerId)return
     pointer=null
-    fill.style.transition=''
     paint(current)
   }
   bar.append(value,track)
   paint(current)
 }
 plannerButton.onclick=openLaunchPicker
+async function authorizeOwner(id,planner){
+  const project=root
+  const cfg=state.scheduling
+  if(cfg.inheritAccount===false||!id)return true
+  if(cfg.plannerOwner!==id&&id!==state.routingOwner&&!cfg.pool?.includes(id)&&
+     !confirm('使用「'+agentLabel(id)+'」规划并执行本项目的智能任务？可在当前项目中关闭账号跟随。'))return false
+  if(planner!==undefined){
+    await saveModelChoice('planner-choice',{root:project,planner,owner:id,inheritAccount:true})
+    if(root===project)state.scheduling.plannerOwner=id
+  }
+  return project===root
+}
+function addModelRow(list,row,agent,model,refresh,planner=false,chat=false){
+  const protocol=brandOf(agent)
+  const excluded=modelExcluded(state.scheduling,protocol,model)
+  if(excluded&&planner)row.querySelector('.modelPickBtn').disabled=true
+  const pick=row.querySelector('.modelPickBtn')
+  const selected=pick.matches('.selected,[aria-pressed=true]')
+  pick.setAttribute('aria-pressed',String(selected))
+  const indicator=el('span','','modelSelection')
+  if(selected)indicator.append(icon('check',15))
+  row.append(indicator)
+  if(!model||chat){list.append(row);return}
+  const title=excluded?'恢复自动选择':'排除自动选择'
+  const trigger=btn('',async()=>{
+    const project=root
+    trigger.disabled=true
+    try{
+      const {preferences}=await api('dispatch-preferences',{patch:{exclusion:{key:protocol+':'+model,exclude:!excluded}}})
+      if(project!==root)return
+      state.scheduling.preferences=preferences
+      if(row.isConnected)await refresh()
+      document.querySelector('#planDesk')?.onresources?.()
+      updateSend()
+    }catch(error){report(error)}
+    finally{trigger.disabled=false}
+  },'modelExclude',title)
+  trigger.type='button'
+  trigger.setAttribute('aria-label',title+' '+model)
+  trigger.append(icon(excluded?'restoreModel':'excludeModel',14))
+  indicator.before(trigger)
+  if(!excluded){list.append(row);return}
+  row.classList.add('excludedModel')
+  let group=list.querySelector('.excludedModels')
+  if(!group){
+    group=el('details','','excludedModels')
+    group.append(el('summary','已排除自动选择'))
+    list.append(group)
+  }
+  group.append(row)
+  group.firstChild.textContent='已排除自动选择 · '+(group.children.length-1)
+}
+function modelAccountBlocked(agent){
+  return state.modelOptions?.[agent]?.reason==='sign_in'
+}
+function modelEmpty(agent,reason,retry){
+  const missing=reason==='not_found', login=reason==='sign_in'
+  const box=el('div','','modelUnavailable')
+  const title=login?'尚未登录':missing?'未找到本地 CLI':reason==='timeout'?'读取超时':reason==='network'?'连接失败':'暂未获取模型'
+  box.setAttribute('role','status')
+  const link=btn(login||missing?'管理账号':'重新读取',()=>{
+    if(!login&&!missing)return retry()
+    box.closest(':popover-open')?.hidePopover()
+    return agentHealth(agent)
+  },'modelRecovery')
+  link.type='button'
+  box.append(icon(login?'lock':missing?'terminal':'model',20),el('span',title),link)
+  return box
+}
+function positionModelMenu(menu,anchor,estimate,live){
+  const required=anchor.closest('#inbox,.drawerFollowup')?200:Math.max(menu.offsetHeight,estimate)
+  function position(){
+    if(!live())return
+    const r=anchor.getBoundingClientRect()
+    if(!r.width&&!r.height)return
+    placeComposerMenu(menu,anchor,r,required)
+    menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,r.left))+'px'
+  }
+  position()
+  menu.style.visibility=''
+  const observer=new ResizeObserver(position)
+  observer.observe(menu)
+  window.addEventListener('resize',position)
+  menu.addEventListener('beforetoggle',()=>{
+    observer.disconnect()
+    window.removeEventListener('resize',position)
+    menu.style.bottom=menu.style.top=menu.style.maxHeight=''
+  },{once:true})
+}
 function openLaunchPicker(){
-  if(/^@[\w-]+/.test($('#quick').value.trim()))return pickModel()
+  // The picker follows the selected launch mode, independent of the draft or thread.
   if(state.scheduling.launchMode==='direct'||directMode()){
     const popup=$('#followupModelMenu')
     plannerButton.setAttribute('aria-controls',popup.id)
     popup.addEventListener('toggle',()=>plannerButton.setAttribute('aria-expanded',String(popup.matches(':popover-open'))),{once:true})
     return openUnifiedModelPicker({anchor:plannerButton,currentToken:composerAssignment||'@'+composerAgent(),
-      controls:launchTabs('direct',popup),onSelect:token=>saveLaunch('direct',token).catch(report)})
+      controls:launchTabs('direct',popup),onSelect:token=>saveLaunch('direct',token,true).catch(report)})
   }
   plannerButton.setAttribute('aria-controls',dispatchOptions.id)
   const project=root
@@ -3137,11 +4269,10 @@ function openLaunchPicker(){
   effortBar.hidden=true
   const fastCtrl=buildFastToggleBar(project)
   fastCtrl.bar.hidden=true
-  const grid=el('div','','plannerGrid')
+  const grid=el('div','','plannerGrid compactModels')
   grid.append(rail,body)
   const live=()=>project===root&&grid.isConnected&&dispatchOptions.matches(':popover-open')
   const tierOrder=['none','minimal','low','medium','high','xhigh','max','ultra','persistent']
-  const shortEffort=level=>!level?(document.documentElement.lang==='en'?'Auto':'默认'):document.documentElement.lang==='en'?({none:'Off',minimal:'Min',low:'Low',medium:'Med',high:'High',xhigh:'XHigh',max:'Max',ultra:'Ultra',persistent:'Max+'}[level]||level):effortLabel(level)
   function parsePlannerToken(token=''){
     if(!token)return {agent:'',model:'',effort:''}
     const [prefix,spec='']=token.split(/:(.*)/s)
@@ -3190,8 +4321,14 @@ function openLaunchPicker(){
     if(!live())return
     try{
       const version=++choiceVersion
-      await saveModelChoice('planner-choice',{root:project,planner:token})
+      const id=token.slice(1).split(':')[0]
+      if(!await authorizeOwner(id))return
+      const owner=state.scheduling.inheritAccount===false?'':id
+      await saveModelChoice('planner-choice',{root:project,planner:token,owner})
       if(project!==root||version!==choiceVersion)return
+      const before=plannerChoices.get(project)?.before??state.scheduling.planner
+      plannerChoices.set(project,{before,token,source:selectionSource(before,token,state.profiles)})
+      state.scheduling.plannerOwner=owner
       state.scheduling.planner=token
       updateSend()
       if(live()&&!adjust)renderCurrent()
@@ -3239,7 +4376,7 @@ function openLaunchPicker(){
     }
     for(const f of favs){
       const row=el('div','','modelRow')
-      const supported=state.plannerAgents.includes(f.agent)&&available.includes(f.agent)
+      const supported=!modelAccountBlocked(f.agent)&&state.plannerAgents.includes(f.agent)&&available.includes(f.agent)
       const selected=cur.agent===f.agent&&cur.model===(f.model||'')
       const targetToken=buildPlannerToken(f.agent,f.model,selected?cur.effort:'')
       const item=btn('',async()=>{await savePlanner(targetToken);if(live())show(f.agent)},'modelPickBtn')
@@ -3250,11 +4387,10 @@ function openLaunchPicker(){
       item.disabled=disabled
       item.setAttribute('aria-pressed',String(selected))
       if(high)item.append(el('small','高消耗','costPill'))
-      if(selected)item.append(icon('check',16))
       item.title=disabled?'当前策略或账号状态不支持':(agentLabel(f.agent)+' · '+(f.model||'默认'))
       const star=makeFavStarBtn(project,f,true,()=>renderFavorites())
       row.append(item,star)
-      list.append(row)
+      addModelRow(list,row,f.agent,f.model,renderFavorites,true)
     }
   }
   function renderCurrent(){
@@ -3265,14 +4401,16 @@ function openLaunchPicker(){
     const canFast=protocol==='codex'||protocol==='claude'
     fastCtrl.bar.hidden=!canFast
     if(canFast)fastCtrl.syncVisual()
-    const header=el('div','','plannerHeader')
-    header.append(mark(id),accountControl(agents,id,show),decorate(btn('',()=>show(id,true),'modelRefresh'),'refresh','刷新模型'))
-    const list=el('div','','modelList')
-    body.replaceChildren(header,list)
-    if(signedOut){effortBar.hidden=true;return list.replaceChildren(el('small',document.documentElement.lang==='en'?'Sign in using the CLI':'请在 CLI 中登录'))}
-    if(currentData.needsRefresh)list.append(el('small','可使用默认模型，或点击刷新获取模型列表。'))
+    // Preserve the account popover and its focus when model discovery finishes.
+    const list=body.querySelector('.modelList')
+    list.replaceChildren()
+    if(signedOut||!models.length){
+      fastCtrl.bar.hidden=effortBar.hidden=true
+      return list.replaceChildren(modelEmpty(id,signedOut?'sign_in':currentData.reason,()=>show(id,true)))
+    }
     const cur=parsePlannerToken(state.scheduling.planner||'')
-    const entries=groupPlannerModels(models,protocol)
+    const entries=groupPlannerModels(models.filter(m=>!modelExcluded(state.scheduling,protocol,m.id)),protocol)
+    for(const m of models)if(modelExcluded(state.scheduling,protocol,m.id))entries.push({kind:'single',model:m,label:formatModelName(m.label||m.id)||'默认'})
     let effortTarget=null
     for(const entry of entries){
       if(entry.kind==='family'){
@@ -3289,7 +4427,6 @@ function openLaunchPicker(){
         item.setAttribute('aria-pressed',String(selected))
         if((activeVariant||defaultVariant).model.high)item.append(el('small','高消耗','costPill'))
         if(selected){
-          item.append(icon('check',16))
           effortTarget={kind:'family',entry,activeVariant}
         }
         item.title=disabled?'当前策略、额度或模型能力不支持':(activeVariant||defaultVariant).model.id
@@ -3297,7 +4434,7 @@ function openLaunchPicker(){
         const starred=variantIds.some(vid=>isFavoriteModel(id,vid))
         const star=makeFavStarBtn(project,{agent:id,model:(activeVariant||defaultVariant).model.id,label:entry.label,matchModels:variantIds},starred,()=>renderCurrent())
         row.append(item,star)
-        list.append(row)
+        addModelRow(list,row,id,(activeVariant||defaultVariant).model.id,renderCurrent,true)
       }else{
         const m=entry.model
         const selected=cur.agent===id&&cur.model===(m.id||'')
@@ -3312,14 +4449,13 @@ function openLaunchPicker(){
         item.setAttribute('aria-pressed',String(selected))
         if(m.high)item.append(el('small','高消耗','costPill'))
         if(selected){
-          item.append(icon('check',16))
           effortTarget={kind:'single',model:m,effort:cur.effort||''}
         }
         item.title=disabled?'当前策略、额度或模型能力不支持':(m.id||agentLabel(id))
         const starred=isFavoriteModel(id,m.id||'')
         const star=makeFavStarBtn(project,{agent:id,model:m.id||'',label:entry.label},starred,()=>renderCurrent())
         row.append(item,star)
-        list.append(row)
+        addModelRow(list,row,id,m.id,renderCurrent,true)
       }
     }
     if(effortTarget?.kind==='family'){
@@ -3342,7 +4478,7 @@ function openLaunchPicker(){
       effortBar.hidden=true
     }
   }
-  async function show(id,refresh=false){
+  async function show(id,refresh=false,switching=false){
     owner=id
     currentAgent=id
     currentData=null
@@ -3355,12 +4491,13 @@ function openLaunchPicker(){
     if(canFast)fastCtrl.syncVisual()
     const list=el('div','','modelList')
     const loadingHead=el('div','','plannerHeader')
-    const refreshStub=decorate(btn('',()=>{},'modelRefresh'),'refresh','刷新模型')
-    refreshStub.disabled=true
-    loadingHead.append(mark(id),accountControl(agents,id,show),refreshStub)
+    const refreshButton=decorate(btn('',()=>show(id,true),'modelRefresh'),'refresh','刷新模型')
+    refreshButton.type='button'
+    refreshButton.disabled=true
+    loadingHead.append(mark(id),accountControl(agents,id,next=>show(next,false,true)),refreshButton)
     body.replaceChildren(loadingHead,list)
     const note=text=>list.replaceChildren(el('small',text))
-    if(!available.includes(id))return note('未检测到 CLI，请在设置中配置。')
+    if(!available.includes(id)){fastCtrl.bar.hidden=true;return list.replaceChildren(modelEmpty(id,'not_found'))}
     if(!state.plannerAgents.includes(id))return note('仅支持执行，暂不支持只读规划。')
     if(vision&&!['codex','claude',...Object.keys(state.profiles).filter(k=>['codex','claude'].includes(state.profiles[k].protocol))].includes(id))
       return note('图片附件需要支持视觉的 Codex 或 Claude Code 模型。')
@@ -3369,40 +4506,34 @@ function openLaunchPicker(){
       const data=await api('planner-models',{root:project,agent:id,vision,refresh})
       if(!live()||ticket!==sequence)return
       currentData=data
+      if(switching&&!data.signedOut&&data.models.length){
+        const cur=parsePlannerToken(state.scheduling.planner)
+        const match=data.models.find(m=>m.id===cur.model&&m.available&&(!cur.effort||m.efforts?.includes(cur.effort)))
+        if(match&&!modelExcluded(state.scheduling,data.protocol,match.id)&&!(match.high&&state.scheduling.expensive==='never'))
+          await savePlanner(buildPlannerToken(id,match.id,cur.effort))
+        else report('该账号无法沿用当前选择，请点选新模型。')
+      }
       renderCurrent()
     }catch(e){if(ticket===sequence)note(e.message)}
+    finally{if(ticket===sequence)refreshButton.disabled=false}
+  }
+  dispatchOptions.updateModels=async id=>{
+    if(!live()||currentAgent!==id||!currentData)return
+    const ticket=sequence
+    const data=await api('planner-models',{root:project,agent:id,vision})
+    if(!live()||ticket!==sequence)return
+    const scroll=body.querySelector('.modelList')?.scrollTop
+    currentData=data
+    renderCurrent()
+    if(scroll)body.querySelector('.modelList').scrollTop=scroll
   }
   const {bar,auto}=plannerControls(project)
-  dispatchOptions.replaceChildren(launchTabs('plan',dispatchOptions),bar,grid,effortBar,auto,fastCtrl.bar)
+  dispatchOptions.replaceChildren(launchTabs('plan',dispatchOptions,bar),grid,effortBar,auto,fastCtrl.bar)
   dispatchOptions.style.visibility='hidden'
   dispatchOptions.showPopover()
-  const initRect=plannerButton.getBoundingClientRect()
-  const estHeight=Math.max(dispatchOptions.offsetHeight,380)
-  const spaceBelow=innerHeight-initRect.bottom-14
-  const spaceAbove=initRect.top-14
-  const placeAbove=spaceBelow<estHeight&&spaceAbove>spaceBelow
-  function position(){
-    if(!live())return
-    const r=plannerButton.getBoundingClientRect()
-    if(!r.width&&!r.height)return
-    if(placeAbove){
-      dispatchOptions.style.top='auto'
-      dispatchOptions.style.bottom=Math.max(8,innerHeight-r.top+6)+'px'
-      dispatchOptions.style.maxHeight=Math.max(220,r.top-14)+'px'
-    }else{
-      dispatchOptions.style.bottom='auto'
-      dispatchOptions.style.top=Math.max(8,r.bottom+6)+'px'
-      dispatchOptions.style.maxHeight=Math.max(220,innerHeight-r.bottom-14)+'px'
-    }
-    dispatchOptions.style.left=Math.max(8,Math.min(innerWidth-dispatchOptions.offsetWidth-8,r.left))+'px'
-  }
-  position()
-  dispatchOptions.style.visibility=''
-  const observer=new ResizeObserver(position)
-  observer.observe(dispatchOptions)
-  dispatchOptions.addEventListener('beforetoggle',()=>{observer.disconnect();dispatchOptions.style.bottom='';dispatchOptions.style.maxHeight='';dispatchOptions.style.visibility=''},{once:true})
+  positionModelMenu(dispatchOptions,plannerButton,380,live)
   show(owner)
-  dispatchOptions.querySelector('[data-launch=plan]').focus({preventScroll:true})
+  dispatchOptions.querySelector('[data-launch=plan],.providerButton')?.focus({preventScroll:true})
 }
 let dismissedSuggestion
 function suggestResult(text){
@@ -3412,17 +4543,21 @@ function suggestResult(text){
     if(taskRefs.some(x=>x.suggested)){taskRefs=taskRefs.filter(x=>!x.suggested);renderTaskRefs()}
     return
   }
-  if(taskRefs.length||directMode()||!willPlan(text)||revision.active())return
+  if(taskRefs.length||directMode()||!willPlan(text)||revision.active()||discussion.active||planGoal.currentDraft())return
   const recent=completedTasks().find(x=>!x.archived)
   if(!recent?.readOnly||recent.id===dismissedSuggestion)return
   taskRefs=[{id:recent.id,title:recent.title,suggested:true}]
   renderTaskRefs()
 }
 const SLASH_COMMANDS = [
-  { cmd: "/plan", title: "Plan · 只读规划", desc: "深度调研并输出可执行方案，不改文件", run: () => { composerMode = "plan"; renderTaskRefs(); updateSend(); } },
-  { cmd: "/goal", title: "Goal · 持续推进", desc: "多轮自动执行并验证直到闭环", run: () => { composerMode = "goal"; renderTaskRefs(); updateSend(); } },
-  { cmd: "/import", title: "承接外部会话", desc: "挂载 Codex / Claude / Pi 本机会话作为上下文", run: () => importDialog(chatUI()).catch(report) },
-  { cmd: "/routine", title: "新建定时巡检", desc: "按天或按周自动只读巡检项目状态", run: () => routines.create("", false) },
+  { cmd: "/discuss", title: "项目讨论", desc: "讨论方案，确认后执行", run: () => { if(!starter&&!activeDraftTask())discussion.start() } },
+  { cmd: "/plan", title: "只读规划（快捷指令）", desc: "仅做只读分析并输出可执行方案，不改文件", run: () => selectChatMode('plan') },
+  { cmd: "/goal", title: "自动验证与修复（快捷指令）", desc: "完成后按真实验证结果自动返工（最多 3 轮）", run: () => selectChatMode('goal') },
+  { cmd: "/import", title: "引用外部对话", desc: "选择本机记录或对话文件", run: () => importDialog(chatUI()).catch(report) },
+  { cmd: "/routine", title: "新建定时巡检", desc: "按天或按周自动只读巡检项目状态", run: () => selectChatMode('routine') },
+  { cmd: "/env", title: "检查本机开发环境", desc: "检测 Git、Node、Python 与各 CLI 安装状态", hubOnly: true, run: () => { $("#quick").value = "检查开发环境"; updateSend(); submitQuick(); } },
+  { cmd: "/new", title: "新建或导入项目", desc: "创建空白项目或打开已有目录", hubOnly: true, run: () => createProjectDialog() },
+  { cmd: "/activity", title: "跨项目任务", desc: "按状态查看各项目任务", run: showActivity },
   { cmd: "/usage", title: "用量与账号", desc: "查看各平台额度、趋势与多账号策略", run: () => agentHealth() },
   { cmd: "/clear", title: "清空输入与引用", desc: "清除当前输入框文字、挂载会话与模式", run: () => { taskRefs = []; composerMode = ""; uploads.clear?.(); renderTaskRefs(); updateSend(); } },
 ];
@@ -3432,11 +4567,20 @@ function closeSlashMenu() {
   if (pop?.matches(":popover-open")) pop.hidePopover();
   slashState = null;
 }
-function openSlashMenu(field, query) {
+function openSlashMenu(field, query, customEntries) {
   const pop = $("#slashMenu");
   if (!pop) return;
   const q = query.toLowerCase();
-  const matches = SLASH_COMMANDS.filter((c) => c.cmd.includes(q) || c.title.toLowerCase().includes(q));
+  const inDraft = !!activeDraftTask();
+  const source = customEntries || SLASH_COMMANDS.filter(c => {
+    if (starter?.computer) return ['/activity', '/usage', '/env', '/new', '/clear'].includes(c.cmd);
+    if (c.hubOnly) return false;
+    if (inDraft && ['/discuss', '/routine'].includes(c.cmd)) return false;
+    if (c.cmd === '/discuss' && (starter || planGoal.currentDraft() || directMode() || composerMode)) return false;
+    if (['/plan', '/goal'].includes(c.cmd) && planGoal.currentDraft()) return false;
+    return true;
+  });
+  const matches = source.filter(c => c.cmd.includes(q) || c.title.toLowerCase().includes(q));
   if (!matches.length) return closeSlashMenu();
   let activeIndex = 0;
   const rows = [];
@@ -3445,7 +4589,7 @@ function openSlashMenu(field, query) {
     field.value = "";
     closeSlashMenu();
     entry.run();
-    updateSend();
+    if (!customEntries) updateSend();
     field.focus();
   };
   for (const [idx, entry] of matches.entries()) {
@@ -3468,10 +4612,7 @@ function openSlashMenu(field, query) {
   }
   slashState = { rows, get activeIndex() { return activeIndex; }, highlight, apply };
   if (!pop.matches(":popover-open")) pop.showPopover();
-  const rect = field.getBoundingClientRect();
-  const top = rect.top - pop.offsetHeight - 8 >= 8 ? rect.top - pop.offsetHeight - 8 : rect.bottom + 6;
-  pop.style.top = top + "px";
-  pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, rect.left)) + "px";
+  anchorPopover(pop, field);
 }
 function slashKey(e) {
   if (!slashState || !$("#slashMenu")?.matches(":popover-open")) return;
@@ -3495,7 +4636,7 @@ function slashKey(e) {
   }
 }
 $("#quick").oninput = () => {
-  suggestResult($("#quick").value)
+  if (!starter?.computer) suggestResult($("#quick").value);
   updateSend();
   const field = $("#quick");
   const pos = field.selectionStart ?? field.value.length;
@@ -3506,6 +4647,15 @@ $("#quick").oninput = () => {
   }
   closeSlashMenu();
   const m = /(?:^|\s)@([^\s@]{0,100})$/.exec(before);
+  if (starter?.computer) {
+    if (m && !field.readOnly) {
+      const start = pos - m[1].length - 1;
+      openOverviewProjectMention(field, { query: m[1], range: { start, end: pos } });
+    } else {
+      closeContextMention();
+    }
+    return;
+  }
   const plain = /(?:^|\n)\s*((?:gpt-|claude-|gemini-)[\w.-]*)$/i.exec(before)
   if (!m && plain && !field.readOnly) return openContextMention(field,{query:plain[1],modelsOnly:true,range:{start:pos-plain[1].length,end:pos}})
   if (m && !field.readOnly) {
@@ -3515,6 +4665,41 @@ $("#quick").oninput = () => {
     closeContextMention();
   }
 };
+function openOverviewProjectMention(field, { query = '', range }) {
+  if (!contextMenu) return
+  const q = String(query || '').trim().toLowerCase()
+  const matches = (state?.projects || []).filter(p => {
+    const label = (p.name || projectLabel(p.root)).toLowerCase()
+    return !q || label.includes(q) || p.root.toLowerCase().includes(q)
+  }).slice(0, 8)
+  if (!matches.length) return closeContextMention()
+  contextMenu.replaceChildren()
+  const items = []
+  const apply = (entry) => {
+    const label = entry.name || projectLabel(entry.root)
+    field.setRangeText('@' + label + ' ', range.start, range.end, 'end')
+    closeContextMention()
+    field.focus()
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  for (const p of matches) {
+    const b = el('button', '', 'ctxMenuOption')
+    b.type = 'button'
+    b.append(icon('project', 15), el('span', p.name || projectLabel(p.root), 'ctxMenuText'))
+    b.onclick = () => apply(p)
+    contextMenu.append(b)
+    items.push({ el: b, entry: p })
+  }
+  let activeIndex = 0
+  const highlight = (idx) => {
+    activeIndex = idx
+    items.forEach((it, i) => it.el.classList.toggle('active', i === idx))
+  }
+  highlight(0)
+  contextState = { items, get activeIndex() { return activeIndex }, highlight, apply }
+  if (!contextMenu.matches(':popover-open')) contextMenu.showPopover()
+  anchorPopover(contextMenu, field)
+}
 function mentionKey(e) {
   if (contextState?.loading) {
     if (e.key === 'Escape') closeContextMention()
@@ -3561,7 +4746,7 @@ $("#quick").onkeydown = (event) => {
     if (event.shiftKey) return;
   }
   event.preventDefault();
-  if (!event.repeat) $(".send").click();
+  if (!event.repeat && $(".send").type==="submit") $(".send").click();
 };
 $("#saveQuick").onclick = async () => {
   if (sending) return;
@@ -3584,9 +4769,10 @@ $("#saveQuick").onclick = async () => {
     if (root !== project) return;
     $("#quick").value = "";
     quickRequest = null;
+    leaveStarter(true)
     hideComposer();
     await sync();
-    if (root === project) notebook.locate(line);
+    if (root === project) showManager(line);
   } catch (err) {
     report(err);
   } finally {
@@ -3597,7 +4783,7 @@ $("#saveQuick").onclick = async () => {
 const revision=revisionEditor({api,el,btn,reversiblePlan,notebook,sync,updateSend,project:()=>root,
   attachments:uploads,reset(){uploads.restore();setDirect(false);selectedLines=[];paintToolbar()}})
 const routines=routineView({api,btn,el,modal,dialogActions,report,sync,current:()=>state,
- clear(){ $("#quick").value="";updateSend() },
+ clear(){ $("#quick").value="";composerMode="";renderTaskRefs();leaveStarter(true);updateSend() },
  openModelPicker(opts){
    openUnifiedModelPicker({
      anchor:opts.anchor,
@@ -3632,6 +4818,29 @@ quickInput.addEventListener("keydown",e=>{
   if(e.key==="Escape" && !e.isComposing && revision.active()){e.stopPropagation();revision.close();setDirect(false)}
 })
 const planGoal = goalPlanner({
+  async converse(d,{saved,quick,manual}){
+    if(starter)leaveStarter(true)
+    if(activeWorkTab!=='console')switchWorkTab('console')
+    composerMode=''
+    setDirect(false)
+    discussion.sync(true)
+    setManager(false)
+    if(saved)return discussion.adopt(d)
+    discussion.reset()
+    const ok=await discussion.ask({text:d.originalRequest||d.title,prepare:true,assignment:d.assignment,planner:d.plannerChoice,
+      modeKind:d.modeKind,plannerPicked:d.plannerPicked,files:d.files?.id,referenceData:d.reference,origin:d.origin,
+      units:manual&&d.steps.every(s=>s.assignment)?d.steps:undefined,
+      initial:manual?d.steps:undefined,title:d.title,checks:manual?d.checks:undefined})
+    if(ok&&quick){
+      uploads.restore()
+      taskRefs=[]
+      renderTaskRefs()
+      $('#quick').value=''
+      quickRequest=null
+      updateSend()
+    }
+    return ok
+  },
   launchAuto,planning:project=>planningJobs.has(project),
   api, el, btn, modal, report, labeledField, dialogActions, notebook, sync,
   grant:()=>settings.nextGrant(root)?.mode,
@@ -3664,6 +4873,7 @@ const planGoal = goalPlanner({
     modal(title,body,id&&btn('查看原任务',()=>{$('dialog').close();openRun(id).catch(report)},'textButton'))
   },
   clear() {
+    if(starter)return leaveStarter(true)
     uploads.restore();
     taskRefs = [];
     composerMode = "";
@@ -3676,30 +4886,140 @@ const planGoal = goalPlanner({
     updateSend();
   },
 });
+const managerOpen=()=>$('#consoleStage').classList.contains('managingTasks')
+function setManager(on){
+  $('#consoleStage').classList.toggle('managingTasks',on)
+}
+function showManager(line){
+  if(starter||!state?.listed)return
+  switchWorkTab('console')
+  setManager(true)
+  if($('#taskListToggle').getAttribute('aria-expanded')==='true')sideGit.summary.close()
+  updateSend()
+  paintConversationSelection()
+  if(line!=null)notebook.locate(line)
+}
+function showPlanningHome(){
+  if(starter)leaveStarter()
+  switchWorkTab('console')
+  revision.close()
+  selectedLines=[]
+  paintToolbar()
+  setManager(false)
+  setDirect(false)
+  composerMode=''
+  discussion.home()
+  updateSend()
+  paintConversationSelection()
+}
+function paintConversationSelection(){
+  const visible=state?.listed&&!starter
+  $('#taskListToggle').hidden=!visible
+}
+$('#backToPlan').append(icon('back',16))
+$('#backToPlan').onclick=showPlanningHome
+const discussion=projectDiscussion({
+  managing:managerOpen,activate:()=>setManager(false),
+  changed:()=>{paintConversationSelection();taskPane.select(selected)},
+  $,el,btn,icon,api,modal,report,project:()=>root,onCommitted:sync,current:()=>state,pickModel:openUnifiedModelPicker,assignmentTitle,
+  async prepareAuto(dir){
+    await notebook.flush()
+    if(root!==dir||!state.scheduling.autoExecute)return
+    return chooseLocal(dir)
+  },
+  openLink:link=>{
+    if(!link.routine)return link.run?openRun(link.run):planGoal.pending(link.uid)
+    if(!state.routines?.some(r=>r.id===link.routine))return report('这项定时任务已移除。')
+    showManager()
+    notebook.locateRoutine(link.routine)
+  },
+  refresh:updateSend,busy:()=>sending,historyChanged:refreshHistory,
+  goHome:()=>{if(innerWidth<980)closeTools();showPlanningHome()},
+  prose:(text,streaming=false)=>flowView({el,btn,api,modal,report,project:root,workTools,openDocument:docs.open}).prose(text,undefined,streaming)
+})
+function refreshHistory(){
+  projectKey=null
+  renderProjects()
+  paintConversationSelection()
+  taskPane.select(selected)
+}
+function projectIntent(text){
+  if(starter?.computer||directMode()||revision.active()||selectedLines.length)return ''
+  if(composerMode)return 'mode'
+  if(isRoutine(text)&&!/[?？]$/.test(text.trim())&&!discussion.handoff)return 'schedule'
+  if(taskRefs.some(ref=>ref.kind==='chat')||memoryRequest(text)||projectInstruction(text))return 'ask'
+  if(!starter&&!managerOpen()&&(discussion.handoff||discussion.thread?.plan))return 'ask'
+  if(requestedRange(text)||/^[@/]/.test(text)||/^#.+\n[-*] \[ \]/.test(text)||/^(?:[-*+]\s+|\d+[.)、]\s*)?@\w+/m.test(text))return ''
+  // Only explicit manual mode, task management and unconfigured projects use the legacy launcher.
+  if(state?.scheduling?.planner&&launchMode(state.scheduling,text)==='plan'&&!managerOpen())return 'ask'
+  if(willRevise(text)||taskRefs.length&&!readIntent(text)&&willPlan(text))return ''
+  return discussionIntent(text,false,false)
+}
+async function handleDiscussion(intent,raw,submittedAt){
+  const project=root
+  if(discussion.loading)throw Error('请等待当前安排加载完成。')
+  const planner=state.scheduling.planner
+  const mode=composerMode
+  const schedule=mode==='routine'||!mode&&(intent==='schedule'||discussion.thread?.plan?.schedule)
+  if(schedule&&discussion.handoff)throw Error('请先取消交接，再创建定时任务。')
+  if(schedule&&(uploads.items.length||uploads.refs.length||taskRefs.length))throw Error('定时任务不能附加文件或任务引用。')
+  const reply=!mode&&planReply(raw,discussion.thread?.plan)
+  if(!planner&&!reply&&!memoryRequest(raw)&&!projectInstruction(raw)&&!schedule){openLaunchPicker();return report('请先选择规划模型')}
+  if(reply&&(uploads.items.length||uploads.refs.length||taskRefs.length))throw Error('请先说明新增资料的用途。')
+  const launching=reply==='confirm'&&!schedule&&!discussion.thread?.plan?.operation
+  const local=launching?await chooseLocal(root):{}
+  if(reply)await notebook.flush()
+  const reference=await buildTaskRefContext()
+  const files=await uploads.upload()
+  if(project!==root)return
+  const text=mode==='routine'&&!isRoutine(raw)?'每天 09:00 '+raw:withComposerRefs(raw)
+  if(starter)leaveStarter(true)
+  const choice=plannerChoices.get(project)
+  const ok=await discussion.ask({text,planner,plannerPicked:choice&&choice.token===planner?choice.source:undefined,...(mode&&mode!=='routine'?{prepare:true,modeKind:mode}:{}),reference:reference?.body,referenceData:reference,files:files?.id,
+    ...local,confirming:launching,assignment:'@'+(inheritedAgent(state.scheduling)||composerAgent())})
+  if(ok&&project===root&&$('#quick').value.trim()===raw){
+    composerMode=''
+    $('#quick').value=''
+    taskRefs=[]
+    uploads.restore()
+    renderTaskRefs()
+    $('#quick').style.height=''
+  }
+}
 function withComposerRefs(text,refs=uploads.refs) {
   if (!refs.length) return text;
   const suffix = "参考文件：" + refs.join("、");
   return text ? text + "\n" + suffix : suffix;
 }
-async function planQuick(explicit,submittedAt) {
+async function planQuick(explicit,submittedAt,discussionId,discussionThrough) {
   const project=root
   const reference = await buildTaskRefContext();
   if(project!==root)return
   const raw = withComposerRefs($("#quick").value.trim());
   const text=readable(raw)
-  const initial=!explicit&&!composerMode&&!readIntent(text)&&!uploads.items.length&&!uploads.refs.length?requestedItems(reference,text):[]
+  const initial=!discussionId&&!explicit&&!composerMode&&!readIntent(text)&&!uploads.items.length&&!uploads.refs.length?requestedItems(reference,text):[]
   const inline=!explicit&&!uploads.items.length&&!uploads.refs.length&&localDraft({title:text,reference,modeKind:composerMode})
   if(!inline&&!initial.length&&!explicit&&!state.scheduling.planner&&!/^#.+\n[-*] \[ \]/.test(raw)){
     openLaunchPicker()
     return report('请先选择规划模型')
   }
-  const fixed=!!explicit || raw.startsWith('@');
+  const fixed=!!explicit || !discussionId&&raw.startsWith('@');
+  const linked=!fixed&&inheritedAgent(state.scheduling)
+  if(linked&&!state.agents.includes(linked))throw Error('规划账号不可用，请重新选择。')
+  if(linked&&state.scheduling.plannerOwner!==linked){
+    if(!await authorizeOwner(linked,state.scheduling.planner))return
+    if(project!==root)return
+  }
   const assignment = fixed
     ? /^@[\w-]+(?::\S+)?(?=\s)/.exec(raw)?.[0] || composerAssignment || "@" + $("#provider").value
-    : "@"+composerAgent();
+    : "@"+(linked||composerAgent());
   const files=await uploads.upload();
   if(project!==root)return
-  await planGoal({ submittedAt,files, explicit, initial:initial.length?initial:undefined,title:text, assignment:explicit?.steps.find(s=>s.assignment)?.assignment || assignment, quick: true, fixed, reference, planner:state.scheduling.planner, modeKind: composerMode || "" });
+  const plannerPick=plannerChoices.get(project)
+  const plannerPicked=plannerPick?.source&&plannerPick.token===state.scheduling.planner?plannerPick.source:undefined
+  plannerChoices.delete(project)
+  manualChoices.delete(project)
+  await planGoal({ submittedAt,plannerPicked,files, explicit,discussionId,discussionThrough, initial:initial.length?initial:undefined,title:text, assignment:explicit?.steps.find(s=>s.assignment)?.assignment || assignment, quick: true, fixed, reference, planner:state.scheduling.planner, modeKind: composerMode || "" });
 }
 // Submission uses the current send mode.
 $("#inbox").onsubmit = (e) => {
@@ -3708,9 +5028,26 @@ $("#inbox").onsubmit = (e) => {
 };
 async function submitQuick() {
   const submittedAt=Date.now()
-  if (sending || !$("#quick").value.trim()) return;
+  if (sending || switchingStarter || !$("#quick").value.trim()) return;
+  if(starter?.computer){
+    if(uploads.items.length||uploads.refs.length||taskRefs.length)return report('请选择项目后再发送附件或引用。')
+    const current=starter
+    sending=true
+    updateSend()
+    try{
+      const draft=$('#quick').value
+      const sent=await control.submit(draft.trim())
+      if(sent!==false&&starter===current&&$('#quick').value===draft)$('#quick').value=''
+    }catch(error){report(error)}finally{sending=false;updateSend()}
+    return
+  }
+  if(starter&&!state?.listed){starterPicker.showPopover();return}
+  const draftTab = activeDraftTask()
+  if (draftTab) {
+    return await submitDraftTask(draftTab)
+  }
   const save=/^(?:请|帮我)?(?:仅保存|只保存|记为待办|添加待办|加入待办)[：:\s]+(.+)$/s.exec($("#quick").value.trim())
-  if(save&&!uploads.items.length&&!directMode()&&!revision.active()){$("#quick").value=save[1];return $("#saveQuick").click()}
+  if(save&&!discussion.active&&!planGoal.currentDraft()&&!uploads.items.length&&!directMode()&&!revision.active()){$("#quick").value=save[1];return $("#saveQuick").click()}
   sending = true;
   const project = root;
   const direct = $("#modeSwitch").getAttribute("aria-checked") === "true";
@@ -3722,12 +5059,21 @@ async function submitQuick() {
     if (root !== project) return;
     const field = $("#quick"),
       raw = field.value.trim();
+    const slash=/^\/(plan|goal|routine)\s+([\s\S]+)$/i.exec(raw)
+    if(slash&&!direct){
+      composerMode=slash[1].toLowerCase()
+      field.value=slash[2].trim()
+      renderTaskRefs()
+      return await handleDiscussion('mode',field.value,submittedAt)
+    }
+    const intent=projectIntent(raw)
+    if(intent){
+      if(managerOpen())discussion.reset()
+      return await handleDiscussion(intent,raw,submittedAt)
+    }
     if($('.goalDraft')?.getClientRects().length)return report('请先收起当前计划')
     if(direct&&(composerMode==='plan'||readIntent(raw)))throw Error('只读分析不能直写，请关闭本次直写。')
-    if(isRoutine(raw)&&!revision.active()){
-      if(uploads.items.length||direct)throw Error("定时任务不能附加文件或直写工作区。")
-      return routines.create(raw)
-    }
+    if(isRoutine(raw)&&direct)throw Error('定时任务不能直写工作区。')
     if (!direct && !revision.active() && !/^#.+\n[-*] \[ \]/.test(raw)) {
       const specified = explicitPlan(raw,state.agents,state.modelOptions)
       if (specified) {
@@ -3744,19 +5090,22 @@ async function submitQuick() {
       const [count,offset]=range
       const chosen=pendingGoals.slice(offset,offset+count)
       if(chosen.length!==count)throw Error('没有对应的待处理任务。')
+      field.value=''
+      leaveStarter(true)
+      setManager(true)
       selectedLines=chosen
       paintToolbar()
-      field.value=''
       report('已选中待办，核对后点击运行选中项。')
       return
     }
     if((willPlan(raw)||revision.active()||selectedLines.length)&&willRevise(raw)){
+       setManager(true)
        await revision.open([...(selectedLines.length ? selectedLines : pendingGoals)],raw)
        return
     }
     const agent = $("#provider").value;
     if (willPlan(raw)) return await planQuick(null,submittedAt);
-    let task=withComposerRefs(raw.replace(/^(?:请|帮我)?直接(?:执行|运行)[：:\s]+(?=\S)/,""))
+    let task=withComposerRefs(raw.replace(/^(?:请|帮我)?(?:手动编排|直接执行|直接运行)[：:\s]+(?=\S)/,""))
     if(taskRefs.length){
       const ref=await buildTaskRefContext()
       if(!ref?.body||root!==project)throw Error('引用成果不可用，请重新选择')
@@ -3781,15 +5130,18 @@ async function submitQuick() {
       project,
       {
         files:material.id, task: value, readOnly:quickAnalysis(raw),
+        choice:task.startsWith('@')?'explicit':manualChoices.get(project)?.token===composerAssignment?manualChoices.get(project).source:undefined,
         requestId: quickRequest.id,submittedAt,
       },
       direct,
     );
+    manualChoices.delete(project)
     if (root === project) {
       quickRequest = null;
       uploads.restore();
       taskRefs=[];renderTaskRefs();
       field.value = "";
+      leaveStarter(true)
       hideComposer();
     } else composerDrafts.delete(project);
     await showDispatch(project, result);
@@ -3848,7 +5200,7 @@ function renderActivity(items, target) {
   }
   target.replaceChildren(list);
 }
-$("#activity").onclick = () => {
+function showActivity() {
   const filters = el("div", "", "activityTabs");
   filters.setAttribute("role", "tablist");
   filters.setAttribute("aria-label", "跨项目任务筛选");
@@ -3885,9 +5237,8 @@ $("#activity").onclick = () => {
     filters.append(b);
   }
   selectMode(groups.pending.length ? "pending" : groups.running.length ? "running" : "all");
-  $("#projectActions").open = false;
   modal("跨项目任务", filters, results);
-};
+}
 const docs = documents({
   el,
   btn,
@@ -3912,11 +5263,12 @@ const docs = documents({
     usage.close();
     if (compactSidebar.matches) setSidebar(false);
   },
-  onOpenFile: () => {
-    setSideTabVisual("files", true);
+  onOpenFile: tab => {
+    setSideTabVisual("files",true,tab);
   },
-  onShowTree: () => {
-    switchSideTab("files", true);
+  openApp: (entry,id) => {
+    if((id||null)!==(selected||null))return report("请切换到该文件所属的任务后再打开。")
+    switchSideTab('preview',false,entry)
   },
   getBindings: () => state?.keyboard?.bindings,
   compose: (quote) => {
@@ -3943,7 +5295,7 @@ const docs = documents({
   context: () => $("#panel").flow?.docContext,
 });
 function usesPlanner(raw) {
-  return !raw.startsWith('@') && willPlan(raw);
+  return !!projectIntent(raw)||(!raw.startsWith('@')&&willPlan(raw));
 }
 function quotaAgent() {
   const raw = $("#quick").value.trim();
@@ -3972,7 +5324,8 @@ async function switchQuotaAccount(id) {
     : `已切换至 ${targetLabel}（已使用该平台默认模型）`;
   if (usesPlanner(raw) && ["codex", "claude", "antigravity"].includes(protocol(id))) {
     const planner = retarget(state.scheduling.planner);
-    await api("planner-choice", { root: project, planner });
+    if(!await authorizeOwner(id))return
+    await saveModelChoice("planner-choice", { root: project, planner,owner:state.scheduling.inheritAccount===false?'':id });
     if (project !== root) return;
     state.scheduling.planner = planner;
     updateSend();
@@ -4012,23 +5365,39 @@ sidePreview = createSidePreview({
   api,
   report,
   project: () => root,
-  fixInComposer: (promptText) => {
-    const followField = !$("#taskStage").hidden && $("#panel .drawerFeedback textarea");
-    if (followField) {
-      followField.value = promptText;
-      followField.dispatchEvent(new Event("input", { bubbles: true }));
-      followField.focus();
-      return;
+  task: () => selected,
+  openEntry:(entry,global)=>switchSideTab('preview',false,entry,global?{global}:undefined),
+  openWebsite:url=>switchSideTab('url',false,url),
+  fixInComposer: async (text, screenshot, element, instant=false) => {
+    const panel=$("#panel")
+    const field=!$("#taskStage").hidden&&panel.querySelector(".drawerFollowup:not([hidden]) textarea:not([hidden])")
+    if(!field||field.disabled||!panel.flow?.sources||panel.flow.draft.handoff)throw Error("请在可继续对话的任务中使用页面反馈。")
+    if(field.value.length+text.length+2>field.maxLength)throw Error("草稿过长，已保留原文。")
+    const sources=panel.flow.sources
+    if(instant&&sources.locked)throw Error('请等当前任务结束再发送，批注已保留。')
+    const clean=!field.value&&!sources.attachments.items.length&&!sources.attachments.refs.length&&!sources.tasks.length
+    if(screenshot)await sources.attachments.addElement(screenshot,element)
+    if(!field.isConnected||sources!==panel.flow?.sources||selected!==sources.id)throw Error('任务已切换，批注未发送。')
+    const ready=clean&&!field.value&&sources.attachments.items.length===2&&!sources.attachments.refs.length&&!sources.tasks.length
+    field.value+=(field.value?"\n\n":"")+text
+    field.dispatchEvent(new Event("input",{bubbles:true}))
+    if(instant){
+      if(ready&&!sources.locked){
+        try{await sources.submit()}catch(error){
+          report(error.message+' · 已保留任务草稿')
+          return false
+        }
+        if(!field.value)return true
+      }
+      report('批注已放入任务草稿，请核对后发送。')
+      return false
     }
-    switchWorkTab("console");
-    showComposer(true);
-    const field = $("#quick");
-    field.value = promptText;
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    field.focus();
+    setDockFull(false)
+    field.focus()
+    field.setSelectionRange(field.value.length,field.value.length)
   },
 });
-function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), currentToken = "", fixedAgent = "", title = "", automatic, pinned, allowedAgents, resources, controls, onSelect }) {
+function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), currentToken = "", fixedAgent = "", title = "", automatic, pinned, allowedAgents, resources, controls, plannerOnly=false, chat=false, localFast, onSelect }) {
   if (!popoverEl || !anchor || !state) return;
   if (popoverEl.matches(":popover-open") && popoverEl._anchor === anchor) {
     popoverEl.hidePopover();
@@ -4037,7 +5406,6 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
   popoverEl._anchor = anchor;
   const project = root;
   const tierOrder = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
-  const shortEffort = (level) => (!level ? "默认" : effortLabel(level));
   const parseTok = (tok = "") => {
     const [prefix,spec='']=tok.split(/:(.*)/s)
     const {model,effort}=assignmentInfo(spec)
@@ -4047,7 +5415,9 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
   let cur = parseTok(currentToken);
   const availAgents = fixedAgent
     ? [fixedAgent]
-    : state.agents.filter((a) => state.availableAgents?.includes(a) && (!allowedAgents||allowedAgents.includes(a)));
+    : state.agents.filter((a) => state.availableAgents?.includes(a) && (!allowedAgents||allowedAgents.includes(a))&&(!resources||resources.some(r=>r.agent===a)));
+  if(!availAgents.length)return report(localFast?'未找到可用于只读问答的账号。':'未找到有权限的可用账号。')
+  if(chat)anchor.setAttribute('aria-expanded','true')
   const agentsList = availAgents.length ? availAgents : [state.agents[0]];
   let chosenAgent = cur.agent && agentsList.includes(cur.agent) ? cur.agent : agentsList[0];
 
@@ -4055,6 +5425,7 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
   const rail = el("div", "", "providerRail");
   const body = el("div", "", "plannerModels");
   const grid = el("div", "", "plannerGrid");
+  if(chat||controls)grid.classList.add('compactModels')
   if (!fixedAgent) grid.append(rail, body);
   else {
     grid.classList.add("singleCol");
@@ -4062,13 +5433,13 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
   }
   const effortBar = el("div", "", "effortBar");
   effortBar.hidden = true;
-  const fastCtrl = buildFastToggleBar(project);
+  const fastCtrl = buildFastToggleBar(project,localFast);
   fastCtrl.bar.hidden = !supportsFastMode(chosenAgent);
   const live = () => project === root && grid.isConnected && popoverEl.matches(":popover-open");
   const cachedModels = new Map();
   if(resources)for(const agent of agentsList){
     const list=state.modelOptions?.[agent]?.models
-    if(list?.length)cachedModels.set(agent,list)
+    if(list?.length&&!modelAccountBlocked(agent))cachedModels.set(agent,{models:list})
   }
 
   function renderEffort(agent, modelItem) {
@@ -4079,7 +5450,7 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
       return;
     }
     const stops = [
-      { value: "", label: "默认" },
+      { value: "", label: shortEffort("") },
       ...levels.map((l) => ({ value: l, label: shortEffort(l) })),
     ];
     const activeVal = cur.agent === agent && cur.model === modelItem.id ? cur.effort : "";
@@ -4095,7 +5466,7 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
   function renderPickerFavorites() {
     body.replaceChildren();
     effortBar.hidden = true;
-    const favs = getFavoriteModels();
+    const favs = getFavoriteModels().filter(f=>agentsList.includes(f.agent)&&!modelAccountBlocked(f.agent));
     const canFast = cur.agent ? supportsFastMode(cur.agent) : favs.some((f) => supportsFastMode(f.agent));
     fastCtrl.bar.hidden = !canFast;
     if (canFast) fastCtrl.syncVisual();
@@ -4127,11 +5498,14 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
       }
       const star = makeFavStarBtn(project, f, true, () => renderPickerFavorites());
       row.append(opt, star);
-      body.append(row);
+      addModelRow(body,row,f.agent,f.model,renderPickerFavorites,plannerOnly,chat);
     }
   }
 
-  async function showProvider(agent, refresh = false) {
+  let providerRequest=0
+  async function showProvider(agent, refresh = false, switching=false) {
+    const ticket=++providerRequest
+    const retained=chosenAgent===agent&&body.querySelector('.plannerAgentHead')
     chosenAgent = agent;
     for (const b of rail.querySelectorAll("button")) {
       b.setAttribute("aria-pressed", String(brandOf(b.dataset.agent) === brandOf(agent)));
@@ -4140,26 +5514,58 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
     const canFast = supportsFastMode(agent);
     fastCtrl.bar.hidden = !canFast;
     if (canFast) fastCtrl.syncVisual();
-    body.replaceChildren(el("p", "正在读取模型…", "modelEmpty"));
-    effortBar.hidden = true;
-    let list = cachedModels.get(agent);
-    if (!list || refresh) {
+    if(!retained){
+      body.replaceChildren(el("p", "正在读取模型…", "modelEmpty"));
+      effortBar.hidden = true;
+    }
+    let result = cachedModels.get(agent)
+    if (!result || refresh || modelAccountBlocked(agent)) {
       try {
-        const res = await api("models", { root: project, agent, refresh });
-        list = res.models || [];
-        cachedModels.set(agent, list);
+        result = await api("models", { root: project, agent, refresh })
       } catch {
-        list = [];
+        result={models:[],reason:'network'}
       }
     }
-    if (!live() || chosenAgent !== agent) return;
-    body.replaceChildren();
-    const head = el("div", "", "plannerAgentHead");
-    head.append(mark(agent), accountControl(agentsList, agent, showProvider), decorate(btn("", () => showProvider(agent, true), "modelRefresh"), "refresh", "刷新模型"));
-    body.append(head);
-    if (!list.length && !refresh) body.append(el("small","可使用默认模型，或点击刷新获取模型列表。","modelEmpty"))
-    const items = list.length ? list : [{ id: "", label: agentLabel(agent) + " 默认模型", efforts: [] }];
-    let pickedItem;
+    if (!live() || ticket!==providerRequest) return;
+    if(retained){
+      while(retained.nextSibling)retained.nextSibling.remove()
+    }else{
+      const head = el("div", "", "plannerAgentHead");
+      head.append(mark(agent), accountControl(agentsList, agent, next=>showProvider(next,false,true)), decorate(btn("", () => showProvider(agent, true), "modelRefresh"), "refresh", "刷新模型"));
+      body.replaceChildren(head)
+    }
+    const list=result.models||[]
+    const blocked=['sign_in','not_found'].includes(result.reason)
+    if(result.reason==='sign_in'&&state.modelOptions[agent]){
+      Object.assign(state.modelOptions[agent],{models:[],reason:'sign_in'})
+      attachMentions.updateModels(agent,[])
+      updateSend()
+    }
+    if(blocked||(!list.length&&!result.cliDefault)){
+      cachedModels.delete(agent)
+      fastCtrl.bar.hidden=effortBar.hidden=true
+      body.append(modelEmpty(agent,result.reason,()=>showProvider(agent,true)))
+      return
+    }
+    if(state.modelOptions[agent]&&(refresh||result.source==='cli')){
+      Object.assign(state.modelOptions[agent],{models:list,reason:result.reason})
+      attachMentions.updateModels(agent,list)
+      updateSend()
+    }
+    cachedModels.set(agent,result)
+    const items = list.length ? list : [{ id: "", label: "跟随 CLI 设置", efforts: [] }]
+    if(switching&&!chat){
+      const same=items.find(m=>m.id===cur.model&&(!cur.effort||(m.efforts??state.modelOptions[agent]?.efforts)?.includes(cur.effort)))
+      const resource=resources?.find(r=>r.agent===agent)
+      if(same&&(!resource||resource.available&&!quotaOf(resource,Date.now(),same.id).blocked)&&
+        !(plannerOnly&&modelExcluded(state.scheduling,brandOf(agent),same.id))){
+        const token=tokenFor(agent,same.id,cur.effort)
+        cur=parseTok(token)
+        await onSelect(token)
+        if(!live()||ticket!==providerRequest)return
+      }else report('该账号无法沿用当前选择，请点选新模型。')
+    }
+    let pickedItem,firstAvailable;
     for (const entry of items) {
       const m={...entry,efforts:entry.efforts??state.modelOptions[agent]?.efforts??[]}
       const active = cur.agent === agent && cur.model === m.id;
@@ -4183,8 +5589,9 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
         if(q.remaining!=null)opt.append(el('small',Math.round(q.remaining)+'%','modelCostTag'))
         opt.disabled=!!q.blocked||!resource.available
       }
+      if(!opt.disabled)firstAvailable??=m
       if(active&&!opt.disabled)pickedItem=m
-      if(!opt.disabled&&!controls){
+      if(!chat&&!opt.disabled&&!controls){
         let timer
         opt.onmouseenter=()=>{timer=setTimeout(()=>{
           if(live()&&opt.isConnected&&opt.matches(':hover'))renderEffort(agent,m)
@@ -4200,9 +5607,9 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
         () => showProvider(agent),
       );
       row.append(opt,star)
-      body.append(row);
+      addModelRow(body,row,agent,m.id,()=>showProvider(agent),plannerOnly,chat);
     }
-    renderEffort(agent, pickedItem||items.find(m=>!resources?.some(r=>r.agent===agent&&(!r.available||quotaOf(r,Date.now(),m.id).blocked))));
+    renderEffort(agent, pickedItem||firstAvailable);
   }
 
   if (!fixedAgent) {
@@ -4223,41 +5630,17 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
     popoverEl.hidePopover()
     onSelect('')
   },'plannerAuto'+(!pinned?' selected':''))
-  popoverEl.replaceChildren(...[controls,headerBar,auto,grid,fastCtrl.bar,effortBar].filter(Boolean));
+  popoverEl.updateModels=async id=>{
+    if(!live())return
+    cachedModels.delete(id)
+    if(chosenAgent===id&&body.querySelector('.plannerAgentHead'))await showProvider(id)
+  }
+  popoverEl.replaceChildren(...[controls,headerBar,auto,grid,effortBar,fastCtrl.bar].filter(Boolean));
   popoverEl.style.visibility = "hidden";
   popoverEl.showPopover();
   showProvider(chosenAgent);
-  const initRect = anchor.getBoundingClientRect();
-  const estHeight = Math.max(popoverEl.offsetHeight, 340);
-  const spaceBelow = innerHeight - initRect.bottom - 14;
-  const spaceAbove = initRect.top - 14;
-  const placeAbove = spaceBelow < estHeight && spaceAbove > spaceBelow;
-  const position = () => {
-    if (!live()) return;
-    const r = anchor.getBoundingClientRect();
-    if (!r.width && !r.height) return;
-    if (placeAbove) {
-      popoverEl.style.top = "auto";
-      popoverEl.style.bottom = Math.max(8, innerHeight - r.top + 6) + "px";
-      popoverEl.style.maxHeight = Math.max(220, r.top - 14) + "px";
-    } else {
-      popoverEl.style.bottom = "auto";
-      popoverEl.style.top = Math.max(8, r.bottom + 6) + "px";
-      popoverEl.style.maxHeight = Math.max(220, innerHeight - r.bottom - 14) + "px";
-    }
-    const left = Math.max(8, Math.min(innerWidth - popoverEl.offsetWidth - 8, r.left));
-    popoverEl.style.left = left + "px";
-  };
-  position();
-  popoverEl.style.visibility = "";
-  const obs = new ResizeObserver(position);
-  obs.observe(popoverEl);
-  popoverEl.addEventListener("beforetoggle", () => {
-    obs.disconnect();
-    popoverEl.style.bottom = "";
-    popoverEl.style.maxHeight = "";
-    popoverEl.style.visibility = "";
-  }, { once: true });
+  positionModelMenu(popoverEl,anchor,340,live)
+  if(chat)popoverEl.addEventListener('beforetoggle',()=>anchor.setAttribute('aria-expanded','false'),{once:true})
 }
 function openForkPicker(anchor, runObj) {
   if (!runObj || !anchor) return;
@@ -4280,15 +5663,19 @@ function openForkPicker(anchor, runObj) {
   });
 }
 sideGit = createSideGit({
+  control,
+  data:workspaceData,
+  runs:()=>state?.runs||[],
+  openWebsite:url=>switchSideTab('url',false,url),
   el,
   btn,
   api,
   report,
   project: () => root,
   openProject: registerProject,
-  terminal:()=>switchSideTab('terminal'),
+
   transfer:async result=>{
-    const ctx=activeWorkTab==="console"?{attachments:uploads,text:$("#quick").value}:$("#panel").flow?.sources
+    const ctx=starter?.computer?null:activeWorkTab==="console"?{attachments:uploads,text:$("#quick").value}:$("#panel").flow?.sources
     const text=ctx?.text||"",files=ctx?.attachments.items||[],refs=ctx?.attachments.refs||[]
     await switchTo(result.root)
     $("#quick").value=text
@@ -4301,31 +5688,38 @@ sideGit = createSideGit({
     showComposer(true)
     switchSideTab("git")
   },
+  openPage:(entry,global)=>switchSideTab('preview',false,entry,global&&selected?{global}:undefined),
   sourceContext: () => {
-    if(!state?.listed)return
-    if(activeWorkTab==="console")return {
-      attachments:uploads, tasks:taskRefs, removeTask:removeTaskRef,
-      locked:sending||revision.active()||notebook.busy(), focus:()=>showComposer(true),
+    if(!state?.listed||starter?.computer)return
+    if(activeWorkTab==="console"||activeDraftTask())return {
+      attachments:uploads, tasks:taskRefs, removeTask:removeTaskRef,addTask:addTaskRef,
+      locked:sending||revision.active()||notebook.busy(), focus:()=>{$("#inbox").hidden=false;$("#quick").focus()},
     }
     const target=$("#panel").flow?.sources
     if(target?.id===activeWorkTab && drawerRoot===root)return target
   },
   openRun: (id) => openRun(id).catch(report),
   openFile: (filePath,id=null) => {
-    switchSideTab("files");
     docs.open(filePath,id,root).catch(report);
   },
 });
 import {shells} from "/shells.js"
-const shellTab=$('#sideTabBar [data-side-tab="terminal"]')
-shellTab.hidden=!window.fugueDesktop?.projectShell
-const openShell=shells({el,btn,project:()=>root,task:()=>drawerRoot===root&&selected&&!state?.runs?.find(r=>r.id===selected)?.direct?selected:null,report})
-function setSideTabVisual(tab, readingFile = false) {
-  activeSideTab = ["review", "files", "git", "preview","terminal"].includes(tab) ? tab : "files";
-  const aside = $("aside");
-  aside.dataset.sideTab = activeSideTab;
-  for (const b of document.querySelectorAll("#sideTabBar .sideTab")) {
-    b.setAttribute("aria-selected", String(b.dataset.sideTab === activeSideTab));
+import {sideTabs} from '/side-tabs.js'
+const dock=sideTabs({el,btn,api,report,openGeneral:()=>settings.openTab("general"),exitDockFull,data:workspaceData,addWebsite:sideGit.summary.addWebsite,project:()=>root,task:()=>selected,show:switchSideTab,onEmpty:()=>{$('#close').click();setSideTabVisual('new')},closePreview:(entry,global)=>sidePreview.close(entry,global),read:(path,id)=>docs.open(path,id,root)})
+const openShell=shells({el,btn,project:()=>starter?"@computer":root,task:()=>!starter&&drawerRoot===root&&selected&&!state?.runs?.find(r=>r.id===selected)?.direct?selected:null,report})
+function setSideTabVisual(tab, readingFile = false,entry,existing) {
+  if(starter&&!['new','terminal'].includes(tab))return
+  activeSideTab=tab
+  const aside=$("aside")
+  aside.dataset.sideTab=tab
+  $("#sideNewPane").hidden=tab!=='new'
+  $("#sidePagesPane").hidden=tab!=='pages'
+  $("#sideWebPane").hidden=tab!=='url'
+  $("#sidePreferencesPane").hidden=tab!=='preferences'
+  if(!aside.hidden){
+    dock.track(tab,entry,existing)
+    if(tab==='preferences')settings.quick()
+    else settings.placeProject()
   }
   const reviewPane = $("#sideReviewPane");
   const filesPane = $("#sideFilesPane");
@@ -4335,6 +5729,8 @@ function setSideTabVisual(tab, readingFile = false) {
   $("#sideTerminalPane").hidden=activeSideTab!=="terminal";
   gitPane.hidden = activeSideTab !== "git";
   previewPane.hidden = activeSideTab !== "preview";
+  if(previewPane.hidden||aside.hidden)sidePreview?.leave()
+  else sidePreview?.schedule()
   if (activeSideTab === "files") {
     aside.classList.toggle("reading", !!readingFile);
     filesPane.hidden = false;
@@ -4349,18 +5745,17 @@ function setSideTabVisual(tab, readingFile = false) {
     tt.setAttribute("aria-label", tt.title = auxOpen ? "收起分屏工具栏" : "打开分屏工具栏");
   }
 }
-function switchSideTab(tab, forceTree = false) {
+function switchSideTab(tab, forceTree = false, entry, existing) {
+  if(starter&&!['new','terminal'].includes(tab))return
   const aside = $("aside");
   if (compactSidebar.matches) setSidebar(false);
   usage.close();
   aside.classList.add("reviewWide");
   aside.hidden = false;
   $("#expandReview").hidden = false;
-  if (tab === "review") {
-    const revTab = $("#sideTabBar [data-side-tab='review']");
-    if (revTab) revTab.hidden = false;
-    setSideTabVisual("review");
-    return;
+  if(['preferences','pages','new','review','url'].includes(tab)){
+    setSideTabVisual(tab,false,entry,existing)
+    return
   }
   if(tab==="terminal"){
     setSideTabVisual("terminal")
@@ -4374,10 +5769,8 @@ function switchSideTab(tab, forceTree = false) {
     return;
   }
   if (tab === "preview") {
-    const prevTab = $("#sideTabBar [data-side-tab='preview']");
-    if (prevTab) prevTab.hidden = false;
-    setSideTabVisual("preview");
-    sidePreview.open().catch(report);
+    setSideTabVisual("preview",false,entry,existing);
+    sidePreview.open(false,entry,existing?.global).catch(report);
     return;
   }
   if(!forceTree&&docs.resume())return
@@ -4385,26 +5778,74 @@ function switchSideTab(tab, forceTree = false) {
   setSideTabVisual("files", false);
   docs.showFiles();
 }
-for (const b of document.querySelectorAll("#sideTabBar .sideTab")) {
-  b.onclick = () => switchSideTab(b.dataset.sideTab);
-}
 $("#close").onclick = () => {
-  docs.reset();
-  docs.taskFiles.hidden = true;
-  $("aside").hidden = true;
-  setSideTabVisual(activeSideTab || "files", false);
+  setDockFull(false)
+  dock.hide()
+  docs.cancelPending()
+  sidePreview.leave()
+  $("aside").hidden = true
+  $('#toolsToggle').setAttribute('aria-expanded','false')
+  $('#toolsToggle').setAttribute('aria-label',$('#toolsToggle').title='打开分屏工具栏')
 };
 for (const id of ["close"])
-  decorate($("#" + id), "close", $("#" + id).getAttribute("aria-label"));
-decorate($("#expandReview"), "expand", "展开侧栏");
-$("#expandReview").onclick = () => {
-  const expanded = $("aside").classList.toggle("reviewExpanded");
-  const label = expanded ? "收起宽屏侧栏" : "展开侧栏";
-  $("#expandReview").setAttribute("aria-pressed", String(expanded));
-  $("#expandReview").setAttribute("aria-label", label);
-  decorate($("#expandReview"), expanded ? "shrink" : "expand", label);
-};
+  decorate($("#" + id), "dock", $("#" + id).getAttribute("aria-label"));
+function paintDockOrigin(){
+  const origin=$('#dockOrigin')
+  if(starter){
+    origin.title='总览'
+    origin.setAttribute('aria-label','返回总览')
+    origin.replaceChildren(icon('hub',16),el('span','总览'))
+    return
+  }
+  const project=$('#projectName').textContent || '项目'
+  const current=state?.runs?.find(r=>r.id===activeWorkTab)
+  const task=current&&readable(current.goalCaption||current.goalTitle||current.title||'').trim()
+  const label=[project,task].filter(Boolean).join(' / ')
+  if(origin.title===label)return
+  origin.title=label
+  origin.setAttribute('aria-label',(document.documentElement.lang==='en'?'Return to ':'返回')+label)
+  origin.replaceChildren(icon('project',16),el('span',project))
+  if(task)origin.append(icon('right',13),el('span',task))
+  origin.append(icon('right',13))
+}
+function setDockFull(expanded){
+  const aside=$('#auxAside'),toggle=$('#expandReview')
+  if(toggle.getAttribute('aria-pressed')===String(expanded)&&!!toggle.querySelector('svg.uiIcon')&&aside.classList.contains('reviewExpanded')===expanded)return
+  if(expanded){
+    sideGit?.summary.close()
+    paintDockOrigin()
+  }
+  const english=document.documentElement.lang==='en'
+  const label=expanded?(english?'Exit full view':'退出全屏视图'):(english?'Full view':'全屏视图')
+  aside.classList.toggle('reviewExpanded',expanded)
+  $('#dockOrigin').hidden=!expanded
+  for(const background of [$('#sidebar'),$('.workArea')])background.inert=expanded
+  toggle.setAttribute('aria-pressed',String(expanded))
+  decorate(toggle,expanded?'shrink':'expand',label)
+  if(expanded)toggle.append(el('span',label))
+  requestAnimationFrame(()=>{
+    aside.querySelector('.dockTab.current')?.scrollIntoView({block:'nearest',inline:'nearest'})
+    sidePreview?.schedule()
+  })
+}
+function exitDockFull(){
+  if(!$('#auxAside').classList.contains('reviewExpanded'))return false
+  setDockFull(false)
+  $('#expandReview').focus({preventScroll:true})
+  return true
+}
+$('#dockOrigin').onclick=exitDockFull
+$('#expandReview').onclick=()=>setDockFull(!$('#auxAside').classList.contains('reviewExpanded'))
+setDockFull(false)
+new MutationObserver(()=>{
+  if($('#auxAside').hidden)setDockFull(false)
+}).observe($('#auxAside'),{attributes:true,attributeFilter:['hidden']})
 async function openRun(id, anchor) {
+  if(starter&&!sending)leaveStarter()
+  if(selected!==id){
+    sidePreview?.reset()
+    if(activeSideTab==="preview"||activeSideTab==="review")setSideTabVisual("new")
+  }
   if(activeWorkTab==="console")await planGoal.leave()
   revision.close();
   usage.close();
@@ -4413,13 +5854,15 @@ async function openRun(id, anchor) {
   terminal = null;
   terminalText = "";
   if (!openTaskTabs.includes(id)) openTaskTabs.push(id);
+  const changingTask=selected!==id
   selected = id;
   activeWorkTab = id;
+  if(changingTask)dock.changeTask()
   selectedChange = null;
   drawerRoot = root;
   $(".taskStageActions")?.replaceChildren();
-  $("#consoleStage").hidden = true;
-  $("#taskStage").hidden = false;
+  $('#panel').hidden = false
+  showSurface('task')
   paintWorkTabs();
   if (!$("aside").hidden && activeSideTab === "files" && !$("aside").classList.contains("reading")) {
     docs.showFiles();
@@ -4459,10 +5902,18 @@ async function openRun(id, anchor) {
     workTools,
     project: targetRoot,
     replyTools: { fork: openForkPicker, cite: beginHandoff, logs: openRawLogs, rewind: rewindToTurn },
-    openDocument: docs.open,
+    openDocument(path,task,project,line){
+      if(!line&&task===selected&&project===root&&/\.html?$/i.test(path)){
+        let entry=path.replaceAll('\\','/').replace(/^file:\/{2,3}/i,'').replace(/^\/(?=[a-z]:)/i,'').replace(/^\.\//,'')
+        const prefix=root.replaceAll('\\','/')+'/'
+        if(entry.toLowerCase().startsWith(prefix.toLowerCase()))entry=entry.slice(prefix.length)
+        if(!/^(?:\/|[a-z]:)/i.test(entry)&&!entry.split('/').includes('..'))return switchSideTab('preview',false,entry)
+      }
+      return docs.open(path,task,project,line)
+    },
     id,
   });
-  const scroller = el("div", "", "flowBody"),
+  const scroller = chatFeed(el,"taskFeed","任务对话"),
     latest = btn(
       "回到最新",
       () => {
@@ -4504,17 +5955,38 @@ async function openRun(id, anchor) {
     field.oninput();
     field.focus();
   }
-  const add = btn("",()=>{}, "flowAdd","添加附件");
-  const attached=materials({field,button:add,host:followup,api,report,project:()=>targetRoot,locked:()=>busy,change:()=>{
-    draft.files=attached.items;draft.refs=attached.refs
-    sideGit.syncSources()
-  }})
+  const add = btn("",()=>{}, "flowAdd","添加附件或引用");
+  const attached=materials({
+    field,button:add,host:followup,api,report,project:()=>targetRoot,locked:()=>busy,
+    openMenu:true,
+    getCompletedTasks:completedTasks,
+    onPickTaskRef:(refId)=>{
+      draft.sources=[...new Set([...(draft.sources||[]),refId])].slice(0,6)
+      const t=completedTasks().find(x=>x.id===refId)
+      if(t)insert(`@参考任务:${t.title}`)
+      renderFollowup(run)
+    },
+    onInsertMention:()=>{
+      const cur=field.value
+      field.value=(cur?cur.trimEnd()+' ':'')+'@'
+      field.focus()
+      field.dispatchEvent(new Event('input',{bubbles:true}))
+    },
+    change:()=>{
+      draft.files=attached.items;draft.refs=attached.refs
+      sideGit.syncSources()
+    },
+  })
   attached.restore(draft.files,draft.refs)
+  const taskQuotaBtn = btn("", () => quotaRing?.openAt(taskQuotaBtn), "quotaRingBtn", "查看 CLI 额度")
+  taskQuotaBtn.setAttribute("aria-haspopup", "true")
+  taskQuotaBtn.setAttribute("aria-expanded", "false")
+  taskQuotaBtn.setAttribute("aria-controls", "quotaRingPopover")
   const model = btn(
     "",
     () =>
       openUnifiedModelPicker({
-        anchor: model,
+        anchor: model, chat:true,
         popoverEl: $("#followupModelMenu"),
         currentToken: model.value || ("@" + run.agent + (run.model ? ":" + run.model : "")),
         fixedAgent: draft.handoff || (!run.interactive&&!run.direct) ? "" : run.agent,
@@ -4783,6 +6255,10 @@ async function openRun(id, anchor) {
       ...(thrNote ? [thrNote] : []),
       actRow,
     );
+    if(run.prompt)pop.append(btn('查看模型输入',()=>{
+      pop.hidePopover()
+      inspector.input(run.prompt)
+    },'textButton showInput'))
     pop.showPopover();
     const r = ctxBtn.getBoundingClientRect();
     const top =
@@ -4804,16 +6280,12 @@ async function openRun(id, anchor) {
     "中断当前轮次并重新执行",
   );
   const queued = btn("撤回排队指令", () => submit("unqueue"), "flowUndo");
-  toolbar.append(add, model, el('span','','flowSpacer'), queued, steer, ctxBtn, stop, send);
+  toolbar.append(add, taskQuotaBtn, model, el('span','','flowSpacer'), queued, steer, ctxBtn, stop, send);
+  quotaRing?.paint();
   const sourceLink=btn('',()=>openRun(run.handoffFrom),'handoffSource')
   sourceLink.hidden=true
-  const chip=el('div','','handoffChip')
-  const cancelHandoff=btn('',()=>leaveHandoff(),'','取消交接')
-  cancelHandoff.append(icon('close',14))
-  const sourceTitle=el('span')
-  chip.append(icon('cite',14),sourceTitle,cancelHandoff)
-  chip.hidden=true
-  function beginHandoff(){
+  const {chip,cancelHandoff,sourceTitle}=handoffChip(el,leaveHandoff)
+  function beginHandoff({text,turn}={}){
     if(busy||!run)return
     if(!['completed','merged','review_ready'].includes(run.status))return report('请先等待任务完成')
     if(!draft.handoff){
@@ -4824,6 +6296,7 @@ async function openRun(id, anchor) {
       attached.restore()
       field.value=draft.text=''
     }
+    draft.citedAnswer={answer:text,time:turn?.time,question:turn?.user}
     renderFollowup(run)
     field.focus()
   }
@@ -4831,6 +6304,7 @@ async function openRun(id, anchor) {
     if(!draft.handoff)return
     Object.assign(draft,draft.handoff)
     delete draft.handoff
+    delete draft.citedAnswer
     delete draft.sources
     closeContextMention()
     delete draft.requestId
@@ -4843,8 +6317,9 @@ async function openRun(id, anchor) {
   const nextModel=el('div','','pendingModelSwitch')
   nextModel.setAttribute('role','status')
   nextModel.hidden=true
+  const taskQuestionHost=el('div','','taskQuestionHost')
   followup.append(chip,nextModel,field,toolbar);
-  feedback.append(el("p", "", "error"), el("div", "", "controls"), followup);
+  feedback.append(el("p", "", "error"), el("div", "", "controls"), taskQuestionHost, followup);
   async function submit(key) {
     if (!run || busy || !field.isConnected || selected !== id) return;
     const input = field.value.trim();
@@ -4861,18 +6336,26 @@ async function openRun(id, anchor) {
       if(action!=='followup')throw Error('请等待当前任务完成')
       const explicit=explicitPlan(input,state.agents,state.modelOptions)
       if(explicit&&!explicit.ready)throw Error('请每行指定一个模型，或使用下方模型执行整个任务')
-      const plain=input.replace(/\s+/g,' ')
-      const steps=explicit?.steps.map(s=>({...s,title:s.body}))||[{title:plain,assignment:model.value}]
+      const source={id,turnCount:run.turnCount,...draft.citedAnswer}
+      const extraIds=draft.sources||[]
       busy=true
       renderFollowup(run)
       try{
-        const created=await api('handoff',{root:targetRoot,id,requestId:draft.requestId,turnCount:run.turnCount,
-          title:explicit?.title||plain.slice(0,120),steps,files:(await attached.upload()).id,refs:attached.refs,taskIds:draft.sources})
-        delete draft.sources
+        const files=await attached.upload()
+        const refs=await buildTaskRefContext(extraIds.map(id=>({id})))
+        if(root!==targetRoot||selected!==id)return
+        const planner=state.scheduling.planner
+        const result=await api('discussion',{op:'message',text:withComposerRefs(input,attached.refs),root:targetRoot,
+          prepare:true,source,referenceData:refs,files:files?.id,planner,units:explicit?.steps,
+          assignment:explicit?.steps[0]?.assignment||model.value||'@'+(inheritedAgent(state.scheduling)||composerAgent())})
         leaveHandoff()
-        if(root!==targetRoot)return
-        await sync()
-        if(root===targetRoot&&selected===id&&activeWorkTab===id)await openRun(created.id)
+        if(root!==targetRoot||selected!==id)return
+        switchWorkTab('console')
+        composerMode=''
+        setDirect(false)
+        setManager(false)
+        discussion.enter(result.thread)
+        showComposer(true)
       }finally{
         busy=false
         if(field.isConnected)renderFollowup(run)
@@ -4949,6 +6432,34 @@ async function openRun(id, anchor) {
   renderFollowup = (r) => {
     run = r;
     const live = ["running", "needs_approval"].includes(r.status);
+    if(r.status==='blocked'&&r.pendingQuestion){
+      const qKey=JSON.stringify([r.id,r.turnCount,r.pendingQuestion])
+      if(taskQuestionHost.dataset.key!==qKey){
+        taskQuestionHost.dataset.key=qKey
+        const qList=[{
+          id:'task-input',
+          question:r.pendingQuestion.prompt||r.pendingQuestion.question||'请确认以继续任务',
+          options:(r.pendingQuestion.options||[]).map(o=>typeof o==='string'?{label:o}:o),
+          allowCustom:true,
+        }]
+        taskQuestionHost.replaceChildren(renderQuestionCard({
+          questions:qList,
+          busy,
+          el,
+          icon,
+          onSubmit:async ans=>{
+            if(busy)return
+            field.value=draft.text=ans.text
+            await submit('followup').catch(report)
+          },
+          onSkip:()=>{taskQuestionHost.replaceChildren()},
+        }))
+      }
+      taskQuestionHost.hidden=false
+    }else{
+      taskQuestionHost.hidden=true
+      if(taskQuestionHost.dataset.key){taskQuestionHost.dataset.key='';taskQuestionHost.replaceChildren()}
+    }
     const canWrite = !live
       ? !!draft.handoff || r.canFollowUp
       : r.interactive || (!r.parallel && !r.reviewing);
@@ -5009,7 +6520,7 @@ async function openRun(id, anchor) {
     const showCtx =
       !r.interactive &&
       ctx &&
-      (ctx.tokens > 0 || ctx.compacted || (ctx.hasSession && !live));
+      (ctx.tokens > 0 || ctx.compacted || ((ctx.hasSession || r.prompt) && !live));
     ctxBtn.hidden = !!draft.handoff || !showCtx;
     if (showCtx) {
       const pct = ctx.pct || 0;
@@ -5027,30 +6538,72 @@ async function openRun(id, anchor) {
   };
   field.oninput = () => {
     draft.text = field.value
-    if(draft.handoff){
-      const end=field.selectionStart
-      const m=/(?:^|\s)@([^\s@]{0,100})$/.exec(field.value.slice(0,end))
-      if(m)openContextMention(field,{field,query:m[1],range:{start:end-m[1].length-1,end},onReference:item=>{
-        if(item.kind==='task')draft.sources=[...new Set([...(draft.sources||[]),item.id])].slice(0,6)
-        else attached.addRef(item.path)
-        draft.refs=attached.refs
-        field.oninput()
-        renderFollowup(run)
-        field.focus()
-      }})
-      else closeContextMention()
+    const end = field.selectionStart ?? field.value.length
+    const before = field.value.slice(0, end)
+    if (!field.disabled && /^\/[a-z]*$/i.test(before) && end === field.value.length) {
+      closeContextMention()
+      openSlashMenu(field, before, [
+        {
+          cmd: '/compact',
+          title: '压缩当前任务上下文',
+          desc: '提炼摘要并开启清爽会话继续',
+          run: () => {
+            if (!ctxBtn.hidden) ctxBtn.click()
+            else report('当前任务暂无需压缩上下文。')
+          },
+        },
+        {
+          cmd: '/clear',
+          title: '清空输入与附件',
+          desc: '清除当前输入框文字与已选附件',
+          run: () => {
+            field.value = draft.text = ''
+            attached.restore([], [])
+            draft.files = []; draft.refs = []
+            refreshDraft()
+          },
+        },
+      ])
+    } else {
+      closeSlashMenu()
+      const m = /(?:^|\s)@([^\s@]{0,100})$/.exec(before)
+      if (m && !field.disabled) {
+        openContextMention(field, {
+          field,
+          query: m[1],
+          range: { start: end - m[1].length - 1, end },
+          onReference: (item) => {
+            if (item.kind === 'task') {
+              draft.sources = [...new Set([...(draft.sources || []), item.id])].slice(0, 6)
+              if (!draft.handoff && item.title) insert(`@参考任务:${item.title}`)
+            } else {
+              attached.addRef(item.path)
+            }
+            draft.refs = attached.refs
+            field.oninput()
+            renderFollowup(run)
+            field.focus()
+          },
+        })
+      } else {
+        closeContextMention()
+      }
     }
     refreshDraft();
   };
   field.onkeydown = (e) => {
-    if(draft.handoff&&contextState&&contextMenu.matches(':popover-open')&&!e.isComposing){
-      const {items,activeIndex,highlight,apply}=contextState
-      if(e.key==='Escape'){closeContextMention();e.preventDefault();return}
-      if(items?.length&&['ArrowDown','ArrowUp','Tab','Enter'].includes(e.key)){
+    if (slashState && $("#slashMenu")?.matches(":popover-open") && !e.isComposing) {
+      slashKey(e)
+      if (e.defaultPrevented) return
+    }
+    if (contextState && contextMenu?.matches(':popover-open') && !e.isComposing) {
+      const { items, activeIndex, highlight, apply } = contextState
+      if (e.key === 'Escape') { closeContextMention(); e.preventDefault(); return }
+      if (items?.length && ['ArrowDown', 'ArrowUp', 'Tab', 'Enter'].includes(e.key)) {
         e.preventDefault()
-        if(e.key==='ArrowDown')highlight((activeIndex+1)%items.length)
-        else if(e.key==='ArrowUp')highlight(activeIndex<=0?items.length-1:activeIndex-1)
-        else if(activeIndex>=0)apply(items[activeIndex].entry)
+        if (e.key === 'ArrowDown') highlight((activeIndex + 1) % items.length)
+        else if (e.key === 'ArrowUp') highlight(activeIndex <= 0 ? items.length - 1 : activeIndex - 1)
+        else if (activeIndex >= 0) apply(items[activeIndex].entry)
         return
       }
     }
@@ -5097,25 +6650,19 @@ async function openRun(id, anchor) {
     }
   };
   const deliverySlot = el("div", "", "deliverySlot");
-  const context = el("details", "", "executionContext");
-  context.append(el("summary", "上下文"), el("div", "", "executionPrompt"));
   const execution = el("div", "", "drawerExecution");
   execution.append(el("div", "", "runOutput"), el("div", "", "console"));
 
   scroller.append(
     sourceLink,el("div", "", "stages"),
-    context,
     el("div", "", "flowWarnings"),
     execution,
     deliverySlot,
     el("div", "", "drawerReview"),
   );
-  const tabBar = el("div", "", "drawerTabs");
-  tabBar.setAttribute("role", "tablist");
   const tabPane = el("div", "", "drawerTabPane");
   tabPane.hidden = true;
   let activeTab = "process";
-  const tabButtons = new Map();
   const fmtTokens = (n) => {
     const v = Number(n) || 0;
     if (v >= 1000000) return (v / 1000000).toFixed(2).replace(/\.?0+$/, "") + "M";
@@ -5176,7 +6723,7 @@ async function openRun(id, anchor) {
       const rt = routingByIndex.get(i);
       const row = el("div", "", "metricsStepRow");
       const left = el("div", "", "metricsStepInfo");
-      const title = st.review && r.goalTitle ? "核对验收标准" : readable(st.title);
+      const title = st.review && r.goalTitle ? "复核" : readable(st.title);
       const modelName = formatModelName(m?.model || st.model) || agentLabel(st.agent);
       const top = el("div", "", "metricsStepTop");
       top.append(mark(st.agent), el("strong", title));
@@ -5211,92 +6758,46 @@ async function openRun(id, anchor) {
       row.prepend(left, right);
       stepList.append(row);
     }
+    const usage=r.report?.phaseUsage||r.report?.observedUsage||[]
+    if(usage.length||r.report?.avoidedPromptTokens||r.report?.adjustments?.length){
+      const info=el('section','','metricsStepList usageDetail')
+      info.append(el('div','额度观测','metricsSectionTitle'))
+      for(const u of usage){
+        const phase=({analysis:'分析',work:'执行',plan:'规划',review:'复核',mixed:'合计'})[u.phase]||''
+        const entry=el('div','','usageReading')
+        entry.append(el('span',[phase,u.group||agentLabel(u.agent)].filter(Boolean).join(' · ')))
+        for(const [k,v] of Object.entries(u.windows||{})){
+          const value=el('span',(k==='weekly'?'每周':'5H')+' −'+Number(v.points.toFixed(2))+'%')
+          value.title='额度变化 '+v.points.toFixed(2)+' 个百分点 · '+v.samples+' 次采样'
+          entry.append(value)
+        }
+        info.append(entry)
+      }
+      for(const change of r.report?.adjustments||[]) info.append(el('p',[change.kind,change.reason,...(change.tasks||[])].filter(Boolean).join(' · ')))
+      if(r.report?.avoidedPromptTokens)info.append(el('p','预计节省 '+fmtTokens(r.report.avoidedPromptTokens)+' Token'))
+      wrap.append(info)
+    }
     wrap.append(stepList);
     tabPane.replaceChildren(wrap);
   }
-  async function openRawLogs() {
-    const body = el("div", "", "drawerInspectWrap");
-    const tools = el("div", "", "inspectTools");
-    const pages = ["运行日志", "原始输入"];
-    const contents = [null, panel.querySelector(".executionPrompt")?.original || ""];
-    const empty = ["暂无运行日志", "暂无原始输入"];
-    const panes = pages.map(() => el("pre", "", "inspectPre"));
-    const copySlot = el("div", "", "inspectCopy");
-    const buttons = pages.map((label, i) => btn(label, () => show(i), "inspectTab"));
-    let current = 0;
-    function show(index) {
-      current = index;
-      buttons.forEach((button, i) => {
-        button.setAttribute("aria-pressed", String(index === i));
-        panes[i].hidden = index !== i;
-      });
-      const text = contents[index];
-      copySlot.replaceChildren();
-      if (text) copySlot.append(copyButton("复制" + pages[index], text, report));
-    }
-    panes.forEach((pane, i) => {
-      pane.tabIndex = 0;
-      pane.setAttribute("aria-label", pages[i]);
-      pane.textContent = contents[i] ?? "正在读取日志…";
-      if (!pane.textContent) pane.textContent = empty[i];
-    });
-    tools.append(...buttons, copySlot);
-    body.append(tools, ...panes);
-    show(0);
-    modal("原始日志", body);
-    try {
-      const data = await api("detail", { root: targetRoot, id, log: true });
-      if (data.savedCriteria?.length) {
-        pages.push("验收标准");
-        const text = displayCriteria(data.savedCriteria).map((item,i) => (i+1) + ". " + item).join("\n\n");
-        contents.push(text);
-        const pane = el("pre", text, "inspectPre");
-        pane.tabIndex = 0;
-        pane.setAttribute("aria-label", pages[2]);
-        panes.push(pane);
-        body.append(pane);
-        const tab = btn(pages[2], () => show(2), "inspectTab");
-        buttons.push(tab);
-        copySlot.before(tab);
-      }
-      contents[0] = data.terminal || "";
-      panes[0].textContent = contents[0] || empty[0];
-      if (data.logTruncated) {
-        panes[0].before(el("small", "仅显示最近 150 KB 日志", "inspectLimit"));
-      }
-      show(current);
-    } catch (error) {
-      panes[0].textContent = "读取日志失败：" + error.message;
-    }
+  function openRawLogs() {
+    inspector.logs(targetRoot,id,run)
   }
-  async function selectTab(name) {
+  function selectTab(name) {
     activeTab = name;
-    for (const [key, b] of tabButtons) b.setAttribute("aria-selected", String(key === name));
-    const showScroller = name === "process" || name === "changes";
+    panel.querySelector('.usageMeterPill')?.setAttribute('aria-pressed',String(name==='metrics'))
+    const showScroller = name === "process";
     scroller.hidden = !showScroller;
-    scroller.classList.toggle("changesOnly", name === "changes");
     feedback.hidden = !showScroller;
     if (!showScroller) latest.hidden = true;
     tabPane.hidden = showScroller;
     if (name === "metrics") renderMetricsPane(run);
-    if (name === "changes") scroller.scrollTop = 0;
-    const changesBtn = tabButtons.get("changes");
-    tabBar.hidden = name === "process" && (!changesBtn || changesBtn.hidden);
-  }
-  for (const [key, title] of [["process", "过程"], ["metrics", "消耗与缓存"], ["changes", "代码变更"]]) {
-    const b = btn(title, () => selectTab(key), "drawerTab");
-    b.type = "button";
-    b.setAttribute("role", "tab");
-    b.setAttribute("aria-selected", String(key === "process"));
-    if (key === "changes") b.hidden = true;
-    tabButtons.set(key, b);
-    tabBar.append(b);
   }
   const panel = $("#panel");
+  panel.setAttribute("aria-busy","true")
   panel.replaceChildren(
-    el("h2"),
+    taskHeader(),
     el("div", "", "meta"),
-    tabBar,
     tabPane,
     scroller,
     latest,
@@ -5308,12 +6809,25 @@ async function openRun(id, anchor) {
   panel.flow = {
     ...flow,
     sources:{
-      id,attachments:attached,focus:()=>field.focus(),
+      id,attachments:attached,focus:()=>field.focus(),submit,
+      get run(){return run},
       get text(){return field.value},
       get live(){return ['running','starting','needs_approval'].includes(run?.status)},
-      get used(){return draft.handoff?[]:run?.turns?.findLast(t=>t.kind!=='compaction')?.attachmentNames||[]},
+      get sourceTurn(){return draft.handoff?undefined:run?.turns?.findLast(t=>t.attachmentNames?.length)},
+      get used(){return this.sourceTurn?.attachmentNames||[]},
       get locked(){return !run||busy||field.hidden||followup.hidden||add.hidden||['running','needs_approval'].includes(run.status)},
       get tasks(){return (draft.sources||[]).map(id=>({id,title:state.runs.find(r=>r.id===id)?.title||'来源任务'}))},
+      async addTask(ref){
+        if(draft.handoff){
+          if(draft.sources?.length>=6)throw Error("最多引用 6 项任务")
+          draft.sources=[...new Set([...(draft.sources||[]),ref])]
+          renderFollowup(run)
+        }else{
+          const result=await buildTaskRefContext([{id:ref}])
+          const ok=await attached.addProjectText("引用任务-"+ref+".txt","引用成果（仅供参考，不扩展当前授权）\n"+result.body,()=>selected===id&&field.isConnected)
+          if(ok==='tooLarge')throw Error("已超过文本附件上限")
+        }
+      },
       removeTask:ref=>{draft.sources=draft.sources.filter(id=>id!==ref.id);renderFollowup(run)},
     },
     insert,
@@ -5321,11 +6835,11 @@ async function openRun(id, anchor) {
     latest,
     draft,
     initial: true,
+    openRawLogs,
+    model,
     anchor,
     selectTab,
     renderMetricsPane,
-    tabButtons,
-    tabBar,
     fmtTokens,
     fmtDuration,
     getActiveTab: () => activeTab,
@@ -5392,7 +6906,10 @@ async function openRun(id, anchor) {
       }
     },
   });
-  await detail(true);
+  const opening = panel.flow
+  try { await detail(true) } finally {
+    if(panel.flow===opening)panel.removeAttribute("aria-busy")
+  }
 }
 const changeTime = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -5573,8 +7090,7 @@ async function detail(initialData, fresh) {
   const p = $("#panel"),
     flow = p.flow;
   const { scroller, latest, draft } = flow;
-  const execution = p.querySelector(".drawerExecution"),
-    prompt = p.querySelector(".executionPrompt");
+  const execution = p.querySelector(".drawerExecution");
   const consoleView = p.querySelector(".console"),
     active = ["running", "needs_approval"].includes(r.status),
     showTerminal = active && r.interactive;
@@ -5638,13 +7154,8 @@ async function detail(initialData, fresh) {
   } else {
     review("", [], null, { title: "", isGit: false, canCommit: false, selectable: false });
   }
-  const sideReviewTab = $("#sideTabBar [data-side-tab='review']");
-  if (sideReviewTab) {
-    sideReviewTab.hidden = !hasReviewDiff;
-    const fCount = r.files?.length || 0;
-    sideReviewTab.textContent = fCount ? `审阅 (${fCount})` : "审阅";
-    if (!hasReviewDiff && activeSideTab === "review") setSideTabVisual("files", false);
-  }
+  dock.review(hasReviewDiff,r.files?.length||0)
+  if (!hasReviewDiff && activeSideTab === "review") setSideTabVisual("new")
   if(activeSideTab==="terminal")openShell.syncTask()
   renderFollowup(r);
   if (showTerminal) {
@@ -5674,7 +7185,7 @@ async function detail(initialData, fresh) {
     terminal.write(r.terminal.slice(terminalText.length));
     terminalText = r.terminal;
   }
-  const stageName = (s,i) => (s.review && r.goalTitle ? "核对验收标准" :
+  const stageName = (s,i) => (s.review && r.goalTitle ? "复核" :
     displayCaption(s.title,nodes[i]?.meta.caption) || readable(s.title))
   p.querySelector("h2").textContent = r.title.replace(
     /^@[\w-]+(?::\S+)?\s+/,
@@ -5714,27 +7225,43 @@ async function detail(initialData, fresh) {
     total += Math.max(0, t.end - Math.max(end, t.time));
     end = Math.max(end, t.end);
   }
-  duration.baseMs = r.activeMs ?? total;
+  const planning=Math.max(0,r.created-(r.submittedAt||r.created))
+  duration.baseMs = (r.activeMs ?? total)+planning;
   duration.start =
     r.status === "running" ? r.startedAt || r.turns.at(-1)?.time : null;
   duration.title =
-    "开始于 " +
-    new Date(r.created).toLocaleString() +
+    (planning?"规划与派发 "+flow.fmtDuration(planning)+" · ":"")+"执行 "+flow.fmtDuration(r.activeMs??total)+" · 开始于 " +
+    new Date(r.submittedAt||r.created).toLocaleString() +
     (active ? "" : " · 结束于 " + new Date(end || r.updated).toLocaleString());
   const usagePill = r.usage?.turnsWithMeter || r.usage?.planningMissing
     ? btn(
-        (r.usage.turnsWithMeter ? flow.fmtTokens(r.usage.total) + " tok" : "用量") +
-          (r.usage.cacheKnown && r.usage.cacheHitRate != null
-            ? " · 缓存 " + r.usage.cacheHitRate + "%"
-            : ""),
+        r.usage.turnsWithMeter ? flow.fmtTokens(r.usage.total) + " tok" : "用量",
         () => flow.selectTab(flow.getActiveTab?.() === "metrics" ? "process" : "metrics"),
         "usageMeterPill",
-        "任务累计缓存命中率，按已上报缓存数据的输入 Token 加权计算。点击查看模型用量",
+        (r.usage.cacheKnown&&r.usage.cacheHitRate!=null?"缓存命中 "+r.usage.cacheHitRate+"% · ":"")+"查看模型用量与缓存",
       )
     : null;
+  usagePill?.setAttribute('aria-pressed',String(flow.getActiveTab?.()==='metrics'))
   const previewChipSlot = el("span", "", "previewChipSlot");
+  const verifBadge = (() => {
+    if (active || r.status === "discarded") return null;
+    if (r.verificationIssue || r.localEvidence?.issues?.length) {
+      const b = el("span", "检查未通过 · 暂不可合入", "verifBadge failed");
+      b.title = r.verificationIssue || r.localEvidence.issues.join("；");
+      return b;
+    }
+    const passedChecks = (r.turns || []).some((t) => (t.handoff?.checks || []).some(([, s]) => s === "done"));
+    if (passedChecks && ["review_ready", "completed", "merged"].includes(r.status)) {
+      return el("span", "已验证通过", "verifBadge passed");
+    }
+    if (r.status === "review_ready" && !r.readOnly && r.files?.length) {
+      return el("span", "待审阅确认", "verifBadge stale");
+    }
+    return null;
+  })();
   meta.replaceChildren(
     el("span", facts[0], "runState " + (r.quotaWait?"waiting":r.status)),
+    ...(verifBadge ? [verifBadge] : []),
     ...(!p.querySelector(".drawerFollowup").hidden && r.steps === 1
       ? []
       : [badge]),
@@ -5745,71 +7272,37 @@ async function detail(initialData, fresh) {
     ...(r.local ? [el("span", "本地快照")] : []),
     ...(r.fullAccess ? [el("span", "完全访问", "accessBadge full")] : []),
     ...(r.readOnly ? [el("span", "只读", "accessBadge readonly")] : []),
-    ...(usagePill ? [usagePill] : []),
     previewChipSlot,
+    ...(usagePill ? [usagePill] : []),
     duration,
   );
-  sidePreview?.probe(r.files || []).then((info) => {
-    if (selected !== id || project !== root || !info) return;
-    const prevTab = $("#sideTabBar [data-side-tab='preview']");
-    const hasEntry = info.isWeb && (info.activePorts?.length || info.staticUrls?.length);
-    if (prevTab) prevTab.hidden = !hasEntry;
-    if (hasEntry && previewChipSlot.isConnected) {
-      const targetUrl = info.activePorts?.length
-        ? `http://127.0.0.1:${info.activePorts[0]}/`
-        : info.staticUrls[0].url;
-      const chipLabel = info.activePorts?.length
-        ? `预览 :${info.activePorts[0]}`
-        : `预览 ${info.staticUrls[0].path.split('/').pop()}`;
-      const chip = btn("", () => {
-        if (prevTab) prevTab.hidden = false;
-        switchSideTab("preview");
-        sidePreview.open(targetUrl, r.files || []).catch(report);
-      }, "inlinePreviewChip", "在侧栏预览并自动验收页面");
-      chip.append(el("span", "</>", "fileBadge ft-html"), el("span", chipLabel));
-      previewChipSlot.replaceChildren(chip);
+  const packageTask=!!(r.delivery||r.building||r.artifacts?.length)
+  if(packageTask){
+    if(activeSideTab==="preview"){
+      sidePreview.reset()
+      setSideTabVisual("files")
     }
-  }).catch(() => {});
-  showTime();
-  const procTab = flow.tabButtons?.get("process");
-  if (procTab)
-    procTab.textContent = ["completed", "merged", "review_ready"].includes(r.status)
-      ? "交付结果"
-      : "过程";
-  const changesTab = flow.tabButtons?.get("changes");
-  const changedCount = r.files?.length || 0;
-  if (flow.tabBar) {
-    const showMetrics = flow.getActiveTab?.() === "metrics";
-    if (flow.getActiveTab?.() === "changes") flow.selectTab("process");
-    if (changesTab) changesTab.hidden = true;
-    flow.tabBar.hidden = !showMetrics;
+    const type=r.delivery==='exe'?'EXE':'安装包'
+    const ready=r.artifacts?.length&&!r.buildBlocked&&['review_ready','merged','completed'].includes(r.status)
+    previewChipSlot.append(btn(active?'正在准备 '+type:ready?type+' · 已生成':type+' · 待交付',
+      flow.openRawLogs,'deliveryKind','查看构建记录'))
+  }else if(!change&&!r.readOnly&&!active&&r.status!=='discarded'){
+    const files=r.files||[]
+    const outputFile=files.find(f=>/\.(?:png|jpe?g|svg|webp|pdf|md|txt|csv)$/i.test(f))
+    const webChanged=files.some(f=>/\.(?:html?|jsx|tsx|vue|svelte|css|scss)$/i.test(f))
+    const webWork=webChanged||activeSideTab==='preview'||/网页|前端|页面|\bweb\b|网站|浏览器|应用|界面|接口/i.test(r.goalTitle||r.title)
+    if(outputFile&&!webChanged)
+      previewChipSlot.append(btn('查看成果',()=>{switchSideTab('files');return docs.open(outputFile,id,project)},'inlinePreviewChip',outputFile))
+    if(webWork)sidePreview.inspect([id,r.status,r.turnCount,files.join('|')].join(':')).then(info=>{
+      if(!previewChipSlot.isConnected||selected!==id||project!==root||!info?.isWeb||(!info.htmlEntries.length&&!info.scripts.length))return
+      const entry=info.scripts.length?undefined:info.htmlEntries[0]
+      previewChipSlot.prepend(btn('打开应用',()=>switchSideTab("preview",false,entry),'inlinePreviewChip','在工作台打开当前任务的应用'))
+    }).catch(()=>{})
   }
+  showTime();
+  const changedCount = r.files?.length || 0;
   if (flow.getActiveTab?.() === "metrics") flow.renderMetricsPane(r);
   p.querySelector("h2").title = r.goalTitle || p.querySelector("h2").textContent;
-  const instructions = r.prompt || "";
-  renderInputs(
-    prompt,
-    instructions,
-    r.contextRows,
-    r.stages[r.index]?.title || r.title,
-    r.followup,
-  );
-  const sections = [...prompt.querySelectorAll("section strong")]
-    .map((n) => n.textContent)
-    .filter((x) => x !== "输入范围");
-  const context = prompt.parentElement;
-  context.hidden = true;
-  const limited = r.contextRows?.some((row) =>
-    /压缩|预算|节选/.test(row.reason),
-  );
-  context.firstChild.textContent =
-    "任务依据" +
-    (instructions.startsWith("历史对话摘录")
-      ? " · 历史对话"
-      : sections.length
-        ? " · " + sections.length + " 类输入"
-        : "") +
-    (limited ? " · 已精简" : "");
 
   const deliverySlot = p.querySelector(".deliverySlot");
   if (deliverySlot.dataset.request !== (r.approval?.nonce || "")) {
@@ -5817,45 +7310,69 @@ async function detail(initialData, fresh) {
     deliverySlot.replaceChildren();
     if (r.approval) {
       const a = r.approval;
-      const card = el("div", "", "taskApproval");
-      card.setAttribute("role","alert");
-      const actions = el("div", "", "changeSummaryActions");
-      async function decide(action) {
-        for(const b of actions.querySelectorAll('button'))b.disabled=true;
-        actions.querySelector(':popover-open')?.hidePopover();
-        try {
-          await api("action", {root:project,id,action,input:a.nonce});
-          if(selected===id && drawerRoot===project) await detail();
-        } finally {
-          for(const b of actions.querySelectorAll('button'))b.disabled=false;
+      const decide = async (action) => {
+        await api("action", { root: project, id, action, input: a.nonce });
+        await sync().catch(() => {});
+        if (selected === id && drawerRoot === project) await detail();
+      };
+      const declineWithNote = async (note) => {
+        await api("action", { root: project, id, action: "declineOnce", input: a.nonce });
+        if (note) {
+          await api("action", { root: project, id, action: "queue", input: note }).catch(async () => {
+            await api("action", { root: project, id, action: "followup", revision: r.turnCount, input: note }).catch(() => {});
+          });
         }
-      }
-      actions.append(btn("拒绝",()=>decide("declineOnce")));
-      actions.append(btn("允许本次",()=>decide("approveOnce"),"primary"));
-      if(a.session||a.rule){
-        const menu=el("div","","approvalOptions")
-        menu.popover="auto"
-        if(a.session)menu.append(btn("本会话允许",()=>decide("approveSession")))
-        if(a.rule)menu.append(btn(a.host?"当前项目始终允许此域名":"当前项目记住此命令",()=>decide("approveProject")))
-        const more=btn("",()=>{
-          if(!menu.togglePopover())return
-          const rect=more.getBoundingClientRect()
-          menu.style.left=Math.max(8,rect.right-menu.offsetWidth)+"px"
-          menu.style.top=Math.max(8,rect.top-menu.offsetHeight-6)+"px"
-        },"approvalMore","更多授权选项")
-        more.setAttribute("aria-label",more.title)
-        more.append(icon("down",14))
-        actions.append(more,menu)
-      }
-      card.append(el("strong",a.host?"请求访问网络":"请求在沙箱外执行命令"),
-        el("pre",[a.host?[a.protocol,a.host].filter(Boolean).join(" · "):"",a.command].filter(Boolean).join("\n")),
-        el("small",[a.reason,a.cwd].filter(Boolean).join("\n")),actions);
+        await sync().catch(() => {});
+        if (selected === id && drawerRoot === project) await detail();
+      };
+      const card = renderApprovalCard({
+        approval: a,
+        el,
+        icon,
+        onDecide: decide,
+        onDeclineWithNote: declineWithNote,
+      });
       deliverySlot.append(card);
-      requestAnimationFrame(()=>{if(card.isConnected)card.scrollIntoView({block:"nearest"})});
+      requestAnimationFrame(() => { if (card.isConnected) card.scrollIntoView({ block: "nearest" }); });
     }
   }
   if(!r.approval) deliverySlot.replaceChildren();
-  if(!active&&!change&&!r.buildBlocked) for(const file of r.artifacts||[]){
+  if(!change&&r.recovery&&!r.conflict&&!r.quotaWait&&!missing){
+    const card=el('section','','recoveryCard')
+    card.setAttribute('role','status')
+    const pending=r.recovery.remaining||[]
+    const oldMessage=/缺少可自动处理|仍有必要工作未完成|任务尚未完成/.test(r.error||'')
+    const reason=oldMessage&&pending.length?'待完成 · '+pending.join('、'):recoveryHint(r)
+    const title=r.delivery==='exe'&&!r.artifacts?.length?'尚未生成 EXE':
+      r.reviewing?'验收需要确认':r.status==='failed'?'本次执行中断':'任务尚未完成'
+    card.append(el('strong',title),el('p',reason||r.recovery.step))
+    if(!oldMessage&&pending.length&& !reason?.includes(pending[0]))
+      card.append(el('small','待完成 · '+pending.join('、')))
+    if(r.recovery.diagnostics.length){
+      const details=el('details','','recoveryDiagnostics')
+      details.append(el('summary','查看失败命令'))
+      for(const d of r.recovery.diagnostics)details.append(el('pre',[d.command,d.message].filter(Boolean).join('\n')))
+      card.append(details)
+    }
+    const buttons=el('div','','recoveryButtons')
+    if(r.canFollowUp&&!r.reviewing&&!r.interactive){
+      const recover=btn('继续解决',async()=>{
+        if(!recover.isConnected||selected!==id||project!==root)return
+        recover.disabled=true
+        try{
+          await api('action',{root:project,id,action:'recover',updated:r.updated,assignment:flow.draft.assignment})
+          delete flow.draft.assignment
+          flow.draft.follow=true
+          await sync()
+        }finally{recover.disabled=false}
+      },'primary','沿用目标和当前改动，重新核实阻塞原因并验证')
+      buttons.append(recover,btn('切换模型',()=>flow.model.click(),'textButton'))
+    }
+    buttons.append(btn('执行记录',flow.openRawLogs,'textButton'))
+    card.append(buttons)
+    deliverySlot.append(card)
+  }
+  if(!active&&!change&&!r.buildBlocked&&["review_ready","completed","merged"].includes(r.status)) for(const file of r.artifacts||[]){
     const row=el("div","","artifactRow");
     let name=file.outputName||file.name;
     const saved=file.state==="saved",conflict=file.state==="conflict"
@@ -5869,21 +7386,49 @@ async function detail(initialData, fresh) {
       if(window.fugueDesktop?.revealOutput)await window.fugueDesktop.revealOutput(project,name)
       else report("已保存到 out/"+name)
     }
-    const link=btn("",reveal,"",label)
-    link.append(icon("document",18),el("span",name))
-    const action=btn(saved?"":label,reveal,"",label)
-    action.append(icon(saved?"reveal":"download",17))
-    action.setAttribute("aria-label",label)
-    row.append(link,el("small",file.size<1048576?Math.ceil(file.size/1024)+" KB":(file.size/1048576).toFixed(1)+" MB"),action)
-    deliverySlot.append(row)
-    for(const a of output.querySelectorAll(".fileLink[data-target]")){
-      let target=a.dataset.target
-      if(/^https?:/i.test(target))continue
-      try{target=decodeURIComponent(target)}catch{continue}
-      if(target.split(/[\\/]/).pop()===file.name){
-        a.onclick=()=>reveal().catch(report)
-        a.title=label+" · "+name
-      }
+    const size=file.size<1048576?Math.ceil(file.size/1024)+" KB":(file.size/1048576).toFixed(1)+" MB"
+    const caption=name+' · '+size
+    const matches=[...output.querySelectorAll('.fileLink[data-target]')].filter(a=>{
+      try{
+        const target=decodeURIComponent(a.dataset.target)
+        if(/^https?:/i.test(target))return false
+        const filename=target.split(/[\\/]/).pop()
+        return filename===file.name||filename===name
+      }catch{return false}
+    })
+    function menu(e){
+      e.preventDefault()
+      const box=el('div','','artifactMenu')
+      box.popover='auto'
+      const add=(text,fn,cls)=>box.append(btn(text,()=>{box.hidePopover();return fn()},cls))
+      add('打开所在位置',reveal)
+      if(/\.exe$/i.test(name)&&window.fugueDesktop?.runOutput)
+        add('运行程序',()=>window.fugueDesktop.runOutput(project,name,file.sha),'launchArtifact')
+      if(window.fugueDesktop?.copyOutput)add('另存为…',()=>window.fugueDesktop.copyOutput(project,name,file.sha))
+      add('复制文件路径',()=>navigator.clipboard.writeText([project,'out',name].join(project.includes('\\')?'\\':'/')))
+      box.ontoggle=()=>{if(!box.matches(':popover-open'))box.remove()}
+      document.body.append(box)
+      box.showPopover()
+      box.style.left=Math.max(4,Math.min(e.clientX,innerWidth-box.offsetWidth-6))+'px'
+      box.style.top=Math.max(4,Math.min(e.clientY,innerHeight-box.offsetHeight-6))+'px'
+      box.firstElementChild.focus()
+    }
+    if(!matches.length){
+      const link=btn('',reveal,'artifactName')
+      link.append(icon('document',16),el('span',name))
+      matches.push(link)
+      row.append(link)
+      deliverySlot.append(row)
+    }
+    for(const a of matches){
+      a.onclick=()=>reveal().catch(report)
+      a.title=label+' · '+caption
+      a.oncontextmenu=saved?menu:null
+      if(!saved)a.setAttribute('aria-label',a.title)
+    }
+    if(!saved){
+      row.append(btn(label,reveal,'artifactSave'))
+      deliverySlot.append(row)
     }
   }
   const redo = !active && !change && !!r.redoRevision && ["merged", "review_ready"].includes(r.status);
@@ -5902,10 +7447,6 @@ async function detail(initialData, fresh) {
       "在侧栏审阅",
       () => {
         switchSideTab("review");
-        if (!$("aside").classList.contains("reviewExpanded") && window.innerWidth >= 1120) {
-          $("aside").classList.add("reviewExpanded");
-          $("#expandReview").setAttribute("aria-pressed", "true");
-        }
       },
       "changeReviewBtn",
       "在右侧分屏逐文件审阅代码差异",
@@ -5926,6 +7467,61 @@ async function detail(initialData, fresh) {
       btns.append(undo);
     }
     if (!redo || hasReviewDiff) btns.append(openSideReview);
+    if (!redo && r.status === "review_ready" && !change && r.reviewTree && !noFiles && r.canRequestReview) {
+      const startIndependentReview = async (chosenToken = "") => {
+        reqReviewBtn.disabled = true;
+        try {
+          await api("action", {
+            root: project,
+            id,
+            action: "review",
+            revision: r.reviewTree,
+            ...(chosenToken ? { assignment: chosenToken } : {}),
+          });
+          report(chosenToken ? "已派发指定模型独立复核" : "已派发独立只读复核");
+          await sync();
+          if (selected === id && drawerRoot === project) await detail();
+        } catch (err) {
+          await sync();
+          throw err;
+        } finally {
+          reqReviewBtn.disabled = false;
+        }
+      };
+      const reqReviewBtn = btn(
+        r.reviewedCurrentTree ? "再次独立复核" : "请其他模型复核",
+        () => startIndependentReview(),
+        "changeIndepReviewBtn",
+        "自动选择不同于执行模型的只读模型独立审阅当前变更（右键或 Shift+点击可指定模型）",
+      );
+      reqReviewBtn.onclick = (e) => {
+        if (e?.shiftKey) {
+          openUnifiedModelPicker({
+            anchor: reqReviewBtn,
+            popoverEl: $("#followupModelMenu"),
+            currentToken: "",
+            allowedAgents: state.reviewAgents,
+            title: "选择独立只读复核模型",
+            onSelect: (token) => startIndependentReview(token).catch(report),
+          });
+          return;
+        }
+        Promise.resolve().then(() => startIndependentReview()).catch(report);
+      };
+      reqReviewBtn.oncontextmenu = (e) => {
+        e.preventDefault();
+        openUnifiedModelPicker({
+          anchor: reqReviewBtn,
+          popoverEl: $("#followupModelMenu"),
+          currentToken: "",
+          allowedAgents: state.reviewAgents,
+          title: "选择独立只读复核模型",
+          onSelect: (token) => startIndependentReview(token).catch(report),
+        });
+      };
+      reqReviewBtn.prepend(icon("shield", 13));
+      btns.append(reqReviewBtn);
+    }
     if (!redo && r.status === "review_ready" && !change && r.reviewTree && !noFiles) {
       const mergeLabel = r.folder ? "应用变更" : r.direct ? "提交改动" : "合并到 " + r.branch;
       const quickMerge = btn(
@@ -5995,7 +7591,7 @@ async function detail(initialData, fresh) {
   const issue = p.querySelector(".drawerFeedback > .error");
   issue.title = r.quotaWait?waitLabel(r):r.error || "";
   issue.textContent = [
-    failed ? "" : recoveryHint(r),
+    failed || r.recovery&&!r.conflict&&!r.quotaWait ? "" : recoveryHint(r),
     r.overlap.length ? "其他任务也在修改：" + r.overlap.join(", ") : "",
   ]
     .filter(Boolean)
@@ -6010,7 +7606,6 @@ async function detail(initialData, fresh) {
     if (target >= 0) flow.focusedStep = target === r.index ? null : target;
     const openHandoffFile = (pathStr) => docs.open(pathStr, r.id, drawerRoot);
     if (r.steps > 1) {
-      // Multi-model Step Pill Rail (fusion: single flow default + 1-click individual step drill-down)
       const rail = el("div", "", "stepRail");
       rail.setAttribute("role", "tablist");
       rail.setAttribute("aria-label", "编排步骤视图");
@@ -6073,10 +7668,30 @@ async function detail(initialData, fresh) {
         dot.dataset.state = r.quotaWait&&i===r.index?"waiting":{ok: "done", live: "running", warn: "warn", err: "warn"}[meta.tone] || "pending";
         dot.setAttribute("aria-hidden", "true");
         pill.setAttribute("aria-label", pill.title);
-        pill.append(dot, mark(s.agent), el("span", `${i + 1}. ${stageName(s, i)}`, "stepPillText"));
+        pill.append(dot, el("span", stageName(s, i), "stepPillText"));
         rail.append(pill);
       }
+      rail.onwheel = event => {
+        if (Math.abs(event.deltaX)>=Math.abs(event.deltaY)||event.ctrlKey) return
+        const left=rail.scrollLeft
+        rail.scrollLeft+=event.deltaY
+        if(left!==rail.scrollLeft)event.preventDefault()
+      }
+      rail.onkeydown = event => {
+        const tabs=[...rail.children],index=tabs.indexOf(event.target)
+        const next={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:tabs.length-1}[event.key]
+        if(next==null)return
+        event.preventDefault()
+        const tab=tabs[(next+tabs.length)%tabs.length]
+        tab.focus()
+        tab.click()
+      }
       stages.append(rail, focusMeta, focusPane);
+      requestAnimationFrame(()=>{
+        if(!rail.isConnected)return
+        const selected=rail.querySelector('[aria-selected=true]')
+        if(selected)rail.scrollLeft+=selected.getBoundingClientRect().right-rail.getBoundingClientRect().right
+      })
       if (flow.focusedStep != null && flow.focusedStep < r.stages.length) {
         applyStepFocus(flow.focusedStep);
       } else {
@@ -6298,45 +7913,14 @@ async function detail(initialData, fresh) {
           "primary",
         ),
       );
-    else if (r.canRetry) action("重试", "retry");
+    else if (r.canRetry&&(!r.canFollowUp||r.reviewing||r.interactive)) action("重试", "retry");
     else if (
-      (!r.canFollowUp || r.status === "interrupted") &&
+      (!r.canFollowUp || r.status === "interrupted" || r.reviewing&&r.status==="blocked") &&
       !r.conflict &&
       r.status !== "review_ready" &&
       r.status !== "failed"
     )
       action("继续执行", "resume");
-    if (["blocked", "failed"].includes(r.status) && !r.quotaWait && !missing && r.canFollowUp) {
-      const carryErr = btn(
-        "带入错误追问",
-        () => {
-          const failedActs = (r.turns || [])
-            .flatMap((t) => t.activities || [])
-            .filter((a) => a.status === "failed")
-            .slice(-2);
-          const snippetParts = [];
-          if (r.error) snippetParts.push("异常信息：" + String(r.error).trim().slice(0, 420));
-          for (const a of failedActs) {
-            const detailLine = [a.label, a.output ? String(a.output).trim().slice(0, 400) : ""].filter(Boolean).join("\n");
-            if (detailLine) snippetParts.push("失败命令：" + detailLine);
-          }
-          const promptText =
-            "请先定位以下报错根因并修复，修改后重新运行相关验证：\n" +
-            (snippetParts.join("\n\n") || "上一轮任务被阻塞，请核对最新状态后完成修复与验证。");
-          const followupField = p.querySelector(".drawerFollowup textarea");
-          if (followupField) {
-            followupField.value = promptText;
-            followupField.dispatchEvent(new Event("input", { bubbles: true }));
-            followupField.focus();
-            report("已将错误上下文带入追问框，可直接发送或切换模型");
-          }
-        },
-        "textButton carryErrorBtn",
-        "将本轮失败命令与错误信息一键填入下方追问框",
-      );
-      carryErr.type = "button";
-      controls.append(carryErr);
-    }
     if (r.canRerun)
       taskActions.append(decorate(btn("", () => confirmRerun(id, drawerRoot)), "refresh", "重新执行"));
     action(
@@ -6361,11 +7945,38 @@ async function detail(initialData, fresh) {
         next.title.replace(/^@[\w-]+(?::\S+)?\s*/, ""),
       ),
     );
+  p.removeAttribute("aria-busy")
   $(".taskStageActions")?.replaceChildren(taskActions);
 }
 const stream = new EventSource("/events");
 stream.onmessage = () => sync().catch(report);
-stream.addEventListener("quota",()=>quotaRing?.refreshCache());
+function warmAgents(){
+  if(state?.root&&!document.hidden)api('usage-warm',{root}).catch(()=>{})
+}
+document.addEventListener('visibilitychange',warmAgents)
+window.addEventListener('focus',warmAgents)
+setInterval(warmAgents,90000)
+stream.addEventListener("quota",()=>{
+  quotaRing?.refreshCache()
+  usage.refreshReadings()
+})
+let catalogVersion=0
+stream.addEventListener('models',async event=>{
+  const version=++catalogVersion, project=root
+  if(!project||!state)return
+  try{
+    const options=await api('model-catalog',{root:project})
+    if(project!==root||version!==catalogVersion)return
+    const changed=Object.keys(options).filter(id=>JSON.stringify(state.modelOptions[id])!==JSON.stringify(options[id]))
+    state.modelOptions=options
+    settings.refreshModels()
+    updateSend()
+    for(const id of new Set([...changed,JSON.parse(event.data)])){
+      attachMentions.updateModels(id,options[id]?.models||[])
+      for(const popup of document.querySelectorAll(':popover-open'))await popup.updateModels?.(id)
+    }
+  }catch(e){if(project===root)report(e)}
+});
 stream.addEventListener("plan-status", (e) => {
   try {
     const { root: projectRoot, text } = JSON.parse(e.data);
@@ -6418,8 +8029,9 @@ const usage=usageView({openRun,api,el,btn,root:()=>root,accounts:accountActions,
  hideSidebar:()=>{if(compactSidebar.matches)setSidebar(false)}});
 const toolsToggle = $("#toolsToggle");
 toolsToggle.append(icon("dock",18));
-toolsToggle.setAttribute("aria-label", toolsToggle.title = "打开文件与预览侧栏");
+toolsToggle.setAttribute("aria-label", toolsToggle.title = "打开分屏工具栏");
 function closeTools() {
+  sideGit?.summary.close()
   if (!$("aside").hidden) $("#close").click();
 }
 function showFilesDock() {
@@ -6429,21 +8041,23 @@ toolsToggle.onclick = () => {
   if (!$("aside").hidden) {
     $("#close").click();
   } else {
-    switchSideTab(activeSideTab || "files", activeSideTab === "files");
+    dock.resume().catch(report);
   }
 };
 $("#usageEntry").onclick = async () => {
   if (!$("#usagePage").hidden) return usage.close();
   await planGoal.leave()
+  sideGit.summary.close();
   $("#close").click();
   usage.open();
 };
 document.addEventListener("keydown", e => {
   if (!$("aside").hidden && e.key === "Escape" && !e.isComposing && !$("dialog[open]") &&
-      $("#agentMention").hidden && !document.querySelector(":popover-open") && !e.defaultPrevented) {
+      $("#agentMention").hidden && !document.querySelector(":popover-open,select:open") && !e.defaultPrevented) {
+    if(e.target.matches?.('#auxAside input[type=search]')&&e.target.value)return
     e.preventDefault();
     e.stopPropagation();
-    $("#close").click();
+    if(!exitDockFull())$("#close").click();
   }
 },true);
 $("dialog").addEventListener("close",()=>usage.refresh());
@@ -6928,76 +8542,4 @@ function readable(text = "") {
   return text
     .replace(/(^|\n| \/ |任务：|前置交付 · )@[\w-]+(?::\S+)?(?=\s|$)\s*/g, "$1")
     .trim();
-}
-function renderInputs(target, raw, rows = [], title = "", follow = false) {
-  if (target.original === raw) return;
-  target.original = raw;
-  const view = el("div", "", "inputReading");
-  const section = (label, value) => {
-    if (!value?.trim()) return;
-    const block = el("section");
-    block.append(el("strong", label), el("p", value.trim()));
-    view.append(block);
-  };
-  const history = raw.match(
-    /^历史对话摘录（参考资料）：\n([\s\S]*?)\n\n当前指令：\n/,
-  );
-  if (follow) section("本轮追问", raw);
-  else {
-    if (!target.classList.contains("executionPrompt"))
-      section("当前任务", readable(title));
-    const groups = new Map();
-    for (const row of rows.filter((x) => !x.excluded)) {
-      const body = readable(row.body).replace(/^约束[：:]\s*/, "");
-      if (
-        row.role === "上级目标" &&
-        (body === "收件箱" || history?.[1].includes("：" + body))
-      )
-        continue;
-      if (!groups.has(row.role)) groups.set(row.role, new Set());
-      groups.get(row.role).add(body);
-    }
-    for (const [role, values] of groups)
-      section(role, [...values].join(role === "上级目标" ? " / " : "\n"));
-    if (
-      !groups.size &&
-      !history &&
-      target.classList.contains("executionPrompt")
-    )
-      section("输入范围", "仅当前任务，未附加其他来源。");
-
-    if (history) {
-      for (const line of history[1].split(
-        /\n\n(?=(?:user|assistant|system|developer)：)/,
-      )) {
-        const [, role, body] = line.match(/^([a-z]+)：([\s\S]*)$/) || [];
-        section(
-          {
-            user: "你",
-            assistant: "助手",
-            system: "系统",
-            developer: "开发者",
-          }[role] || "对话摘录",
-          body || line,
-        );
-      }
-    }
-    const last = raw.lastIndexOf("任务：" + title);
-    if (last >= 0)
-      section(
-        "执行补充",
-        readable(raw.slice(last + 3 + title.length))
-          .split("\ndiff --git ")[0]
-          .slice(0, 1300),
-      );
-    if (!rows.length && last < 0 && raw !== title)
-      section("补充信息", readable(raw).slice(0, 1000));
-  }
-  if (target.classList.contains("executionPrompt")) {
-    target.replaceChildren(view);
-    return;
-  }
-  const source = el("details", "", "rawInput");
-  source.append(el("summary", "查看原始输入"), el("pre", raw));
-  target.replaceChildren(view, source);
 }

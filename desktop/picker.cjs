@@ -1,4 +1,5 @@
-const {app,BrowserWindow,ipcMain,nativeTheme}=require('electron')
+const {app,BrowserWindow,ipcMain}=require('electron')
+const {brand,dark:isDarkTheme,applyBrand}=require('./brand.cjs')
 const path=require('node:path')
 const fs=require('node:fs/promises')
 
@@ -29,11 +30,12 @@ async function collect(paths,english){
   return files
 }
 module.exports=function pick(parent,root,english){
-  const dark=nativeTheme.shouldUseDarkColors
+  const dark=isDarkTheme()
   const win=new BrowserWindow({parent,modal:true,width:780,height:550,minWidth:530,minHeight:380,
     show:false,autoHideMenuBar:true,backgroundColor:dark?'#191a1d':'#faf8f4',
-    icon:path.join(__dirname,(dark?'fugue-dark':'fugue-light')+(process.platform==='win32'?'.ico':'.png')),
+    icon:brand().window,
     webPreferences:{preload:path.join(__dirname,'picker-preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}})
+  applyBrand(win)
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
   const channel='picker:'+win.webContents.id

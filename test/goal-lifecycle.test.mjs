@@ -255,3 +255,82 @@ test('滚动并行：慢任务等待下游信号，下游必须先看到前置�
     assert(fs.existsSync(path.join(run.cwd, name)))
   assert.equal(run.snapshots.length, 3)
 })
+
+test('单任务修订使用模型给出的完整要点，执行者自主验收，无强制交接模板',async t=>{
+  const {root,call}=fixture(t)
+  const opts={selfCheck:true,title:'制作网页',originalRequest:'制作一份 HTML 清单'}
+  const brief={work:'在 index.html 中实现单栏待办',items:['本地保存','支持撤销'],checks:['刷新保留'],change:'增加撤销，其他要求不变'}
+  const draft=await call({...opts,brief,discussionId:'discussion',refine:{steps:'旧方案'}},assert.fail)
+  assert.equal(draft.fromBrief,true)
+  assert.equal(draft.review?.token,undefined)
+  const steps=draft.hints.map(hint=>({title:brief.work,hint:{...hint,workItems:brief.items},assignment:hint.token,dynamic:true}))
+  await call({...opts,op:'goal',steps,acceptance:brief.checks},assert.fail)
+  const plan=readPlan(root)
+  assert.equal(plan.nodes[0].meta.self_check,'1')
+  const engine=new Engine(root,()=>{},{codex:{protocol:'codex',command:process.execPath,models:['mini','standard']}})
+  const [step]=engine.prepareSteps(plan,plan.nodes.filter(n=>n.kind==='task'),false)
+  assert.equal(step.selfCheck,true)
+  assert.match(step.prompt,/自主完成/)
+  assert.match(step.prompt,/支持撤销/)
+  assert.doesNotMatch(step.prompt,/HANDOFF|TAP 输出|readyForReview/)
+})
+
+test('自主验收默认不增派复核，明确要求的独立复核仍生效',async t=>{
+  const {call}=fixture(t)
+  const options={op:'route-goal',selfCheck:true,title:'跨模块联调',steps:[{title:'更新页面'}]}
+  const base=await call(options,assert.fail)
+  assert.ok(!base.review?.token)
+  const strict=await call({...options,title:'跨模块联调后独立复核'},assert.fail)
+  assert.ok(strict.review?.token)
+})
+
+test('离线页面工具仅在授权任务开放，拒绝越界文件和任意脚本，结束即释放',async()=>{
+  const {ConductorBridge}=await import('../lib/mcp.mjs')
+  const bridge=new ConductorBridge()
+  bridge.setPort(51001)
+  const {token,names,readOnly}=bridge.register({}, {}, {}, {readOnly:true,browser:assert.fail,testPage:(file,steps)=>({file,steps})})
+  assert.equal(readOnly,true)
+  assert.deepEqual(names,['fugue_test_page'])
+  await assert.rejects(bridge.callTool(token,'fugue_browser',{}))
+  const list=await bridge.handleRpc(token,{id:1,method:'tools/list'})
+  assert.deepEqual(list.result.tools.map(x=>x.name),['fugue_test_page'])
+  assert.equal(list.result.tools[0].annotations.readOnlyHint,true)
+  const run=args=>bridge.callTool(token,'fugue_test_page',args)
+  for(const file of ['../private.html','C:/project/index.html','/index.html','.agent-runs/index.html','example.js'])await assert.rejects(run({file}))
+  await assert.rejects(run({mode:'external'}))
+  await assert.rejects(run({mode:'file',file:'../private.html'}))
+  await assert.rejects(run({widths:[10]}))
+  await assert.rejects(run({steps:[{action:'evaluate'}]}))
+  await assert.rejects(run({steps:[{action:'press',text:'Enter'}]}))
+  await assert.rejects(run({steps:[{action:'press',selector:'input',text:'F12'}]}))
+  const steps=[{action:'type',selector:'input',text:'阅读'},{action:'press',selector:'input',text:'Enter'},{action:'click',selector:'button'},{action:'reload'},{action:'read'}]
+  assert.deepEqual(await run({steps}),{file:'index.html',steps})
+  await assert.rejects(bridge.callTool(token,'fugue_dispatch_subtask',{}))
+  bridge.release(token)
+  await assert.rejects(run({}))
+})
+
+test('批量验收支持四档宽度和 34 步，并发请求依次执行，前一项失败不影响下一项',async()=>{
+  const {ConductorBridge}=await import('../lib/mcp.mjs')
+  const bridge=new ConductorBridge()
+  bridge.setPort(51001)
+  const pending=Promise.withResolvers(),started=[]
+  const {token}=bridge.register({}, {}, {}, {readOnly:true,testPage:async(file,steps,signal,widths,mode)=>{
+    started.push(file)
+    if(file==='a.html')await pending.promise
+    return [steps.length,widths,mode]
+  }})
+  const run=file=>bridge.callTool(token,'fugue_test_page',{mode:'file',file,widths:[1280,430,390,320],steps:Array.from({length:34},()=>({action:'read'}))})
+  const a=assert.rejects(run('a.html'),/未找到控件/)
+  const b=run('b.html')
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(started,['a.html'])
+  pending.reject(Error('未找到控件'))
+  await a
+  assert.deepEqual(await b,[34,[1280,430,390,320],'file'])
+  assert.deepEqual(started,['a.html','b.html'])
+  const c=assert.rejects(run('c.html'),/失效/)
+  bridge.release(token)
+  await c
+  assert.equal(started.length,2)
+})

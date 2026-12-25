@@ -1,11 +1,16 @@
+import {hasShot} from './lib/chat-assets.mjs'
 import {overview,indexedGoal} from './lib/run-index.mjs'
 import {referenceSet} from './lib/results.mjs'
 import {gitPanel,gitSelection,gitCommand,quickCommit,linkedWorktrees,initState,initRepository} from './lib/side-git.mjs'
 import {publishPR,transferWorktree,createGitHubRepo,githubStatus} from './lib/git-publish.mjs'
-import {saveArtifact,describeOutput} from './lib/build.mjs'
+import {updateWorkbench} from './lib/workbench.mjs'
+import {memoryBlock,invalidateSession} from './lib/continuous.mjs'
+import {memoryOverview,searchEpisodicMemory,deleteEpisodicEntry,clearEpisodicMemory,saveScopedMemory,projectInstructionStorage,setProjectInstructionStorage} from './lib/memory.mjs'
+import {discussionService,planningContext} from './lib/discussions.mjs'
+import {saveArtifact,describeOutput,deliveryType} from './lib/build.mjs'
 import {hideGeneratedDiff} from './lib/build-files.mjs'
 import {runReport, stageInfo} from './lib/report.mjs'
-import {manageGoals,pending as pendingGoal,handoff} from './lib/task-actions.mjs'
+import {manageGoals,archiveCompleted,pending as pendingGoal,handoff} from './lib/task-actions.mjs'
 import {criteriaFor} from './lib/knowledge.mjs'
 import {guidance,projectRules,clearRulesCache} from './lib/guidance.mjs'
 import {
@@ -18,16 +23,16 @@ import {
   appendUserPreference,
   readProjectConventions,
   writeProjectConventions,
-  appendProjectConvention,
+  appendProjectConvention,ruleMatch,
   extractHabitSuggestions,
-  readRoutingOverrides,
-  recordRoutingOverride,
   clearRoutingOverrides,
 } from './lib/preferences.mjs'
 import {grokBinary} from './lib/grok.mjs'
 import {profileKeys,profileKey,profileSecret} from './lib/agents.mjs'
 import {migrateRelay, projectSettings, withRelay} from './lib/relay-settings.mjs'
 import {QuotaQueue,cancelQuota} from './lib/quota-wait.mjs'
+import {accountKey,recordBinding,attribution} from './lib/account-directory.mjs'
+import {readLimits,discoverable} from './lib/models.mjs'
 import {loginStatus,buddyIdentity,cursorIdentity} from './lib/quotas.mjs'
 import {cacheSample,latestUsage} from './lib/providers.mjs'
 import {statistics} from './lib/statistics.mjs'
@@ -53,24 +58,25 @@ import {
 } from './lib/workflow.mjs'
 import { Engine, continuationIndex, canRerun, canRetry } from './lib/engine.mjs'
 import {
-  modelOptions,
   modelOf,
   effortOf,
   effortArgs,
   agentOf,
   checkAgent,
+  profileCommand,
   refreshSearchPath,
   agentConfig,
   contextWindowOf,
   protocolCapabilities,
 } from './lib/agents.mjs'
-import { sharedHistory, updatePreferences, modes, supportsReadOnly, quotaOf, MODEL_DOMAINS, buildModelProfiles, describe } from './lib/routing.mjs'
+import { changeRule, collectEvidence, learnedRules, learningReport } from './lib/learning.mjs'
+import { modelExcluded, sharedHistory, updatePreferences, modes, supportsReadOnly, quotaOf, MODEL_DOMAINS, buildModelProfiles } from './lib/routing.mjs'
 import { Scheduler, accountFamily, routingSummary } from './lib/scheduler.mjs'
 import { ConductorBridge } from './lib/mcp.mjs'
 import { verification } from './lib/goals.mjs'
 import { candidates, hash, library } from './lib/knowledge.mjs'
 import {
-  localSessions,
+  localSessions,chatProviders,archivedSessions,
   readSession,
   readRecords,
   parseChat,
@@ -83,11 +89,13 @@ import {
   followChat,
   canResume,
 } from './lib/chats.mjs'
-import { cloneRepository, repository } from './lib/clone.mjs'
 import { changes, git, localFiles, sourceVersion, removeWorktree } from './lib/git.mjs'
 import { planPath,localPlan,moveTask, readPlan, savePlan, saveDraft } from './lib/outline.mjs'
 import { patchLine } from './lib/knowledge.mjs'
-import { detectPreviewInfo, runBrowserVerify } from './lib/preview.mjs'
+import { runBrowserVerify } from './lib/preview.mjs'
+import {saveLayoutShot} from './lib/preview.mjs'
+import { PreviewSessions,withAuditPage } from './lib/preview-sessions.mjs'
+import { recoveryContext,recoveryPrompt } from './lib/recovery.mjs'
 
 // On Windows Electron utility processes can drop inherited empty Git values.
 if (process.platform==='win32' && process.parentPort) {
@@ -101,6 +109,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const home = process.env.FUGUE_HOME || path.join(os.homedir(), '.fugue')
 fs.mkdirSync(home, { recursive: true })
 const pendingProfiles = new Map()
+const codexLogins = new Map()
 const buddyLogins=new Map()
 async function startBuddyLogin(id,config){
   if(buddyLogins.has(id))throw Error('请完成已打开的授权。')
@@ -166,6 +175,77 @@ function writeConfig(name, value) {
 // Display snapshots never enter routing, account identity or login decisions.
 const cachedQuota = new Map(Object.entries(json(config('quota-cache'),{}) || {}))
 const cacheId = key => createHash('sha256').update(key).digest('hex')
+const discussionsFor=root=>json(config('discussions-'+cacheId(root)),null)
+const discuss=discussionService({home,schedule:(engine,spec)=>routines.change(engine,{...spec,op:'create'}).items.at(-1),preferences:()=>cacheId(readUserPreferences(home).text||''),load:discussionsFor,save:(root,data)=>writeConfig('discussions-'+cacheId(root),data),suggest,workflow,
+  start(engine,created,b,plan){
+    const root=engine.root
+    if(batchStatus(engine)||activePlans.has(root))throw Error('项目正在规划或排队')
+    if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
+    return engine.start(null,created.revision,{auto:true,submittedAt:Date.now(),selection:[created.line],
+      local:b.local===true,taskPermission:b.taskPermission,fullAccess:b.fullAccess===true,readOnly:plan.readOnly||b.readOnly===true,
+      handoffFrom:plan.sourceRun,handoffRequest:plan.sourceRun?plan.version:undefined})
+  }})
+const directory = json(config('account-directory'), {bindings:{}, names:{}})
+let bindingRevision = 0
+function bindAccount(id, key) {
+  const previous=directory.bindings[id]?.at(-1)?.key
+  if (!recordBinding(directory, id, key)) return
+  // Move legacy profile reminders once. They must not follow the next login.
+  const owner=previous||key
+  if(owner){
+    const reminders=json(config('quota-reminders'),{})
+    if(Number.isFinite(reminders[id])){
+      const slot='account-'+owner
+      reminders[slot]=Math.min(reminders[id],reminders[slot]||Infinity)
+      delete reminders[id]
+      writeConfig('quota-reminders',reminders)
+    }
+  }
+  bindingRevision++
+  try { writeConfig('account-directory', directory) } catch { console.warn('无法保存账号用量归属') }
+}
+function accountAt(engine, id, time) {
+  const key = attribution(directory,id,time)
+  if (!key) return id
+  const current = engine.agentNames().find(name => engine.scheduler.accountKey(name) === key)
+  if (current) return current
+  // Keep old usage separate when the same CLI profile has since changed login.
+  return engine.scheduler.accountKey(id) ? '历史登录 · '+id : id
+}
+// Keep only the normalized display fields, scoped to the CLI + account identity.
+const modelSnapshots=new Map(Object.entries(json(config('model-cache'),{})||{}))
+const confirmedCatalogs=new Set()
+function publishModels(id) {
+  try { writeConfig('model-cache',Object.fromEntries(modelSnapshots)) } catch {}
+  for(const res of listeners)res.write('event: models\ndata: '+JSON.stringify(id)+'\n\n')
+}
+const modelCache={
+  save(key,id,models){
+    const hash=cacheId(key)
+    const rows=models.slice(0,1500).map(({id,label,efforts,isDefault})=>({id,label,efforts,isDefault}))
+    const previous=modelSnapshots.get(hash)
+    if(confirmedCatalogs.has(hash)&&previous&&Date.now()-previous.at<1800000&&JSON.stringify(previous.models)===JSON.stringify(rows))return
+    confirmedCatalogs.add(hash)
+    modelSnapshots.delete(hash)
+    modelSnapshots.set(hash,{at:Date.now(),models:rows})
+    while(modelSnapshots.size>100){
+      const oldest=modelSnapshots.keys().next().value
+      modelSnapshots.delete(oldest)
+      confirmedCatalogs.delete(oldest)
+    }
+    publishModels(id)
+  },
+  read(key){
+    const entry=modelSnapshots.get(cacheId(key))
+    if(entry?.at>Date.now()-7*86400000&&Array.isArray(entry.models)&&entry.models.length)
+      return {models:entry.models,source:'snapshot',at:entry.at}
+  },
+  remove(key,id){
+    const hash=cacheId(key)
+    confirmedCatalogs.delete(hash)
+    if(modelSnapshots.delete(hash))publishModels(id)
+  }
+}
 let quotaSignal
 function flushQuotaCache() {
   clearTimeout(quotaSignal)
@@ -229,10 +309,48 @@ const engines = new Map(),
   listeners = new Set(),
   locks = []
 const token = randomBytes(32).toString('hex')
-const clones = new Map()
 import {autoPlan} from './lib/auto-plan.mjs'
 const activePlans = new Map()
 const conductor = new ConductorBridge()
+const previews=new PreviewSessions(msg=>process.parentPort?.postMessage(msg))
+const browserCalls=new Map()
+setInterval(()=>previews.sweep(),30000).unref()
+process.once('exit',()=>previews.close())
+function inspectPage(url,signal,steps,widths,fileBytes){
+  return new Promise((resolve,reject)=>{
+    const request=randomBytes(16).toString('hex')
+    function finish(data){
+      signal.removeEventListener('abort',cancel)
+      clearTimeout(timer)
+      browserCalls.delete(request)
+      if(data.error)reject(Error(data.error))
+      else resolve(data.result)
+    }
+    function cancel(){finish({error:'浏览器检查已取消'})}
+    const timer=setTimeout(cancel,3000+(widths?.length||2)*(steps?.length>32?10000:7500))
+    if(signal.aborted)return cancel()
+    signal.addEventListener('abort',cancel,{once:true})
+    browserCalls.set(request,finish)
+    process.parentPort.postMessage({type:'preview-audit',request,url,steps,widths,fileBytes})
+  })
+}
+function sharedBrowser(root,run){
+  const session=previews.forTask(root,run).find(s=>s.shared)
+  if(!process.parentPort||!session?.shared||session.exited||session.cwd!==run.cwd)return
+  return args=>new Promise((resolve,reject)=>{
+    const current=previews.lookup(root,run,session.slot)
+    if(current!==session||!current.shared)throw Error('页面共享已停止。')
+    const request=randomBytes(16).toString('hex')
+    const timer=setTimeout(()=>{browserCalls.delete(request);reject(Error('浏览器操作超时。'))},12000)
+    browserCalls.set(request,data=>{
+      clearTimeout(timer)
+      browserCalls.delete(request)
+      if(data.error||session.stopped||!session.shared)reject(Error(data.error||'页面共享已停止。'))
+      else resolve(data.result)
+    })
+    process.parentPort.postMessage({type:'preview-action',id:session.id,request,args})
+  })
+}
 const runNotifyTimers = new Map()
 const projectNotifyStamp = new Map()
 function emitDesktopNotification({ title, body, root, runId, kind }) {
@@ -257,9 +375,15 @@ function checkQuotaReminders(){
   const due=Object.entries(reminders).filter(([,at])=>at<=Date.now())
   if(!due.length)return
   const commands=json(config('agents'),{})
-  for(const [id] of due)delete reminders[id]
+  const unique=new Map()
+  for(const [id] of due){
+    const key=id.startsWith('account-')?id.slice(8):directory.bindings[id]?.at(-1)?.key
+    const profile=key?Object.keys(directory.bindings).find(name=>directory.bindings[name].at(-1)?.key===key):id
+    delete reminders[id]
+    unique.set(key||id,directory.names[key]||commands[profile]?.label||profile||'Codex')
+  }
   writeConfig('quota-reminders',reminders)
-  emitDesktopNotification({title:'额度重置提醒',body:due.map(([id])=>commands[id]?.label||id).join('、')+' 已到预计重置时间，请刷新额度确认。'})
+  emitDesktopNotification({title:'额度重置提醒',body:[...unique.values()].join('、')+' 已到预计重置时间，请刷新额度确认。'})
 }
 setInterval(()=>{try{checkQuotaReminders()}catch(e){console.warn(e.message)}},30000).unref()
 function scheduleRunNotification(engine, r, status, prior) {
@@ -368,7 +492,21 @@ function saveRelay(next) {
 }
 function register(dir) {
   const root = fs.realpathSync(dir)
-  if (engines.has(root)) return root
+  // Removing a project from the sidebar keeps its engine alive. The same
+  // pathname can later refer to a newly created, empty directory.
+  const previous=engines.get(root)
+  const hidden = path.join(root, '.agent-runs')
+  const lock = path.join(hidden, 'server.lock')
+  if(previous){
+    if(fs.existsSync(hidden)&&fs.realpathSync(hidden)!==hidden)throw Error('项目记录目录不能使用链接。')
+    if(fs.lstatSync(lock,{throwIfNoEntry:false})?.isFile()&&fs.readFileSync(lock,'utf8')===String(process.pid)){
+      if(!fs.existsSync(planPath(root)))fs.writeFileSync(planPath(root),'# '+path.basename(root)+'\n\n',{flag:'wx'})
+      fs.mkdirSync(previous.dir,{recursive:true})
+      return root
+    }
+    if(previous.live.size||activePlans.has(root)||batchStatus(previous))
+      throw Error('原项目仍有运行中的任务，请先停止后再重新打开。')
+  }
   let folder = true
   try {
     if (fs.realpathSync(git(root,['rev-parse','--show-toplevel']))===root) {
@@ -377,10 +515,8 @@ function register(dir) {
       folder=false
     }
   } catch {}
-  const hidden = path.join(root, '.agent-runs')
   fs.mkdirSync(hidden, { recursive: true })
   if(fs.realpathSync(hidden)!==hidden)throw Error('项目记录目录不能使用链接。')
-  const lock = path.join(hidden, 'server.lock')
   if (fs.existsSync(lock)) {
     const pid = Number(fs.readFileSync(lock, 'utf8'))
     try {
@@ -392,7 +528,7 @@ function register(dir) {
     fs.unlinkSync(lock)
   }
   fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
-  locks.push(lock)
+  if(!locks.includes(lock))locks.push(lock)
   if (!folder) {
   const exclude = git(root, [
     'rev-parse',
@@ -411,11 +547,24 @@ function register(dir) {
     fs.writeFileSync(
       planPath(root),
       '# ' + path.basename(root) + '\n\n',
+      {flag:'wx'},
     )
   const engine = new Engine(root, notify, json(config('agents'), {}),publicRun)
+  engine.selfCheck = true
   engine.conductor = conductor
+  engine.sharedBrowser=run=>sharedBrowser(root,run)
+  if(process.parentPort)engine.checkLayout=async(_root,cwd,files,signal,steps,widths,mode)=>{
+    const result=await withAuditPage(cwd,files,(url,bytes)=>inspectPage(url,signal,steps,widths,bytes),mode)
+    for(const row of result.results||[]){
+      const {png}=row
+      delete row.png
+      if(png)row.screenshotFile=saveLayoutShot(root,png)
+    }
+    return result
+  }
   engine.suggestAdjustment = suggest
   engine.onStatusChange = (r, status, prior) => {
+    if(['discarded','merged','completed'].includes(status))previews.stopTask(root,r)
     if(!r.quotaWait)scheduleRunNotification(engine, r, status, prior)
     if(prior==='running' && ['review_ready','completed','failed','blocked'].includes(status)){
       for(const id of new Set(r.steps.map(step=>step.agent))){
@@ -426,7 +575,7 @@ function register(dir) {
   }
   engine.rules=()=>json(config('approval-rules'),{})[root]||[]
   engine.remember=rule=>writeConfig('approval-rules',{...json(config('approval-rules'),{}),[root]:[...new Set([...engine.rules(),rule])]})
-  engine.permission=()=>json(config('permissions'),{})[root]==='auto'?'auto':'default'
+  engine.permission=()=>resolveAccess(readControl,root).permission
   engine.folder = folder
   engine.projectToken = () => {
     const prefs = json(config('project-agents'), {})[root] || {}
@@ -472,9 +621,15 @@ function register(dir) {
     writeConfig('relay-settings',migrateRelay(json(config('scheduling'),{}),engine.commands,historical))
   }
   engine.scheduler.cache=quotaCache
+  engine.scheduler.bindingChanged=bindAccount
+  engine.scheduler.usageAgent=(agent,time)=>accountAt(engine,agent,time)
+  engine.scheduler.usageRevision=()=>bindingRevision
+  engine.scheduler.modelCache=modelCache
   engine.scheduler.globalHistory=since=>sharedHistory(visibleProjects()
     .filter(p=>p.root!==root).map(p=>engines.get(p.root)).filter(Boolean),since)
-  engine.scheduler.overrideHistory=since=>readRoutingOverrides(home,since)
+  engine.scheduler.learning=()=>projectLearning(engine)
+  engine.projectMemory=()=>memoryBlock(discussionsFor(root),readProjectConventions(root).text)
+  engine.discussionContext=(id,through)=>planningContext(discussionsFor(engine.root),id,through,readProjectConventions(engine.root).text)
   engine.quotaGrant=(r,value)=>{
     const grants=json(config('resume-grants'),{})
     const key=cacheId(JSON.stringify([root,r.id]))
@@ -491,7 +646,7 @@ function register(dir) {
 process.on('exit', () => {
   for (const lock of locks)
     try {
-      fs.unlinkSync(lock)
+      if(fs.readFileSync(lock,'utf8')===String(process.pid))fs.unlinkSync(lock)
     } catch {}
 })
 const routines = new Routines(()=>json(config('routines'),{}),data=>writeConfig('routines',data),notify)
@@ -503,6 +658,28 @@ routines.onNotify = ({ root, item, entry, failed }) => {
     : `定时巡检完成 · ${item?.goal?.slice(0, 32) || projName}`
   const body = (firstLine.replace(/^GOAL_MET\s*/, '') || entry?.status || '点击查看巡检报告').slice(0, 140)
   emitDesktopNotification({ title, body, root, kind: failed ? 'failed' : 'routine' })
+  if (item?.pushToDiscussion && !failed && entry?.text && !/无实质变动|暂无新增异常/.test(entry.text)) {
+    try {
+      const key = 'discussions-' + cacheId(root)
+      const db = json(config(key), { threads: [], decisions: [] })
+      let cur = db.threads.find(t => t.id === db.current && !t.hidden) || db.threads.find(t => !t.hidden)
+      if (!cur) {
+        cur = { id: randomBytes(16).toString('hex'), title: '项目对话', turns: [], updated: Date.now() }
+        db.threads.unshift(cur)
+        db.current = cur.id
+      }
+      const cleanText = String(entry.text).replace(/^GOAL_MET\s*\r?\n?/, '').trim().slice(0, 3600)
+      cur.updated = Date.now()
+      cur.turns.push({
+        question: `定时巡检报告 · ${item.goal.slice(0, 80)}`,
+        answer: cleanText,
+        link: { routine: item.id, title: item.goal.slice(0, 60) },
+        time: cur.updated,
+      })
+      writeConfig(key, db)
+      notify()
+    } catch {}
+  }
 }
 const first = register(path.resolve(process.argv[2] || process.cwd()))
 const stored = json(config('projects'), null)
@@ -519,6 +696,30 @@ const visibleProjects = () =>
   projects
     .filter((p) => engines.has(p.root))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+import {createControl,resolveAccess} from './lib/control.mjs'
+const readControl=(key,fallback={})=>json(config(key),fallback)
+const control=createControl({
+  preferences:()=>readUserPreferences(home).text||'',
+  savePreferences:text=>{
+    if(text.length>USER_PREF_CHAR_BUDGET)throw Error('个人说明已满，请到常规设置中整理。')
+    writeUserPreferences(text,home)
+  },
+  read:readControl,write:writeConfig,visible:visibleProjects,engines,
+  appearance:displaySettings,notifyAppearance:value=>process.parentPort?.postMessage({type:'appearance',...value})})
+function projectLearning(engine){
+  const prefs=engine.scheduler.settings().preferences||{}
+  if(prefs.choices===false)return []
+  const controls=json(config('learning-controls'),{}),now=Date.now()
+  const local=collectEvidence(engine.runs.values(),prefs,now)
+  const shared=visibleProjects().filter(p=>p.root!==engine.root).flatMap(({root})=>{
+    const source=controls[root]||{}
+    return collectEvidence(engines.get(root).runs.values(),prefs,now).filter(row=>{
+      const c=source[row.group]
+      return !c?.local&&!c?.muted&&row.time>(c?.since||0)
+    })
+  })
+  return learnedRules(local,shared,controls[engine.root],prefs,now)
+}
 const quotaNotices=new Map()
 function quotaNotice(root,r,title){
   const agent=r.steps[r.index].agent,key=JSON.stringify([agent,title])
@@ -552,9 +753,13 @@ function saveProjects(items) {
   projects = items
   notify()
 }
-function addProject(root) {
-  if (!projects.some((p) => p.root === root))
-    saveProjects([...projects, { root, pinned: false }])
+function addProject(root, name) {
+  const existing=projects.find(p=>p.root===root)
+  if (!existing)saveProjects([...projects,{root,pinned:false,...(name?{name}:{})}])
+  else if(name && name!==existing.name)saveProjects(projects.map(p=>p===existing?{...p,name}:p))
+}
+function projectLabel(root) {
+  return projects.find(p=>p.root===root)?.name||path.basename(root)
 }
 function resetProjectWorkspace(target) {
   const engine = engines.get(target)
@@ -628,7 +833,7 @@ function recentTasks(engines, limit = 24) {
     recent.splice(pos,0,{run,root,time})
     if (recent.length > limit) recent.pop()
   }
-  return recent.map(({run,root})=>({...publicRun(run),root,projectName:path.basename(root)}))
+  return recent.map(({run,root})=>({...publicRun(run),root,projectName:projectLabel(root)}))
 }
 import {visibleReply} from './lib/context-budget.mjs'
 function modelAssignments(r) {
@@ -707,6 +912,7 @@ function publicRun(r) {
     ),
     anchors: r.steps.map((s) => s.node.meta.run),
     steps: r.steps.length,
+    pendingQuestion: r.pendingQuestion,
     usageSummary: (() => {
       const u = summarizeMeter(r)
       return u.total ? { total: u.total, cacheHitRate: u.cacheHitRate, cacheKnown: u.cacheKnown } : null
@@ -840,6 +1046,7 @@ const assets = new Map([
   ['/results.mjs', ['../lib/results.mjs', 'text/javascript']],
   ['/local-draft.mjs', ['../lib/local-draft.mjs', 'text/javascript']],
   ['/intent.mjs', ['../lib/intent.mjs', 'text/javascript']],
+  ['/learning.mjs', ['../lib/learning.mjs', 'text/javascript']],
   ['/routing.mjs', ['../lib/routing.mjs', 'text/javascript']],
   ['/statistics.js',['statistics.js','text/javascript']],
   ['/statistics.css',['statistics.css','text/css']],
@@ -854,10 +1061,14 @@ const assets = new Map([
   ['/orchestration.css', ['orchestration.css', 'text/css']],
   ['/workspace-stage.js', ['workspace-stage.js', 'text/javascript']],
   ['/side-workbench.js', ['side-workbench.js', 'text/javascript']],
+  ['/summary-panel.js', ['summary-panel.js', 'text/javascript']],
+  ['/workbench-data.js', ['workbench-data.js', 'text/javascript']],
   ['/summary-sources.js', ['summary-sources.js', 'text/javascript']],
   ['/git-dialogs.js', ['git-dialogs.js', 'text/javascript']],
   ['/ui.js', ['ui.js', 'text/javascript']],
   ['/shortcuts.js', ['shortcuts.js', 'text/javascript']],
+  ['/workbench.css',['workbench.css','text/css']],
+  ['/side-tabs.js',['side-tabs.js','text/javascript']],
   ['/settings.js',['settings.js','text/javascript']],
   ['/locale.js',['locale.js','text/javascript']],
   ['/settings.css',['settings.css','text/css']],
@@ -868,6 +1079,10 @@ const assets = new Map([
   ['/timeline.js', ['timeline.js', 'text/javascript']],
   ['/flow.js', ['flow.js', 'text/javascript']],
   ['/flow.css', ['flow.css', 'text/css']],
+  ['/cards.js', ['cards.js', 'text/javascript']],
+  ['/cards.css', ['cards.css', 'text/css']],
+  ['/quick-search.js', ['quick-search.js', 'text/javascript']],
+  ['/capsule.mjs', ['../lib/capsule.mjs', 'text/javascript']],
   [
     '/md.js',
     [
@@ -878,10 +1093,22 @@ const assets = new Map([
   ['/math.js', ['../node_modules/katex/dist/katex.min.js', 'text/javascript']],
   ['/math.css', ['../node_modules/katex/dist/katex.min.css', 'text/css']],
   ['/materials.js', ['materials.js', 'text/javascript']],
+  ['/schedule.js', ['schedule.js', 'text/javascript']],
   ['/routines.js', ['routines.js', 'text/javascript']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/structure.js', ['structure.js', 'text/javascript']],
   ['/editor.js', ['editor.js', 'text/javascript']],
+  ['/task-overview.js',['task-overview.js','text/javascript']],
+  ['/task-data.js',['task-data.js','text/javascript']],
+  ['/control.js',['control.js','text/javascript']],
+  ['/project-tasks.js',['project-tasks.js','text/javascript']],
+  ['/discussion.js',['discussion.js','text/javascript']],
+  ['/discussion.css',['discussion.css','text/css']],
+  ['/annotations.js',['annotations.js','text/javascript']],
+  ['/control.css',['control.css','text/css']],
+  ['/diagnostics.js',['diagnostics.js','text/javascript']],
+  ['/run-inspect.js',['run-inspect.js','text/javascript']],
+  ['/tasks.css',['tasks.css','text/css']],
   ['/plan-draft.js', ['plan-draft.js', 'text/javascript']],
   ['/agents.js', ['agents.js', 'text/javascript']],
   ['/mentions.js', ['mentions.js', 'text/javascript']],
@@ -938,7 +1165,7 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'",
+      "default-src 'self'; frame-src 'self'"+(process.parentPort?"":" http://127.0.0.1:*")+"; img-src 'self' data:; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'",
     )
     if (req.method === 'GET' && assets.has(url.pathname)) {
       const [file, type] = assets.get(url.pathname)
@@ -1011,7 +1238,7 @@ const server = http.createServer(async (req, res) => {
         return
       }
       const target = path.join(proj, '.agent-runs', 'previews', file)
-      if (!fs.existsSync(target)) {
+      if (!fs.existsSync(target)||fs.realpathSync(target)!==target||!fs.lstatSync(target).isFile()||fs.lstatSync(target).nlink!==1) {
         res.statusCode = 404
         res.end('Not found')
         return
@@ -1021,63 +1248,9 @@ const server = http.createServer(async (req, res) => {
       res.end(fs.readFileSync(target))
       return
     }
-    if (req.method === 'GET' && url.pathname.startsWith('/preview-static/')) {
-      const segs = url.pathname.slice('/preview-static/'.length).split('/')
-      const tok = segs.shift()
-      const idx = Number(segs.shift())
-      const roots = [...engines.keys()]
-      const proj = Number.isInteger(idx) ? roots[idx] : ''
-      if (tok !== token || !proj) {
-        res.statusCode = 403
-        res.end('Forbidden')
-        return
-      }
-      const rel = decodeURIComponent(segs.join('/')) || 'index.html'
-      const baseDir = fs.realpathSync(proj)
-      const full = path.resolve(baseDir, rel)
-      let real
-      try {
-        real = fs.realpathSync(full)
-      } catch {
-        res.statusCode = 404
-        res.end('Not found')
-        return
-      }
-      if (!real.startsWith(baseDir + path.sep) && real !== baseDir) {
-        res.statusCode = 403
-        res.end('Forbidden')
-        return
-      }
-      if (!fs.statSync(real).isFile()) {
-        res.statusCode = 404
-        res.end('Not found')
-        return
-      }
-      const ext = path.extname(real).toLowerCase()
-      const mime =
-        {
-          '.html': 'text/html; charset=utf-8',
-          '.htm': 'text/html; charset=utf-8',
-          '.css': 'text/css; charset=utf-8',
-          '.js': 'text/javascript; charset=utf-8',
-          '.mjs': 'text/javascript; charset=utf-8',
-          '.json': 'application/json; charset=utf-8',
-          '.svg': 'image/svg+xml',
-          '.png': 'image/png',
-          '.jpg': 'image/jpeg',
-          '.jpeg': 'image/jpeg',
-          '.webp': 'image/webp',
-          '.ico': 'image/x-icon',
-          '.woff2': 'font/woff2',
-        }[ext] || 'application/octet-stream'
-      res.setHeader('Content-Type', mime)
-      res.setHeader('Cache-Control', 'no-store')
-      res.end(fs.readFileSync(real))
-      return
-    }
     if (req.method !== 'POST' || req.headers['x-fugue-token'] !== token)
       throw Error('请重新打开本地 Fugue 页面。')
-    if (['/log-preview', '/log-import'].includes(url.pathname)) {
+    if (['/log-preview', '/log-import','/log-stage'].includes(url.pathname)) {
       const root = decodeURIComponent(req.headers['x-fugue-project'] || '')
       if (!engines.has(root)) throw Error('项目未注册。')
       req.setEncoding('utf8')
@@ -1088,9 +1261,11 @@ const server = http.createServer(async (req, res) => {
               title: chat.title,
               provider: chat.provider,
               count: chat.messages.length,
-              messages: chat.messages.slice(0, 6),
+              brief:sessionBrief(chat,root),messages: chat.messages.slice(-6),
             }
-          : { id: importChat(root, chat, false) }
+          : url.pathname==='/log-stage'
+            ? {id:saveChatRecord(root,chat),title:chat.title,provider:chat.provider,rounds:sessionBrief(chat,root).rounds}
+            : { id: importChat(root, chat, false) }
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.end(JSON.stringify(out))
       if (out.id) notify()
@@ -1102,7 +1277,7 @@ const server = http.createServer(async (req, res) => {
       body += chunk
       if (
         body.length >
-        (['/chat-preview', '/chat-import'].includes(url.pathname) ? 52e6 : 8e6)
+        (['/chat-preview', '/chat-import','/chat-stage'].includes(url.pathname) ? 52e6 : 8e6)
       )
         throw Error('请求过大。')
     }
@@ -1116,20 +1291,67 @@ const server = http.createServer(async (req, res) => {
       engine = engines.get(root)
     if (!engine) throw Error('项目未注册。')
     let out = {}
-    if(url.pathname==='/sidebar-tasks'){
+    if(url.pathname==='/chat-asset'){
+      const match=/^\/fugue-(shot|file)\/([a-f0-9-]{36})\/(.+)$/i.exec(b.ref||'')
+      if(!match)throw Error('无效的成果引用')
+      const [,kind,id,file]=match
+      const owner=visible.find(p=>(b.overview||p.root===root)&&engines.get(p.root).runs.has(id))
+      const run=owner&&engines.get(owner.root).runs.get(id)
+      if(!run||run.status==='discarded')throw Error('任务已不可用')
+      if(kind==='shot'){
+        if(!hasShot(run,file))throw Error('截图已不可用')
+        out={src:'/preview-shot?t='+encodeURIComponent(token)+'&root='+encodeURIComponent(owner.root)+'&file='+file}
+      }else{
+        const name=decodeURIComponent(file)
+        if(!run.files?.includes(name))throw Error('文件不在任务交付列表中')
+        out={root:owner.root,id,path:name}
+      }
+    }else if(url.pathname==='/control')out=await control(b,engine)
+    else if(url.pathname==='/discussion'){
+      out=await discuss(engine,b)
+      if(b.op==='resume'&&b.continuous&&out.thread){
+        const revision=cacheId(JSON.stringify(out.thread))
+        out=b.revision===revision?{revision}:{...out,revision}
+      }
+      if(out.link||b.op==='memory'||out.thread?.turns?.at(-1)?.memory&&b.op==='message')notify()
+    }
+    else if(url.pathname==='/workbench'){
+      const name='workbench-'+cacheId(root)
+      out=json(config(name),{})
+      if(b.kind){
+        out=updateWorkbench(out,b,engine.runs)
+        writeConfig(name,out)
+      }
+    }else if(url.pathname==='/project-outputs'){
+      const seen=new Set()
+      out=[]
+      for(const r of [...engine.runs.values()].sort((a,b)=>runTime(b)-runTime(a))){
+        if(!r.artifacts?.length||r.restored)continue
+        for(const item of r.artifacts){
+          if(seen.has(item.name))continue
+          seen.add(item.name)
+          const file=describeOutput(root,item)
+          const valid=!r.buildBlocked&&['completed','merged','review_ready'].includes(r.status)
+          out.push({id:r.id,name:file.outputName||file.name,state:valid?file.state:'expired'})
+        }
+        if(out.length>=40)break
+      }
+    }else if(url.pathname==='/sidebar-tasks'){
       const query=String(b.query||'').trim().toLocaleLowerCase().slice(0,200)
-      const projects=query?visible.map(p=>p.root):[root]
+      const projects=query||b.hub?visible.map(p=>p.root):[root]
       const rows=[]
       for(const project of projects){
         const source=engines.get(project)
         if(!source)continue
         let nodes
-        try{nodes=readPlan(project).nodes}catch{continue}
+        try{nodes=readPlan(project).nodes}catch{if(!b.hub)continue;nodes=[]}
         const archived=new Set(nodes.filter(n=>n.meta.archived==='1').map(n=>n.meta.uid).filter(Boolean))
         const archivedRuns=new Set(nodes.filter(n=>n.meta.archived==='1').map(n=>n.meta.run))
+        if(b.hub&&activePlans.get(project)?.auto)rows.push({root:project,title:activePlans.get(project).title,status:'planning',updated:Date.now()})
         const seen=new Set()
+        const rank=r=>['running','starting'].includes(r.status)?0:['needs_approval','blocked','interrupted','review_ready','failed'].includes(r.status)?1:2
         const sorted=[...source.runs.values()].filter(r=>r.status!=='discarded')
-          .sort((a,b)=>Number(b.status==='running')-Number(a.status==='running')||runTime(b)-runTime(a))
+          .sort((a,b)=>rank(a)-rank(b)||runTime(b)-runTime(a))
         for(const r of sorted){
           const cached=overview(r)
           const goal=cached?indexedGoal(r):r.steps?.[0]?.goal
@@ -1137,21 +1359,45 @@ const server = http.createServer(async (req, res) => {
           const caption=cached?cached.goalCaption:r.steps?.[r.index]?.goalCaption
           if(query&&![caption,r.goalTitle,r.title].some(t=>t?.toLocaleLowerCase().includes(query))&&
             !r.snapshots?.some(t=>[t.user,t.reply].some(v=>typeof v==='string'&&v.toLocaleLowerCase().includes(query))))continue
-          if(goal&&seen.has(goal))continue
+          if(goal&&seen.has(goal)&&!(b.hub&&['running','starting','needs_approval'].includes(r.status)))continue
           if(goal)seen.add(goal)
           rows.push({root:project,id:r.id,title:caption||r.goalTitle||r.title,status:r.status,
+            approval:b.hub&&r.status==='needs_approval'&&r.approval?{command:r.approval.command,protocol:r.approval.protocol,host:r.approval.host,reason:r.approval.reason,cwd:r.approval.cwd,nonce:r.approval.nonce,session:r.approval.session,rule:!!r.approval.rule}:undefined,
             quotaWait:r.quotaWait,agent:cached?.agent||r.steps[r.index].agent,updated:runTime(r),hasChanges:!!r.files?.length})
           if(rows.length>=(query?100:b.all?Infinity:6))break
         }
         if(query&&rows.length>=100)break
       }
       out={rows}
+    }else if(url.pathname==='/search-memory'){
+      const query=String(b.query||'').trim().slice(0,200)
+      const targets=b.all?visible.map(p=>p.root):(root?[root,...visible.map(p=>p.root).filter(r=>r!==root)]:visible.map(p=>p.root))
+      const rows=[]
+      for(const project of targets){
+        for(const e of searchEpisodicMemory(project,query,{limit:query?6:4})){
+          rows.push({root:project,id:e.id,kind:e.kind,title:e.title||'',summary:e.summary||'',tags:e.tags||[],runId:e.runId||'',updated:e.updated||e.created||0})
+        }
+        if(rows.length>=30)break
+      }
+      rows.sort((a,b)=>(b.updated||0)-(a.updated||0))
+      out={rows:rows.slice(0,24)}
     }else if (url.pathname === '/routine'){
       out=routines.change(engine,b)
       if(b.op==='now')setImmediate(runDue)
+    }else if(url.pathname==='/summary-attachments'){
+      const run=engine.runs.get(b.id)
+      const turn=Number.isSafeInteger(b.snapshotIndex)&&run?.snapshots?.[b.snapshotIndex]
+      out=[]
+      if(turn?.attachmentSet){
+        // Old tasks can outlive their local attachment cache.
+        try{out=engine.materials.snapshot(turn.attachmentSet)}catch{}
+      }
     }else if (url.pathname === '/materials') out=engine.materials.store(b.files,b.previous)
     else if (url.pathname === '/state') {
       const plan = readPlan(root)
+      const conventions=readProjectConventions(root)
+      const rulesInfo=projectRules(root)
+      const localNotes=discussionsFor(root)?.decisions||[]
       if(!engine.warmedAt || Date.now()-engine.warmedAt>60000){
         engine.warmedAt=Date.now()
         setImmediate(()=>{
@@ -1167,7 +1413,7 @@ const server = http.createServer(async (req, res) => {
       const allRoutines = visible
         .map((p) => ({
           root: p.root,
-          name: p.name,
+          name: p.name||path.basename(p.root),
           items: (rawRoutines[p.root] || []).map((x) => ({ ...x, running: routines.running.has(x.id) })),
         }))
         .filter((g) => g.items.length > 0)
@@ -1187,7 +1433,7 @@ const server = http.createServer(async (req, res) => {
         reviewAgents: engine
           .agentNames()
           .filter((a) => supportsReadOnly(agentConfig(a, engine.commands).protocol)),
-        modelOptions: modelOptions(engine.commands),
+        modelOptions: engine.scheduler.displayOptions(),
         agentCapabilities: Object.fromEntries(
           engine.agentNames().map((id) => {
             const cfg = agentConfig(id, engine.commands)
@@ -1196,32 +1442,38 @@ const server = http.createServer(async (req, res) => {
           }),
         ),
         folder: engine.folder,
-        projectRules: projectRules(root).files,
+        projectRules: rulesInfo.files,
+        ruleBudget: { usedChars: rulesInfo.usedChars, totalBudget: rulesInfo.totalBudget, anyTruncated: rulesInfo.anyTruncated },
+        projectMemory:localNotes.map(d=>d.text).join('\n'),
+        localNotes:localNotes.map(({id,text})=>({id,text,match:ruleMatch(conventions.text,text)})),
         userPreferences: {
           ...readUserPreferences(home),
           presets: USER_PRESETS,
           charBudget: USER_PREF_CHAR_BUDGET,
         },
         projectConventions: {
-          ...readProjectConventions(root),
+          ...conventions,
+          storage: projectInstructionStorage(root),
           presets: PROJECT_PRESETS,
         },
+        memoryOverview: memoryOverview(root, home, localNotes),
         modelDomains: MODEL_DOMAINS,
         modelProfiles: (() => {
           const prefs = engine.scheduler.settings().preferences || {}
           const ownerId = agentOf(engine.projectToken(), engine.commands)
           const res = engine.scheduler.resources(ownerId, true)
-          const ov = prefs.history === false ? [] : readRoutingOverrides(home, prefs.since || 0)
-          return buildModelProfiles(res, prefs, ov)
+          return buildModelProfiles(res, prefs)
         })(),
         localPlan:planPath(root)!==path.join(root,'PLAN.md'),
         scheduling: engine.scheduler.settings(),
+        learning:engine.scheduler.learning(),
+        learningReport:learningReport(engine.runs.values(),engine.scheduler.settings().preferences),
         relayHoursConflict: globalRelay().hoursConflict,
         planning:activePlans.get(root)?.auto ? {
           title:activePlans.get(root).title,id:activePlans.get(root).id,phase:activePlans.get(root).phase
         }:null,
         routingOwner:agentOf(engine.projectToken(),engine.commands),
-        permission: engine.permission(),
+        ...resolveAccess(readControl,root),bindingRevision,
         enterSaves: keyboardSettings().enterSaves,
         keyboard: keyboardSettings(),
         notifications: notificationSettings(),
@@ -1265,7 +1517,7 @@ const server = http.createServer(async (req, res) => {
                 'failed',
               ].includes(r.status),
             )
-            .map((r) => ({ ...publicRun(r), root, projectName: root.split(/[\\/]/).at(-1) })),
+            .map((r) => ({ ...publicRun(r), root, projectName: projectLabel(root) })),
         ),
         globalRecent: recentTasks(engines),
       }
@@ -1302,7 +1554,8 @@ const server = http.createServer(async (req, res) => {
         profileDir=fs.realpathSync(autoDir)
       }
       const base=commands[protocol]
-      const entry={command:(typeof base==='string'?base:base?.command)||checkAgent(protocol,commands).file,
+      const command=profileCommand(protocol,commands)
+      const entry={command,
         ...(keyProfile?{keyProfile:true,region}:browserProfile?{browserProfile:true,region}:{}),
         args:base?.args||[],transport:base?.transport,protocol,profileDir,label}
       pendingProfiles.set(id,{entry,root,dir})
@@ -1310,8 +1563,11 @@ const server = http.createServer(async (req, res) => {
     } else if(url.pathname==='/quota-reminder'){
       if(!engine.agentNames().includes(b.agent))throw Error('找不到账号')
       const reminders=json(config('quota-reminders'),{})
-      if(b.at===null)delete reminders[b.agent]
-      else if(Number.isFinite(b.at)&&b.at>Date.now())reminders[b.agent]=b.at
+      for(const id of engine.scheduler.members(b.agent))delete reminders[id]
+      const key=engine.scheduler.accountKey(b.agent)
+      const slot=key?'account-'+key:b.agent
+      if(b.at===null)delete reminders[slot]
+      else if(Number.isFinite(b.at)&&b.at>Date.now())reminders[slot]=b.at
       else throw Error('重置时间已变化，请刷新额度')
       writeConfig('quota-reminders',reminders)
       out={ok:true}
@@ -1327,6 +1583,17 @@ const server = http.createServer(async (req, res) => {
         else delete policy.default
       }
       engine.scheduler.save({...prefs,accountPolicy:{...prefs.accountPolicy,[family]:policy}})
+      out={ok:true}
+      notify()
+    } else if(url.pathname==='/account-name'){
+      if(!engine.agentNames().includes(b.agent))throw Error('找不到账号')
+      const key=engine.scheduler.accountKey(b.agent)
+      const name=String(b.name??'').trim()
+      if(!key)throw Error('请先同步账号身份')
+      if(name.length>24||/[\r\n]/.test(name))throw Error('备注最多 24 字')
+      if(name)directory.names[key]=name
+      else delete directory.names[key]
+      writeConfig('account-directory',directory)
       out={ok:true}
       notify()
     } else if(url.pathname==='/rename-profile'){
@@ -1390,6 +1657,7 @@ const server = http.createServer(async (req, res) => {
       const commands=json(config('agents'),{})
       if(pending)commands[id]=pending.entry
       const launch=url.pathname==='/login-profile'
+      if(launch&&!checkAgent(id,commands).file)await refreshSearchPath(true)
       const {protocol,file}=checkAgent(id,commands,launch)
       const cfg=agentConfig(id,commands)
       if(protocol==='cursoragent'&&grokBinary(file))delete cfg.env.CURSOR_API_KEY
@@ -1410,6 +1678,13 @@ const server = http.createServer(async (req, res) => {
           const interactive=protocol==='pi'||protocol==='opencode'
           const child=interactive?launchLogin(file,[...cfg.prefix,...args],{cwd,env:cfg.env}):
             launchCommand(file,[...cfg.prefix,...args],{cwd,env:cfg.env,detached:true,stdio:'ignore',windowsHide:false})
+          if(protocol==='codex'){
+            // login status may still report the previous account while the browser is open.
+            codexLogins.set(id,child)
+            const done=()=>{if(codexLogins.get(id)===child)codexLogins.delete(id)}
+            child.once('error',done)
+            child.once('exit',done)
+          }
           child.once('error',e=>reject(Error('无法启动登录程序（'+e.code+'），请检查安装位置。')))
           if(interactive&&process.platform==='win32')
             child.once('exit',code=>code===0?resolve():reject(Error('无法打开登录窗口，请检查 CLI 安装位置。')))
@@ -1418,13 +1693,43 @@ const server = http.createServer(async (req, res) => {
         out={ok:true}
       }else{
         let keyLogin=!!commands[id]?.keyProfile || !!cfg.env?.[profileKeys.get(protocol)]
-        if(commands[id]?.keyProfile)out={status:file&&profileSecret(protocol,commands[id].profileDir,file)?'ready':'signed-out'}
+        if(protocol==='codex'&&codexLogins.has(id))out={status:'pending'}
+        else if(commands[id]?.keyProfile)out={status:file&&profileSecret(protocol,commands[id].profileDir,file)?'ready':'signed-out'}
         else if(file&&protocol==='codebuddy'){
           const job=buddyLogins.get(id)
           out=job?{...job}:await buddyIdentity(identity)
           if(job&&out.status!=='pending')buddyLogins.delete(id)
         }else if(file&&protocol==='cursoragent')out=await cursorIdentity(identity)
         else out={status:await loginStatus(identity,()=>{keyLogin=true})}
+        let verified, duplicate
+        if(out.status==='ready' && protocol==='codex' && !keyLogin && (pending||b.afterLogin===true)){
+          // Never register a second login before checking the actual provider identity.
+          const existing=engine.agentNames().filter(other=>other!==id && (commands[other]?.protocol||other)==='codex')
+          const trusted=new Set([...engine.scheduler.ids(agentOf(engine.projectToken(),engine.commands)),...engine.scheduler.relayIds()])
+          const [reading]=await Promise.all([
+            Promise.resolve(readLimits(id,commands,root)).catch(()=>null),
+            ...existing.filter(other=>(trusted.has(other)||engine.scheduler.canWarm(other)) &&
+              (!b.resolution || engine.scheduler.needsReading(other)))
+              .map(other=>engine.scheduler.probe(other).catch(()=>{}))
+          ])
+          verified=reading
+          const key=accountKey(reading)
+          if(reading?.login==='signed-out')out.status='signed-out'
+          if(key)duplicate=engine.agentNames().find(other=>other!==id && engine.scheduler.accountKey(other)===key)
+          if(pending && pendingProfiles.get(id)!==pending)throw Error('添加流程已结束，请刷新。')
+          if(pending && out.status==='ready' && !key && b.resolution!=='unverified' && b.resolution!=='existing'){
+            out={status:'unverified'}
+          }
+          if(pending && b.resolution==='existing' && (!duplicate || duplicate!==pending.duplicate))
+            throw Error('登录身份已变化，请重新核对账号。')
+          if(pending && duplicate && (b.resolution!=='keep'||duplicate!==pending.duplicate)){
+            pending.duplicate=duplicate
+            if(b.resolution==='existing'){
+              pendingProfiles.delete(id)
+              out={status:'existing',agent:duplicate}
+            }else out={status:'duplicate',agent:duplicate}
+          }
+        }
         if(pending&&out.status==='ready'&&pendingProfiles.get(id)===pending){
           const latest=json(config('agents'),{})
           if(Object.values(latest).some(c=>c?.label===pending.entry.label||c?.profileDir===pending.entry.profileDir))
@@ -1436,6 +1741,7 @@ const server = http.createServer(async (req, res) => {
           notify()
         }
         if(out.status!=='pending'&&engine.agentNames().includes(id)){
+          if(verified && out.status==='ready')engine.scheduler.observe(id,verified)
           engine.scheduler.loginState(id,out.status)
           if(out.status==='ready'){
             const plan=out.plan||(keyLogin?'API Key':null)
@@ -1443,12 +1749,15 @@ const server = http.createServer(async (req, res) => {
             if(email||plan)engine.scheduler.recordMeta(id,{email,plan})
           }
           if(out.status==='ready'&&(pending||b.afterLogin===true)){
-            const changed=engine.scheduler.setRelay(id,!keyLogin,true)
+            const enable=!keyLogin&&!duplicate&&(protocol!=='codex'||!!accountKey(verified))
+            if(duplicate)out.shared=true
+            if(protocol==='codex'&&!keyLogin&&!accountKey(verified))out.unverified=true
+            const changed=engine.scheduler.setRelay(id,enable,true)
             if(changed){
-              out.relayEnabled=!keyLogin
+              out.relayEnabled=enable
               notify()
             }
-            engine.scheduler.probe(id).catch(()=>{})
+            if(!verified?.accountId)engine.scheduler.probe(id).catch(()=>{})
           }
         }
       }
@@ -1474,6 +1783,7 @@ const server = http.createServer(async (req, res) => {
       if (b.refresh)
         for (const instance of engines.values())
           instance.commands = json(config('agents'), {})
+      if(b.refresh&&!checkAgent(b.agent,engine.commands).file)await refreshSearchPath(true)
       out = checkAgent(b.agent, engine.commands, !!b.refresh)
       out.disabledSkills=disabledSkills(b.agent,home)
       const source=out.protocol==='cursoragent'&&grokBinary(out.file)?'grok':out.protocol
@@ -1504,8 +1814,10 @@ const server = http.createServer(async (req, res) => {
       if(!path.isAbsolute(b.path))throw Error('请选择本地文件夹。')
       const dir=fs.realpathSync(b.path)
       if(!fs.statSync(dir).isDirectory()||dir===path.parse(dir).root||dir===os.homedir())throw Error('请选择具体的项目文件夹。')
+      const name=String(b.name||'').trim()
+      if(name.length>100||/[\x00-\x1f]/.test(name))throw Error('请输入有效的项目名称。')
       out.root = register(dir)
-      addProject(out.root)
+      addProject(out.root,name)
     } else if (url.pathname === '/git-init') {
       out=initRepository(root,{initialCommit:b.initialCommit===true})
       if(out.committed&&out.sha&&engine.folder)engine.folder=false
@@ -1627,7 +1939,8 @@ const server = http.createServer(async (req, res) => {
     } else if(url.pathname==='/pending'){
       out=pendingGoal(root,b.id,b.draft)
     } else if(url.pathname==='/manage-goals'){
-      manageGoals(root,b)
+      if(b.action==='archive')archiveCompleted(root,b,engine.runs)
+      else manageGoals(root,b)
       notify()
       out={ok:true}
     } else if (url.pathname === '/fork-run') {
@@ -1666,40 +1979,52 @@ const server = http.createServer(async (req, res) => {
       })
       notify()
       out = publicRun(started)
-    } else if (url.pathname === '/preview-info') {
-      const info = await detectPreviewInfo(root, b.files || [])
-      const idx = [...engines.keys()].indexOf(root)
-      const staticPrefix = idx >= 0 ? `/preview-static/${token}/${idx}/` : ''
-      out = {
-        ...info,
-        staticUrls: info.htmlEntries.map((rel) => ({
-          path: rel,
-          url: staticPrefix + rel.split('/').map(encodeURIComponent).join('/'),
-        })),
+    } else if (['/preview-info','/preview-start','/preview-stop','/preview-share','/preview-ping','/browser-verify'].includes(url.pathname)) {
+      const run=b.id?engine.runs.get(b.id):null
+      if(b.id&&!run)throw Error('未找到任务。')
+      const key=previews.key(root,run,b.slot)
+      if(url.pathname==='/preview-info')out=await previews.info(root,run,b.slot)
+      else if(url.pathname==='/preview-start'){
+        out=await previews.open(root,run,b,'http://'+host)
+      }else{
+        const s=previews.lookup(root,run,b.slot)
+        if(!s||s.id!==b.session)throw Error('预览已结束，请重新打开。')
+        if(url.pathname==='/preview-stop')previews.stop(key)
+        else if(url.pathname==='/preview-share'){
+          if(!process.parentPort||!run)throw Error('请在桌面任务中使用。')
+          if(b.shared===true&&(s.cwd!==run.cwd||run.direct||run.fullAccess||run.interactive||run.readOnlyRun||run.build||
+             ['merged','completed','discarded'].includes(run.status)))throw Error('只能共享当前可编辑任务的隔离页面。')
+          if(b.shared===true)for(const other of previews.forTask(root,run))other.shared=false
+          s.shared=b.shared===true
+          out={shared:s.shared}
+        }else if(url.pathname==='/preview-ping')out=previews.describe(s)
+        else{
+          const target=new URL(b.url||s.url,s.url)
+          if(target.protocol!=='http:'||target.origin!==new URL(s.url).origin||target.username||target.password)throw Error('地址不属于此任务。')
+          const width=Math.max(320,Math.min(1920,Number(b.width)||1280))
+          const height=Math.max(480,Math.min(1440,Number(b.height)||800))
+          const result=await runBrowserVerify({root,url:target.href,width,height})
+          out={...result,screenshotUrl:'/preview-shot?t='+encodeURIComponent(token)+'&root='+encodeURIComponent(root)+'&file='+result.screenshotFile}
+        }
       }
-    } else if (url.pathname === '/browser-verify') {
-      const rawUrl = String(b.url || '').trim()
-      const targetUrl = rawUrl.startsWith('/')
-        ? `http://${req.headers.host}${rawUrl}`
-        : rawUrl
-      const width = Math.max(320, Math.min(1920, Number(b.width) || 1280))
-      const height = Math.max(480, Math.min(1440, Number(b.height) || 800))
-      const result = await runBrowserVerify({ root, url: targetUrl, width, height, token })
-      out = {
-        ...result,
-        screenshotUrl:
-          '/preview-shot?t=' +
-          encodeURIComponent(token) +
-          '&root=' +
-          encodeURIComponent(root) +
-          '&file=' +
-          encodeURIComponent(result.screenshotFile),
-      }
+    } else if (url.pathname === '/model-catalog') {
+      out=engine.scheduler.displayOptions()
     } else if (url.pathname === '/models') {
       if (!engine.agentNames().includes(b.agent)) throw Error('未知账号')
-      const models = engine.scheduler.cachedModels(b.agent)
-      out = process.platform === 'win32' && !b.refresh
-        ? models : await engine.scheduler.discover(b.agent,b.refresh===true)
+      const tool=checkAgent(b.agent,engine.commands,!!b.refresh)
+      const cached=engine.scheduler.cachedModels(b.agent)
+      if(!tool.available)out={models:[],source:'unavailable',reason:'not_found'}
+      else if(b.refresh || !cached.models.length && !cached.reason)
+        out=await engine.scheduler.discover(b.agent,b.refresh===true)
+      else {
+        out=cached
+        if(cached.source==='snapshot')engine.scheduler.discover(b.agent).catch(()=>{})
+      }
+      // A CLI-only provider has an actual implicit model. Failed discovery does not.
+      if(engine.scheduler.cachedModels(b.agent).reason==='sign_in'&&tool.available)
+        out={models:[],source:'unavailable',reason:'sign_in'}
+      if(tool.available&&!discoverable(tool.protocol)&&!out.models.length&&out.reason!=='sign_in')
+        out={...out,cliDefault:true}
     } else if (url.pathname === '/model-preference') {
       if (!engine.agentNames().includes(b.agent)) throw Error('未知的 Agent。')
       const model = b.model
@@ -1725,7 +2050,7 @@ const server = http.createServer(async (req, res) => {
     } else if(url.pathname==='/statistics'){
       const targets=[...new Set([...visible.map(p=>engines.get(p.root)),engine])].filter(Boolean)
       const now=new Date()
-      const projects=targets.map(instance=>({root:instance.root,name:path.basename(instance.root)}))
+      const projects=targets.map(instance=>({root:instance.root,name:projectLabel(instance.root)}))
       const rows=[],older=[],deliveries=[]
       for(const instance of targets){
         const result=statistics([instance],now)
@@ -1736,7 +2061,7 @@ const server = http.createServer(async (req, res) => {
           const reworkCount=(run.snapshots||[]).filter(t=>t.rework).length
           deliveries.push({
             project:instance.root,
-            agent:run.steps?.[0]?.agent||run.agent||'unknown',
+            agent:accountAt(instance,run.steps?.[0]?.agent||run.agent||'unknown',run.created||run.updated),
             time:run.deliveredAt||run.updated||run.created||0,
             durationMs:run.activeMs||0,
             firstPass:reworkCount===0&&!run.conflict,
@@ -1748,7 +2073,8 @@ const server = http.createServer(async (req, res) => {
       const start=new Date()
       start.setHours(0,0,0,0)
       start.setDate(start.getDate()-([1,7,30].includes(b.days)?b.days:7)+1)
-      out=engine.scheduler.summary(Number.isFinite(b.start)?b.start:+start,'compact',null,{agent:b.agent,model:b.model,end:b.end})
+      const agents=Array.isArray(b.agents)?new Set(b.agents.filter(id=>typeof id==='string')):null
+      out=engine.scheduler.summary(Number.isFinite(b.start)?b.start:+start,'compact',null,{agent:b.agent,agents,model:b.model,end:b.end})
     } else if(url.pathname==='/task-usage'){
       if(![b.id,b.runId].some(x=>typeof x==='string'&&x))throw Error('缺少任务编号')
       const [group]=engine.scheduler.summary(0,'compact',null,{id:b.id,runId:b.runId}).groups
@@ -1783,7 +2109,7 @@ const server = http.createServer(async (req, res) => {
       const pool = new Set([...engine.scheduler.ids(owner),...engine.scheduler.relayIds()])
       if(b.refresh){
         if(!engine.agentNames().includes(b.refresh))throw Error('未知账号')
-        if(b.background&&engine.commands[b.refresh]&&!pool.has(b.refresh))throw Error('请手动刷新自定义账号。')
+        if(b.background&&!pool.has(b.refresh)&&!engine.scheduler.canWarm(b.refresh))throw Error('请手动刷新自定义账号。')
         if(!b.background || engine.scheduler.needsReading(b.refresh)) await engine.scheduler.probe(b.refresh,!b.background)
       }
       const resources=engine.scheduler.resources(owner,true,true).map(({agent,protocol,installed,login,cached,windows,plan,unavailable,sharedWith})=>{
@@ -1793,13 +2119,24 @@ const server = http.createServer(async (req, res) => {
         return {
           agent,protocol,available:installed,installed,login,windows,plan:displayPlan,email,
           region:cmd?.region||null,cached,unavailable,sharedWith,custom:!!cmd,
-          autoRefresh: (!cmd || pool.has(agent)) && engine.scheduler.needsReading(agent),
+          canCheckLogin:!cmd || pool.has(agent) || engine.scheduler.canWarm(agent),
+          verifiedAccount:!!engine.scheduler.accountKey(agent),
+          nickname:directory.names[engine.scheduler.accountKey(agent)]||'',
+          aliases:engine.scheduler.members(agent).filter(other=>other!==agent),
+          autoRefresh: (pool.has(agent) || engine.scheduler.canWarm(agent)) && engine.scheduler.needsReading(agent),
         }
       })
+      const reminders=json(config('quota-reminders'),{})
+      for(const r of resources){
+        const key=engine.scheduler.accountKey(r.agent)
+        r.reminder=(key&&reminders['account-'+key])||reminders[r.agent]||null
+      }
       if(!b.readingsOnly&&!b.background){
         const totals=new Map()
-        engine.scheduler.summary(Date.now()-7*86400000,false,turn=>{
-          for(const meter of turn.meter||[])if(Number.isFinite(meter.total))totals.set(turn.agent,(totals.get(turn.agent)||0)+meter.total)
+        for(const instance of new Set([...visible.map(p=>engines.get(p.root)),engine].filter(Boolean)))
+          instance.scheduler.summary(Date.now()-7*86400000,false,turn=>{
+          const id=accountAt(instance,turn.agent,turn.time)
+          for(const meter of turn.meter||[])if(Number.isFinite(meter.total))totals.set(id,(totals.get(id)||0)+meter.total)
         })
         for(const r of resources){
           r.waiting=[...engine.runs.values()].filter(x=>x.quotaWait&&x.steps[x.index].agent===r.agent)
@@ -1809,25 +2146,30 @@ const server = http.createServer(async (req, res) => {
           r.family=accountFamily(r.agent,engine.commands)
         }
       }
-      out=b.readingsOnly||b.background?{resources}:{resources,owner,relayReview:globalRelay().pending,reminders:json(config('quota-reminders'),{}),settings:engine.scheduler.settings()}
+      out=b.readingsOnly||b.background?{resources,bindingRevision}:{resources,bindingRevision,owner,relayReview:globalRelay().pending,
+        reminders:Object.fromEntries(resources.filter(r=>r.reminder).map(r=>[r.agent,r.reminder])),settings:engine.scheduler.settings()}
     } else if(url.pathname==='/planner-models'){
       if(!engine.agentNames().includes(b.agent))throw Error('未知的 Agent。')
-      const cached = !b.refresh && engine.scheduler.hasCache(b.agent)
-      if (b.refresh || process.platform !== 'win32') {
-        if (cached) engine.scheduler.refresh(b.agent, false, true).catch(() => {})
-        else await engine.scheduler.refresh(b.agent, !!b.refresh, true)
-      }
+      const cached=engine.scheduler.cachedModels(b.agent)
+      let result
+      if (b.refresh) await engine.scheduler.refresh(b.agent,true,true)
+      else if (!cached.models.length&&!cached.reason) result=await engine.scheduler.discover(b.agent)
+      else if (cached.source==='snapshot') engine.scheduler.discover(b.agent).catch(()=>{})
       const [resource]=engine.scheduler.resources(b.agent)
+      const display=engine.scheduler.cachedModels(b.agent)
+      if(!resource.models.length&&display.source==='snapshot')
+        resource.models=display.models.map(m=>m.id)
       const allowed=new Set(catalog([resource],!!b.vision).map(x=>x.model))
       const q=quotaOf(resource,Date.now())
-      const options=modelOptions(engine.commands)[b.agent]
+      const options=display
       const labels=new Map((options?.models||[]).map(m=>[m.id,m.label||m.id]))
       out={
-        needsRefresh:process.platform==='win32' && !resource.models.length && !b.refresh,
+        reason:!resource.installed?'not_found':resource.signedOut?'sign_in':result?.reason,
+        snapshot:display.source==='snapshot',
         signedOut:resource.signedOut,
         protocol:resource.protocol,
         quota:q.remaining!=null?{remaining:q.remaining,window:q.window||'',reset:q.reset||null}:null,
-        models:(resource.models.length?resource.models:['']).map(id=>({
+        models:(!resource.installed||resource.signedOut?[]:resource.models).map(id=>({
           id,
           label:labels.get(id)||id,
           high:observedCost(resource.stats,b.agent,id).cost==='高',
@@ -1856,7 +2198,15 @@ const server = http.createServer(async (req, res) => {
         effortArgs(protocol,effortOf(b.planner))
         if(engine.scheduler.settings().expensive==='never'&&costly(modelOf(b.planner)))throw Error('已禁止使用高消耗模型')
       }
-      engine.scheduler.save({...engine.scheduler.settings(),planner:b.planner})
+      const next=engine.scheduler.settings()
+      if(typeof b.inheritAccount==='boolean')next.inheritAccount=b.inheritAccount
+      if(b.planner&&modelExcluded(next,agentConfig(agentOf(b.planner,engine.commands),engine.commands).protocol,modelOf(b.planner))&&b.inheritAccount===undefined)
+        throw Error('该模型已排除自动选择，请先恢复或选择其他模型。')
+      const id=b.planner&&agentOf(b.planner,engine.commands)
+      if(next.inheritAccount===false||!id)delete next.plannerOwner
+      else if(b.owner===id||next.plannerOwner!==id)next.plannerOwner=b.owner===id?id:''
+      engine.scheduler.save({...next,planner:b.planner})
+      notify()
     } else if (url.pathname === '/plan-cancel') {
       const ticket = activePlans.get(root)
       if (ticket) {
@@ -1950,7 +2300,10 @@ const server = http.createServer(async (req, res) => {
       const patch=url.pathname==='/dispatch-mode'?{mode:b.mode}:b.patch
       const next=updatePreferences(json(config('dispatch-preferences'),{}),patch,engine.agentNames())
       writeConfig('dispatch-preferences',next)
-      if (patch?.forget === true || patch?.reset === true) clearRoutingOverrides(home)
+      if (patch?.forget === true || patch?.reset === true) {
+        clearRoutingOverrides(home)
+        writeConfig('learning-controls',{})
+      }
       out={preferences:next}
       notify()
     } else if (url.pathname === '/user-preferences') {
@@ -1973,6 +2326,7 @@ const server = http.createServer(async (req, res) => {
     } else if (url.pathname === '/project-conventions') {
       let saved
       if (typeof b.text === 'string' && !b.action) {
+        if(typeof b.before==='string'&&readProjectConventions(root).text!==b.before)throw Error('FUGUE.md 已更新，请重新加载后再保存。')
         saved = writeProjectConventions(root, b.text)
       } else if (b.action === 'append' || b.action === 'add') {
         const line = String(b.text || '').trim()
@@ -1986,35 +2340,58 @@ const server = http.createServer(async (req, res) => {
         saved = readProjectConventions(root)
       }
       clearRulesCache(root)
-      out = { ...saved, charBudget: PROJECT_CONV_CHAR_BUDGET, projectRules: projectRules(root).files }
+      const ddb=discussionsFor(root)
+      if(ddb?.threads?.length){
+        for(const t of ddb.threads)invalidateSession(t)
+        writeConfig('discussions-'+cacheId(root),ddb)
+      }
+      out = { ...saved, storage: projectInstructionStorage(root), charBudget: PROJECT_CONV_CHAR_BUDGET, projectRules: projectRules(root).files }
       notify()
-    } else if (url.pathname === '/routing-override') {
-      const parseTok = (tok) => {
-        const raw = String(tok || '').replace(/^@/, '')
-        const colon = raw.indexOf(':')
-        const agent = colon >= 0 ? raw.slice(0, colon) : raw
-        const modelRaw = colon >= 0 ? raw.slice(colon + 1).split('~')[0] : ''
-        let model = modelRaw
-        try { model = decodeURIComponent(modelRaw) } catch {}
-        return { agent, model }
+    } else if (url.pathname === '/memory') {
+      const localNotes = discussionsFor(root)?.decisions || []
+      if (b.op === 'overview' || !b.op) {
+        out = memoryOverview(root, home, localNotes)
+      } else if (b.op === 'storage') {
+        const mode = b.mode === 'local' ? 'local' : 'repo'
+        setProjectInstructionStorage(root, mode, { migrate: b.migrate !== false })
+        clearRulesCache(root)
+        const ddb = discussionsFor(root)
+        if (ddb?.threads?.length) {
+          for (const t of ddb.threads) invalidateSession(t)
+          writeConfig('discussions-' + cacheId(root), ddb)
+        }
+        out = memoryOverview(root, home, localNotes)
+        notify()
+      } else if (b.op === 'search') {
+        out = { items: searchEpisodicMemory(root, b.query || '', { limit: Number(b.limit) || 20 }) }
+      } else if (b.op === 'save-scoped') {
+        const targetRoot = b.targetRoot && engines.has(b.targetRoot) ? b.targetRoot : root
+        out = saveScopedMemory({ root: targetRoot, home, scope: b.scope, text: b.text })
+        clearRulesCache(targetRoot)
+        notify()
+      } else if (b.op === 'delete-episodic') {
+        deleteEpisodicEntry(root, b.id)
+        out = memoryOverview(root, home, localNotes)
+        notify()
+      } else if (b.op === 'clear-episodic') {
+        clearEpisodicMemory(root)
+        out = memoryOverview(root, home, localNotes)
+        notify()
+      } else if (b.op === 'migrate-legacy') {
+        const res = await discuss(engine, { op: 'memory', action: 'migrate-all', continuous: true })
+        out = { migrated: res.migrated || 0, remaining: res.remaining || 0, overview: memoryOverview(root, home, discussionsFor(root)?.decisions || []) }
+        notify()
+      } else {
+        throw Error('未知的记忆操作。')
       }
-      const from = parseTok(b.fromToken)
-      const to = parseTok(b.toToken)
-      const info = b.domain ? { domain: b.domain, level: b.level || 'medium' } : describe(String(b.title || ''))
-      if (to.model) {
-        recordRoutingOverride(
-          {
-            fromAgent: from.agent,
-            fromModel: from.model,
-            toAgent: to.agent,
-            toModel: to.model,
-            domain: b.review ? 'review' : info.domain,
-            level: info.level,
-          },
-          home,
-        )
-      }
-      out = { ok: true }
+    } else if (url.pathname === '/learning-control') {
+      const controls=json(config('learning-controls'),{})
+      const before=engine.scheduler.learning()
+      if(!before.some(r=>r.group===b.group&&r.value===b.value))throw Error('偏好已更新，请重新选择。')
+      controls[root]=changeRule(controls[root]||{},before,b.group,b.action)
+      writeConfig('learning-controls',controls)
+      out={ok:true}
+      notify()
     } else if (url.pathname === '/scheduling') {
       if(!engine.agentNames().includes(b.owner))throw Error('未知账号。')
       if(b.pool)engine.scheduler.configure(b.owner,b.pool,b.mode,b.reserve,b.failover,b.concurrency)
@@ -2040,8 +2417,11 @@ const server = http.createServer(async (req, res) => {
       if(b.remove)writeConfig('approval-rules',{...json(config('approval-rules'),{}),[root]:engine.rules().filter(x=>x!==b.remove)})
       out={rules:engine.rules()}
     } else if(url.pathname==='/permissions'){
-      if(!['auto','default'].includes(b.mode))throw Error('无效的权限模式')
-      writeConfig('permissions',{...json(config('permissions'),{}),[root]:b.mode})
+      if(!['auto','default','inherit'].includes(b.mode))throw Error('无效的权限模式')
+      const modes={...json(config('permissions'),{})}
+      if(b.mode==='inherit')delete modes[root]
+      else modes[root]=b.mode
+      writeConfig('permissions',modes)
     } else if(url.pathname==='/appearance'){
       if(!Object.hasOwn(displayOptions,b.key)||!displayOptions[b.key].includes(b.value))throw Error('无效的显示选项。')
       out={...displaySettings(),[b.key]:b.value}
@@ -2078,61 +2458,18 @@ const server = http.createServer(async (req, res) => {
       modelOf(value)
       prefs[root] = { ...prefs[root], pinned: value }
       writeConfig('project-agents', prefs)
+      engine.scheduler.save({...engine.scheduler.settings(),executor:value})
       notify()
     } else if (url.pathname === '/project-list') {
       changeProject(b)
-    } else if (url.pathname === '/clone') {
-      repository(b.url)
-      const id = randomBytes(16).toString('hex'),
-        controller = new AbortController()
-      const job = {
-        status: 'running',
-        progress: '正在连接 GitHub…',
-        controller,
-      }
-      clones.set(id, job)
-      cloneRepository(
-        b.url,
-        b.parent || defaultParent,
-        (msg) => (job.progress = msg),
-        controller.signal,
-      )
-        .then((dir) => {
-          job.root = dir
-          job.root = register(dir)
-          addProject(job.root)
-          job.status = 'ready'
-        })
-        .catch((e) => {
-          job.status = 'failed'
-          job.error = e.message
-        })
-        .finally(() => {
-          setTimeout(() => clones.delete(id), 600000).unref()
-          notify()
-        })
-      out = { id }
-    } else if (
-      url.pathname === '/clone-state' ||
-      url.pathname === '/clone-cancel'
-    ) {
-      const job = clones.get(b.id)
-      if (!job) throw Error('未找到克隆任务。')
-      if (url.pathname === '/clone-cancel' && job.status === 'running')
-        job.controller.abort()
-      out = {
-        status: job.status,
-        progress: job.progress,
-        root: job.root,
-        error: job.error,
-      }
     } else if (url.pathname === '/chat-list') {
-      out = {
-        sessions: (b.provider ? [b.provider] : ['codex', 'claude','pi'])
-          .flatMap((provider) => localSessions(provider, root))
-          .sort((a, b) => b.date - a.date)
-          .map(({ file, cwd, ...entry }) => entry),
+      const sources=b.provider?[b.provider]:chatProviders
+      const sessions=sources.flatMap(provider=>localSessions(provider,root)).map(({file,cwd,session,...item})=>item)
+      const live=new Set(sessions.map(s=>s.key))
+      for(const {sourceKey,...entry} of archivedSessions(root)){
+        if(!live.has(sourceKey)&&(!b.provider||b.provider===entry.provider))sessions.push(entry)
       }
+      out={sessions:sessions.sort((a,b)=>b.date-a.date)}
     } else if (url.pathname === '/chat-batch') {
       if (
         !Array.isArray(b.sessions) ||
@@ -2155,7 +2492,8 @@ const server = http.createServer(async (req, res) => {
       notify()
     } else if (['/chat-preview', '/chat-import', '/chat-stage'].includes(url.pathname)) {
       let chat
-      if (b.key) {
+      if(b.archive)chat=getChat(root,b.archive)
+      else if (b.key) {
         const found = localSessions(b.provider, root).find(
           (s) => s.key === b.key,
         )
@@ -2171,10 +2509,10 @@ const server = http.createServer(async (req, res) => {
           rounds: brief.rounds,
           brief,
           canResume: canResume(root, { ...chat, local: !!b.key }),
-          messages: b.key?chat.messages.slice(-6):chat.messages.slice(0, 6),
+          messages: chat.messages.slice(-6),
         }
       else if (url.pathname === '/chat-stage') {
-        const id = saveChatRecord(root, chat, !!b.key)
+        const id = b.archive||saveChatRecord(root, chat, !!b.key)
         out = {
           id,
           title: chat.title,
@@ -2189,7 +2527,7 @@ const server = http.createServer(async (req, res) => {
       }
     } else if (url.pathname === '/chat-read') {
       let chat = getChat(root, b.id)
-      if (chat.local && chat.sourceKey) {
+      if (chat.local && chat.sourceKey && chatProviders.includes(chat.provider)) {
         const entry = localSessions(chat.provider, root).find(
           (s) => s.key === chat.sourceKey,
         )
@@ -2208,7 +2546,7 @@ const server = http.createServer(async (req, res) => {
       if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
       const task = followChat(root, b.id, assignment || agentName, b.input, b.resume)
       out = publicRun(
-        engine.start(task.line, task.revision, { fullAccess:b.fullAccess, readOnly:b.readOnly===true, direct: !!b.resume,local:!b.resume&&b.local===true }),
+        engine.start(task.line, task.revision, { taskPermission:b.taskPermission,fullAccess:b.fullAccess, readOnly:b.readOnly===true, direct: !!b.resume,local:!b.resume&&b.local===true }),
       )
     } else if (url.pathname === '/select') {
       writeConfig('selection', root)
@@ -2244,6 +2582,7 @@ const server = http.createServer(async (req, res) => {
       notify()
     } else if (url.pathname === '/goal-meta') {
       const plan = readPlan(root)
+      if(b.revision!==undefined&&b.revision!==plan.revision)throw Error('任务已更新，请重新选择。')
       const targetLine = Number(b.line)
       const node = plan.nodes.find((n) => n.line === targetLine)
       if (!node) throw Error('未找到目标任务节点。')
@@ -2278,7 +2617,7 @@ const server = http.createServer(async (req, res) => {
             if(batchStatus(engine))throw Error('请等待当前排队完成')
             if(version&&version!==sourceVersion(root,b.local===true))throw Error('本地改动范围已变化，请重新选择文件版本')
             return engine.start(null,created.revision,{auto:true,submittedAt:b.draft.submittedAt,selection:[created.line],
-              local:b.local===true,fullAccess:b.fullAccess===true,readOnly:b.readOnly===true})
+              local:b.local===true,taskPermission:b.taskPermission,fullAccess:b.fullAccess===true,readOnly:b.readOnly===true})
           }})
       }finally{
         activePlans.delete(root)
@@ -2334,7 +2673,7 @@ const server = http.createServer(async (req, res) => {
       if(batchStatus(engine))throw Error('请先完成或停止当前排队。')
       if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
       out = publicRun(
-        engine.start(null, b.revision, { auto: true, submittedAt:b.submittedAt, fullAccess:b.fullAccess, readOnly:b.readOnly===true, selection: b.lines, local: b.local }),
+        engine.start(null, b.revision, { auto: true, submittedAt:b.submittedAt, taskPermission:b.taskPermission,fullAccess:b.fullAccess, readOnly:b.readOnly===true, selection: b.lines, local: b.local }),
       )
     } else if (url.pathname === '/local-files') {
       const files=engine.folder?[]:localFiles(root)
@@ -2377,18 +2716,34 @@ const server = http.createServer(async (req, res) => {
       }else throw Error('无效的等待操作')
       out=publicRun(run)
     } else if (url.pathname === '/action') {
+      if(b.fromControl&&(!visible.some(p=>p.root===root)||resolveAccess(readControl,root).hubAccess==='readonly'||
+        !['stop','approveOnce','approveSession','approveProject','declineOnce'].includes(b.action)))throw Error('请在项目中处理此任务。')
+      let recoveryNote
+      if(b.action==='recover'){
+        const run=engine.runs.get(b.id)
+        if(!run||!['blocked','failed'].includes(run.status)||runTime(run)!==b.updated||
+          run.quotaWait||run.conflict||run.steps[run.index].review||continuationIndex(run)<0)
+          throw Error('任务状态已更新，请查看最新进度。')
+        b.action='followup'
+        b.input='继续解决未完成事项并验证结果。'
+        recoveryNote=recoveryPrompt(run)
+      }
       const delivering = ['merge', 'complete'].includes(b.action)
       if (delivering && (b.change || !b.revision))
         throw Error('请先查看全部变更，再确认交付。')
       if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
-      engine.action(b.id, b.action, b.input, b.revision, b.assignment, b.local, b.files)
+      if(['discard','rerun','merge','complete'].includes(b.action)){
+        const run=engine.runs.get(b.id)
+        if(run)previews.stopTask(root,run)
+      }
+      engine.action(b.id, b.action, b.input, b.revision, b.assignment, b.local, b.files, recoveryNote)
       if (['complete', 'merge', 'discard'].includes(b.action)) advance(engine)
-      if (delivering) out = publicRun(engine.runs.get(b.id))
+      if (delivering || b.action === 'review') out = publicRun(engine.runs.get(b.id))
     } else if (url.pathname === '/preview' || url.pathname === '/references') {
       const r = engine.runs.get(b.id)
       if (b.id && !r) throw Error('未找到执行记录。')
       const base = fs.realpathSync(
-        r?.cwd && fs.existsSync(r.cwd) ? r.cwd : root,
+        r?.cwd && !['merged','completed'].includes(r.status) && fs.existsSync(r.cwd) ? r.cwd : root,
       )
       const area = base === fs.realpathSync(root) ? '项目' : '隔离工作区'
       const previous=b.stamp && url.pathname==='/preview' && recentPreviews.get(JSON.stringify([base,b.path]))
@@ -2496,8 +2851,8 @@ const server = http.createServer(async (req, res) => {
       const total = runIds.length + chatIds.length
       if (!total || total > 6) throw Error('请选择 1 到 6 项参考来源。')
       const base = runIds.length ? referenceSet(engine.runs, runIds) : { ids: [], titles: [], blocks: [], versions: [], items: [], partial: false }
-      const chatLimit = Math.min(4800, Math.floor(7980 / total))
-      const chatRows = chatIds.map((cid) => chatReferenceBlock(getChat(root, cid), root, chatLimit))
+      const chatLimit = Math.min(4800, Math.floor(5900 / total))
+      const chatRows = chatIds.map((cid) => chatReferenceBlock(getChat(root, cid), root, chatLimit,b.scopes?.[cid]))
       const blocks = [...base.blocks, ...chatRows.map((c) => c.block)]
       out = {
         ...base,
@@ -2546,8 +2901,12 @@ const server = http.createServer(async (req, res) => {
           fs.closeSync(fd)
         }
       }
+      if (b.log && b.logOnly) {
+        res.setHeader('Content-Type','application/json; charset=utf-8')
+        return res.end(JSON.stringify({terminal,logTruncated,status:r.status}))
+      }
       let savedCriteria
-      if (b.log) {
+      if (b.log || !['starting','running','needs_approval'].includes(r.status)) {
         savedCriteria = [...new Set(r.steps.flatMap(step => step.criteria || []))]
         if (!savedCriteria.length) {
           const ids = new Set(r.steps.map(step => step.goal).filter(Boolean))
@@ -2560,7 +2919,12 @@ const server = http.createServer(async (req, res) => {
       }
       out = {
         ...publicRun(r),
+        pendingQuestion: r.pendingQuestion,
         approval:r.approval,artifacts:r.artifacts?.map(item=>describeOutput(root,item)),buildBlocked:r.buildBlocked,
+        submittedAt:r.submittedAt,
+        delivery:r.delivery===null?undefined:r.delivery||r.steps[r.index]?.delivery||deliveryType(r.goalTitle||r.title,[r.steps[r.index]?.node.title]),
+        building:!!r.build,
+        recovery:['blocked','failed'].includes(r.status)?recoveryContext(r):undefined,
         history: b.diff && !['starting','running','needs_approval'].includes(r.status) ? reviewHistory(history,dir,r.folder) : history,
         activeMs: r.activeMs,
         startedAt: r.startedAt,
@@ -2616,6 +2980,7 @@ const server = http.createServer(async (req, res) => {
               notes: notes?.map((note) => visibleReply(note)),
               noteOrder, replyOrder,
               partial: visibleReply(partial, true),
+              thinking: !end && snap.thinking === true,
               activities,
               queue,
               agent,
@@ -2675,9 +3040,25 @@ const server = http.createServer(async (req, res) => {
           r.steps[r.index].context?.rows,
         followup: r.snapshots?.at(-1)?.kind === 'followup',
         verification: verification(r),
-        layoutShots:r.layoutAudit?.results?.map(v=>({width:v.width,
+        layoutShots:r.layoutAudit?.results?.filter(v=>v.screenshotFile).map(v=>({width:v.width,
           url:'/preview-shot?t='+encodeURIComponent(token)+'&root='+encodeURIComponent(root)+'&file='+encodeURIComponent(v.screenshotFile)})),
         routingSummary: routingSummary(r),
+        canRequestReview:
+          r.status === 'review_ready' &&
+          !r.direct &&
+          !r.interactive &&
+          !r.readOnlyDirect &&
+          !r.undone &&
+          !r.restored &&
+          (r.files?.length || 0) > 0 &&
+          engine.agentNames().some((name) => supportsReadOnly(agentConfig(name, engine.commands).protocol)),
+        reviewedCurrentTree: (() => {
+          const tree = r.undoTree || r.snapshots?.at(-1)?.reviewTree || ''
+          if (!tree) return false
+          return (r.snapshots || []).some(
+            (t) => r.steps[t.index]?.review && t.reviewTree === tree && t.verdict?.state === 'PASS',
+          )
+        })(),
         dynamicSubtasks: r.dynamicSubtasks || [],
         memories: ['completed', 'merged'].includes(r.status) ? candidates([r], r.steps.findLast(s => !s.review)?.node || r.steps[0].node, library(root)).filter(c => c.type === '决策') : [],
         habitSuggestions: ['completed', 'merged', 'review_ready'].includes(r.status)
@@ -2806,8 +3187,7 @@ let stopping = false
 async function shutdown() {
   if (stopping) return
   stopping = true
-  for (const job of clones.values())
-    if (job.status === 'running') job.controller.abort()
+  previews.close()
   clearInterval(watcher)
   clearInterval(overlapTimer)
   for (const e of engines.values())
@@ -2820,11 +3200,11 @@ async function shutdown() {
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, shutdown)
 process.parentPort?.on('message', ({ data }) => {
+  if(data?.type==='preview-result')browserCalls.get(data.request)?.(data)
   if (data?.type === 'shutdown') shutdown()
   if (data?.type === 'prepare-update') {
     const block = reason => process.parentPort.postMessage({type:'update-blocked',reason})
     if (stopping || pendingPosts || ticking || routines.running.size || activePlans.size ||
-        [...clones.values()].some(job=>job.status==='running') ||
         [...engines.values()].some(e=>e.live.size || batchStatus(e)))
       return block('请等待运行中、排队或规划中的任务结束。')
     try {

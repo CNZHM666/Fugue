@@ -1,4 +1,5 @@
 import {icon} from './ui.js'
+import {usageCsv} from './diagnostics.js'
 import {agentLabel,mark,formatModelName,brandOf} from './agents.js'
 
 function node(tag,cls='',text=''){
@@ -30,7 +31,9 @@ export function picker(label,opts,value,action,kind=''){
   trigger.setAttribute('aria-expanded','false')
   trigger.setAttribute('aria-haspopup','menu')
   const selected=opts.find(o=>o[0]===value)
-  trigger.append(node('span','',selected?.[1]||label),icon('down',13))
+  trigger.title=selected?.[1]||label
+  trigger.classList.toggle('picked',!!value)
+  trigger.append(node('span','',trigger.title),icon('down',13))
   function open(){
     const menu=node('div','usageOptions')
     menu.popover='auto'
@@ -44,7 +47,7 @@ export function picker(label,opts,value,action,kind=''){
       }
       menu.append(input)
     }
-    for(const [v,name,brand] of opts){
+    for(const [v,name,brand,hint] of opts){
       const b=button('',()=>{
         menu.hidePopover()
         trigger.focus({preventScroll:true})
@@ -54,7 +57,9 @@ export function picker(label,opts,value,action,kind=''){
       b.dataset.value=v
       b.setAttribute('aria-checked',String(v===value))
       if(brand)b.append(mark(brand))
-      b.append(node('span','',name))
+      const text=node('span','optionText',name)
+      if(hint)text.append(node('small','',hint))
+      b.append(text)
       if(v===value)b.append(icon('check',14))
       list.append(b)
     }
@@ -91,38 +96,19 @@ function tabs(opts,value,action){
   for(const [key,label] of opts)bar.append(button(label,()=>action(key),key===value))
   return bar
 }
-function card(parent,label,value,title){
-  const c=node('div','statCard')
-  c.append(node('strong','',value),node('span','',label))
-  if(title)c.title=title
-  parent.append(c)
-}
-function streaks(rows,today){
-  const days=new Set(rows.map(r=>+shift(new Date(r.time),0)))
-  let last,count=0,best=0,peak=0
-  const totals=new Map()
-  for(const r of rows){
-    const key=+shift(new Date(r.time),0)
-    totals.set(key,(totals.get(key)||0)+r.tokens)
-    peak=Math.max(peak,totals.get(key))
-  }
-  for(const day of [...days].sort((a,b)=>a-b)){
-    count=+shift(new Date(day),-1)===last?count+1:1
-    last=day
-    best=Math.max(best,count)
-  }
-  return {peak,best,current:last>=+shift(today,-1)?count:0}
-}
-
 // Every visible account contributes once. Token and cost shares use only reported values.
 const colors=['#388b79','#d48354','#7588c7','#b59547','#927ead','#579eb2','#c26981','#809669']
-const family=id=>id==='cursor'?'cursoragent':brandOf(id)
-function distribution(rows,metric,domains){
+// Group past logins by provider for charts. Account filtering still uses the original record.
+const family=id=>{
+  const key=id.replace(/^历史登录 · /,'')
+  return key==='cursor'?'cursoragent':brandOf(key)
+}
+function distribution(rows,metric,domains,account=false){
   const groups=new Map()
   for(const r of rows){
-    const key=family(r.agent)
+    const key=account?r.agent:family(r.agent)
     if(!groups.has(key)){
-      const index=domains.indexOf(key)
+      const index=domains.indexOf(family(r.agent))
       groups.set(key,{key,value:0,calls:0,missing:0,color:colors[index]||'hsl('+(index*137.5%360)+' 40% 54%)'})
     }
     const g=groups.get(key)
@@ -133,14 +119,108 @@ function distribution(rows,metric,domains){
   return [...groups.values()].sort((a,b)=>b.value-a.value||b.calls-a.calls)
 }
 
-export function statisticsPanel(section,api,en,breakdown){
+// Account identities come from the same confirmed profiles shown in account management.
+// Historical records remain distinct, even if the CLI profile has been reused.
+function directoryFor(resources,records,t){
+  const known=new Map(),accounts=[]
+  const ids=new Set(records.map(r=>r.agent))
+  function add(id,keys,brand,name,hint=''){
+    const item={id,keys,brand,name,hint}
+    accounts.push(item)
+    for(const key of keys)known.set(key,item)
+  }
+  for(const r of resources){
+    const keys=r.profiles?.map(p=>p.agent)||[r.agent]
+    if(!keys.some(k=>ids.has(k))&&!r.verifiedAccount&&!r.email&&!r.available&&!r.custom)continue
+    const brand=r.protocol||family(r.agent), email=(r.email||r.identity||'').trim()
+    const name=r.nickname || email || agentLabel(r.agent).replace(/^(.+) · \1( \d+)$/,'$1$2')
+    add(r.agent,keys,brand,name,r.nickname && email ? email : '')
+  }
+  for(const id of ids){
+    if(known.has(id))continue
+    const brand=family(id),historical=id.startsWith('历史登录 · ')
+    const label=historical ? t('历史登录','Past login')+' · '+agentLabel(id.replace(/^历史登录 · /,'')) : agentLabel(id)
+    add(id,[id],brand,label)
+  }
+  return {known,accounts}
+}
+
+function activityMap({rows,year,today,metric,unit,t,english,selectedDate,select}){
+  const daily=new Map()
+  for(const row of rows){
+    if(row.time<+year)continue
+    const key=iso(new Date(row.time))
+    daily.set(key,(daily.get(key)||0)+valOf(row,metric))
+  }
+  const active=[...daily.values()].filter(n=>n>0)
+  const peak=Math.max(0,...active)
+  const wrap=node('section','statPanel activityPanel')
+  const title=node('div','statHeading')
+  const caption=node('strong','',t('近一年','Last year'))
+  const live=node('span','heatReading')
+  const baseline=active.length+t(' 天有用量',' active days')
+  live.textContent=baseline
+  const key=node('div','heatKey')
+  key.append(t('少','Less'))
+  for(let level=0;level<5;level++)key.append(node('i','heat'+level))
+  key.append(t('多','More'))
+  title.append(caption,live,key)
+  const scroll=node('div','activityWindow')
+  const grid=node('div','activityGrid')
+  const offset=(year.getDay()+6)%7
+  const days=[]
+  let lastMonth=-4
+  for(let d=year,i=0;d<=today;d=shift(d,1),i++){
+    const column=Math.floor((i+offset)/7)+1
+    if((i===0&&d.getDate()<=10||d.getDate()===1)&&column-lastMonth>=3&&column<=51){
+      const month=node('small','',d.toLocaleDateString(english?'en':'zh',{month:'short'}))
+      month.style.gridColumn=String(column)
+      grid.append(month)
+      lastMonth=column
+    }
+    const v=daily.get(iso(d))||0
+    const level=v?Math.ceil(4*Math.sqrt(v/peak)):0
+    const chosen=+d===+selectedDate
+    const day=button('',()=>select(chosen?null:d),chosen)
+    day.className='heatDay heat'+level
+    day.dataset.date=iso(d)
+    day.style.gridColumn=String(column)
+    day.style.gridRow=String((i+offset)%7+2)
+    day.tabIndex=chosen||(!selectedDate&&+d===+today)?0:-1
+    const value=metric==='cost' ? unit(v) : v.toLocaleString()
+    const desc=iso(d)+' · '+value+({tokens:' Tokens',effective:t(' 有效 Token',' effective tokens'),calls:t(' 次调用',' calls'),cost:''})[metric]
+    day.title=desc
+    day.setAttribute('aria-label',desc)
+    day.onmouseenter=day.onfocus=()=>{live.textContent=desc}
+    day.onmouseleave=day.onblur=()=>{live.textContent=baseline}
+    day.onkeydown=e=>{
+      const step=({ArrowLeft:-7,ArrowRight:7,ArrowUp:-1,ArrowDown:1})[e.key]
+      if(!step)return
+      e.preventDefault()
+      const next=days[i+step]
+      if(next){day.tabIndex=-1;next.tabIndex=0;next.focus()}
+    }
+    days.push(day)
+    grid.append(day)
+  }
+  scroll.append(grid)
+  wrap.append(title,scroll)
+  return wrap
+}
+
+export function statisticsPanel(section,api,en,breakdown,resources){
   const box=node('div','statsBody')
   section.append(box)
   const t=(zh,english)=>en()?english:zh
-  let data,scope="",period=7,agent='',model='',metric='tokens',tokenTypes=false,filtersOpen=false,activity='day',seq=0,from,to,focus
+  let data,scope='',period=7,agent='',provider='',model='',metric='tokens',tokenTypes=false,detail='agent',seq=0,from,to
+  let selectedDate,identitySnapshot
+  const identities=()=>JSON.stringify(resources().map(r=>[r.agent,r.nickname,r.email,r.identity,r.available,r.login,r.aliases,agentLabel(r.agent)]))
+  function resume(){
+    if(!data||identitySnapshot!==identities()||iso(new Date(data.now))!==iso(new Date()))return load()
+  }
   async function load(initial){
     if(initial){
-      if(initial.agent!==undefined)agent=initial.agent
+      if(initial.agent!==undefined){agent=initial.agent;provider=family(agent);selectedDate=null}
       if(initial.scope!==undefined)scope=initial.scope
       if(initial.model!==undefined)model=initial.model
     }
@@ -150,35 +230,37 @@ export function statisticsPanel(section,api,en,breakdown){
       const result=await api('statistics')
       if(id!==seq)return
       data=result
+      identitySnapshot=identities()
       draw()
     }catch(e){
       if(id===seq)box.replaceChildren(node('p','',e.message),button(t('重试','Retry'),()=>load()))
     }
   }
-  function setFilters(next={}){
-    if(next.agent!==undefined)agent=next.agent
-    if(next.scope!==undefined)scope=next.scope
-    if(next.model!==undefined)model=next.model
-    if(data)draw()
-    else load()
-  }
   function draw(){
     const today=shift(new Date(data.now),0),year=shift(today,-364)
-    const history=data.rows.concat(data.older||[]).filter(r=>!scope||scope===r.project)
-    const agents=unique(history,'agent')
-    if(!agents.includes(agent))agent=''
-    const scoped=history.filter(r=>!agent||r.agent===agent)
+    const all=data.rows.concat(data.older||[])
+    const {known,accounts}=directoryFor(resources(),all,t)
+    const providers=[...new Set(accounts.map(a=>a.brand))]
+    if(provider&&!providers.includes(provider))provider=''
+    const selected=known.get(agent)
+    if(selected)agent=selected.id
+    const visible=accounts.filter(a=>!provider||a.brand===provider)
+    const accepted=agent ? (selected?.keys||[agent]) : provider ? visible.flatMap(a=>a.keys) : null
+    const keys=accepted&&new Set(accepted)
+    const scoped=all.filter(r=>(!scope||scope===r.project)&&(!keys||keys.has(r.agent)))
+      .map(r=>({...r,agent:known.get(r.agent).id,accountLabel:known.get(r.agent).name}))
     const models=unique(scoped,'model').filter(Boolean)
-    if(!models.includes(model))model=''
-    const rows=model?scoped.filter(r=>r.model===model).map(r=>({...r,calls:r.participations,plans:r.plans+r.extraPlans,subtasks:r.subtasks+r.extraSubs,reviews:r.reviews+r.extraReviews})):scoped
-    const first=period?shift(today,1-period):from
-    const end=period?today:to
+    if(model&&!models.includes(model))models.unshift(model)
+    const rows=model?scoped.filter(r=>r.model===model).map(r=>({...r,calls:r.participations??r.calls})):scoped
+    const first=selectedDate||(period?shift(today,1-period):from)
+    const end=selectedDate||(period?today:to)
     const range=rows.filter(r=>r.time>=+first&&r.time<+shift(end,1))
     const header=node('div','statHeading usageHeaderRow')
-    const times=tabs([[1,t('今天','Today')],[7,t('近 7 天','7 days')],[30,t('近 30 天','30 days')]],period,n=>{period=n;draw()})
-    const more=picker(t('更多','More'),[['90',t('近 90 天','90 days')],['365',t('近一年','1 year')],['0',t('自定义','Custom')]],
+    const more=picker(t('时间范围','Date range'),[
+      ['1',t('今天','Today')],['7',t('近 7 天','7 days')],['30',t('近 30 天','30 days')],
+      ['90',t('近 90 天','90 days')],['365',t('近一年','1 year')],['0',t('自定义','Custom')]],
       String(period),v=>{
-        if(v!=='0'){period=Number(v);draw();return}
+        if(v!=='0'){period=Number(v);selectedDate=null;draw();return}
         const dates=node('form','statPopup statDates')
         dates.popover='auto'
         const fields=[from||shift(today,-6),to||today].map((date,i)=>{
@@ -193,40 +275,27 @@ export function statisticsPanel(section,api,en,breakdown){
           dates.append(label)
           return input
         })
-        fields[0].oninput=()=>fields[1].min=fields[0].value
+        fields[1].min=fields[0].value
+        fields[0].oninput=()=>{fields[1].min=fields[0].value||iso(year)}
         const apply=node('button','',t('应用','Apply'))
         dates.append(apply)
         dates.onsubmit=e=>{
           e.preventDefault()
           ;[from,to]=fields.map(f=>new Date(f.value+'T00:00:00'))
           period=0
+          selectedDate=null
           draw()
         }
         box.append(dates)
         dates.showPopover()
         dates.ontoggle=()=>{if(!dates.matches(':popover-open'))dates.remove()}
       },'timePicker')
-    if(!period)more.firstChild.textContent=short(first)+' – '+short(end)
-    more.classList.toggle('picked',![1,7,30].includes(period))
-    times.append(more)
+    if(selectedDate)more.firstChild.textContent=iso(selectedDate)
+    else if(!period)more.firstChild.textContent=short(from)+' – '+short(to)
     const headingTools=node('div','statControls')
-    const activeFilters=[scope,agent,model].filter(Boolean).length
-    const filterButton=button(t('筛选','Filters')+(activeFilters?' · '+activeFilters:''),()=>{
-      filtersOpen=!filtersOpen
-      draw()
-      box.querySelector('.statFilterButton').focus({preventScroll:true})
-    })
-    filterButton.className='statFilterButton'
-    filterButton.setAttribute('aria-expanded',String(filtersOpen))
-    filterButton.setAttribute('aria-controls','statFilters')
-    filterButton.prepend(icon('settings',15))
+    const activeFilters=[scope,provider,agent,model].filter(Boolean).length
     const exportBtn=button(t('导出 CSV','Export CSV'),()=>{
-      const csvRows=[['time','project','agent','model','tokens','effective_tokens','fresh_input','cache_read','output','calls','est_cost_usd']]
-      for(const r of range){
-        const eff=(r.fresh||0)+(r.output||0)
-        csvRows.push([new Date(r.time).toISOString(),r.project||'',r.agent||'',r.model||'',r.tokens||0,eff,r.fresh||0,r.read||0,r.output||0,r.calls||0,(r.cost||0).toFixed(6)])
-      }
-      const csv='\uFEFF'+csvRows.map(row=>row.map(c=>'"'+String(c).replaceAll('"','""')+'"').join(',')).join('\n')
+      const csv=usageCsv(range)
       const blob=new Blob([csv],{type:'text/csv;charset=utf-8'})
       const a=document.createElement('a')
       a.href=URL.createObjectURL(blob)
@@ -236,135 +305,106 @@ export function statisticsPanel(section,api,en,breakdown){
     })
     exportBtn.className='statExportBtn'
     exportBtn.disabled=!range.length
-    headingTools.append(times,filterButton,exportBtn)
+    exportBtn.title=exportBtn.textContent
+    exportBtn.setAttribute('aria-label',exportBtn.title)
+    exportBtn.replaceChildren(icon('download',16))
+    headingTools.append(more)
+    if(selectedDate){
+      const reset=button('',()=>{selectedDate=null;draw()})
+      reset.className='dayReset'
+      reset.title=t('返回所选时间范围','Return to previous range')
+      reset.setAttribute('aria-label',reset.title)
+      reset.append(icon('close',13))
+      headingTools.append(reset)
+    }
+    headingTools.append(exportBtn)
     header.append(node('h2','',t('使用趋势','Usage trends')),headingTools)
     const tools=node('div','statTools')
     const projects=data.projects.map(p=>[p.root,(data.projects.some(q=>q!==p&&q.name===p.name)?p.root:p.name)+(p.root===data.current?t('（当前）',' (current)'):'')])
-    tools.append(picker(t('项目','Project'),[['',t('全部项目','All projects')],...projects],scope,v=>{scope=v;draw()},'projectPicker'),
-      picker('Agent',[['',t('全部 Agent','All agents')],...agents.map(a=>[a,agentLabel(a),a])],agent,v=>{agent=v;model='';draw()},'agentPicker'),
-      picker(t('模型','Model'),[['',t('全部模型','All models')],...models.map(m=>[m,formatModelName(m),scoped.find(r=>r.model===m).agent])],model,v=>{model=v;draw()},'modelPicker'))
+    const accountOptions=visible.map(a=>[a.id,a.name,a.brand,a.hint || (a.name!==agentLabel(a.brand)&&!provider ? agentLabel(a.brand) : '')])
+    if(agent&&!selected)accountOptions.unshift([agent,agentLabel(agent),family(agent)])
+    const selectProvider=v=>{
+      provider=v
+      if(v&&known.get(agent)?.brand!==v)agent=''
+      model=''
+      draw()
+    }
+    tools.append(
+      picker(t('项目','Project'),[['',t('全部项目','All projects')],...projects],scope,v=>{scope=v;draw()},'projectPicker'),
+      picker('Agent',[['',t('全部 Agent','All agents')],...providers.map(id=>[id,agentLabel(id),id])],provider,selectProvider,'agentPicker'),
+      picker(t('账号','Account'),[['',t('全部账号','All accounts')],...accountOptions],agent,v=>{agent=v;model='';draw()},'accountPickerBtn'),
+      picker(t('模型','Model'),[['',t('全部模型','All models')],...models.map(m=>[m,formatModelName(m),scoped.find(r=>r.model===m)?.agent])],model,v=>{model=v;draw()},'modelPicker'))
     tools.id='statFilters'
-    tools.hidden=!filtersOpen
     if(activeFilters){
-      const clear=button(t('清除筛选','Reset filters'),()=>{scope=agent=model='';draw()})
+      const clear=button(t('清除筛选','Reset'),()=>{scope=provider=agent=model='';draw()})
       clear.className='resetFilters'
       tools.append(clear)
-      filterButton.title=[projects.find(p=>p[0]===scope)?.[1],agent&&agentLabel(agent),model&&formatModelName(model)].filter(Boolean).join(' · ')
     }
-    const activeChipRow=node('div','statActiveChips')
-    if(scope){
-      const label=projects.find(p=>p[0]===scope)?.[1]||scope
-      const chip=button('',()=>{scope='';draw()})
-      chip.className='filterChip'
-      chip.append(node('span','',t('项目：','Project: ')+label),icon('close',12))
-      activeChipRow.append(chip)
-    }
-    if(agent){
-      const chip=button('',()=>{agent='';model='';draw()})
-      chip.className='filterChip'
-      chip.append(node('span','','Agent：'+agentLabel(agent)),icon('close',12))
-      activeChipRow.append(chip)
-    }
-    if(model){
-      const chip=button('',()=>{model='';draw()})
-      chip.className='filterChip'
-      chip.append(node('span','',t('模型：','Model: ')+formatModelName(model)),icon('close',12))
-      activeChipRow.append(chip)
-    }
-    activeChipRow.hidden=!activeChipRow.childElementCount
-    const summary=node('div','statStrip statKpiGrid')
+    const summary=node('div','statStrip')
     const total=sum(range,'tokens'),effective=sum(range,'effective'),calls=sum(range,'calls'),input=sum(range,'cacheInput')
-    const plans=sum(range,'plans'),subs=sum(range,'subtasks'),reviews=sum(range,'reviews')
-    card(summary,t('Token 用量','Tokens'),total||!calls?compact(total):'—',t('总计 ','Total ')+total.toLocaleString()+(effective?t(' · 有效消耗（未缓存+输出）',' · Effective (uncached+out) ')+effective.toLocaleString():''))
-    card(summary,t('有效消耗','Effective'),effective||!calls?compact(effective):'—',t('未缓存输入 + 输出（真正消耗额度与费用部分）：','Uncached input + output: ')+effective.toLocaleString())
-    card(summary,t('缓存命中率','Cache hit rate'),input?Math.round(sum(range,'cacheRead')/input*100)+'%':'—',t('调用 ','Calls ')+calls.toLocaleString()+' · '+[t('规划','Plan')+' '+plans,t('执行','Work')+' '+(calls-plans-subs-reviews),t('复核','Review')+' '+reviews].join(' · '))
     const partial=sum(range,'priced')>0&&(sum(range,'priced')<total||sum(range,'missing'))
-    card(summary,t('预估费用','Est. API cost')+(partial?t('（部分）',' (partial)'):''),cost(range))
-    const deliveryList=(data.deliveries||[]).filter(d=>d.time>=+first&&d.time<+shift(end,1)&&(!scope||d.project===scope)&&(!agent||d.agent===agent))
-    let deliveryStrip=null
-    if(deliveryList.length){
-      const firstPassCount=deliveryList.filter(d=>d.firstPass).length
-      const firstPassPct=Math.round((firstPassCount*100)/deliveryList.length)
-      const timed=deliveryList.filter(d=>d.durationMs>0)
-      const avgSec=timed.length?Math.round(timed.reduce((n,d)=>n+d.durationMs,0)/timed.length/1000):0
-      const avgFmt=avgSec>=60?Math.floor(avgSec/60)+'m '+(avgSec%60)+'s':avgSec?avgSec+'s':'—'
-      deliveryStrip=node('div','statDeliveryStrip')
-      deliveryStrip.append(
-        node('span','',t('交付效率','Delivery efficiency')),
-        node('strong','',t(`完成 ${deliveryList.length} 项`,`${deliveryList.length} delivered`)),
-        node('span','',t(`首次通过率 ${firstPassPct}%`,`First-pass ${firstPassPct}%`)),
-        node('span','',t(`平均耗时 ${avgFmt}`,`Avg ${avgFmt}`)),
-      )
-    }
-    const plot=node('div','statPanel agentUsage')
-    const title=node('div','statHeading')
-    const domains=[...new Set(unique(data.rows.concat(data.older||[]),'agent').map(family))]
+    const plot=node('section','statPanel agentUsage')
+    const domains=[...new Set(unique(all,'agent').map(family))]
     const groups=distribution(range,metric,domains)
     const amount=sum(range,metric)
     const unit=metric==='cost'?usd:compact
-    const labels={tokens:t('总 Tokens','Tokens'),effective:t('有效消耗','Effective'),calls:t('调用','Calls'),cost:t('预估费用','Est. cost')}
-    title.append(node('b','',t('Agent 占比','Agent share')),tabs(Object.entries(labels),metric,m=>{metric=m;draw()}))
-    plot.append(title)
     const missing=sum(range,'missing')
-    const note=metric==='cost'&&partial?t('仅统计有定价的用量','Priced usage only'):
-      metric==='tokens'&&missing?t(missing+' 次调用未上报 Token',missing+' calls without tokens'):''
-    if(groups.length){
-      const split=node('div','agentSplit')
-      const donut=node('div','agentDonut')
-      donut.setAttribute('aria-hidden','true')
+    const values=[
+      ['tokens',t('Token 用量','Tokens'),total||!calls?compact(total):'—',total.toLocaleString()],
+      ['effective',t('有效消耗','Effective'),effective||!calls?compact(effective):'—',
+        t('未缓存输入与输出','Uncached input and output')+' · '+effective.toLocaleString()],
+      ['calls',t('调用次数','Calls'),compact(calls),calls.toLocaleString()],
+      ['cost',t('预估费用','Est. cost')+(partial?t(' · 部分',' · partial'):''),cost(range),partial?t('仅含有定价的用量','Priced usage only'):cost(range)]
+    ]
+    for(const [key,label,value,hint] of values){
+      const card=button('',()=>{
+        metric=key
+        draw()
+        box.querySelector('.statCard[aria-pressed=true]').focus({preventScroll:true})
+      },key===metric)
+      card.className='statCard'
+      card.dataset.metric=key
+      card.title=hint
+      card.append(node('span','',label),node('strong','',value))
+      summary.append(card)
+    }
+    plot.append(summary)
+    function rank(entries,byAccount=false){
       const ranking=node('div','agentRanking')
-      const segments=[]
-      let start=0
-      for(const g of groups){
+      for(const g of entries){
         const ratio=amount?g.value/amount*100:0
-        if(ratio>0){
-          segments.push(g.color+' '+start+'% '+(start+ratio)+'%')
-          start+=ratio
-        }
-        const row=button('',()=>{
-          const matching=agents.filter(a=>family(a)===g.key)
-          if(matching.length===1){
-            agent=agent===matching[0]?'':matching[0]
-            model=''
-            draw()
-          }else if(matching.length>1){
-            filtersOpen=true
-            draw()
-          }
-        })
-        row.className='agentShare'+(agent&&family(agent)===g.key?' selected':'')
-        row.style.setProperty('--series',g.color)
-        const label=g.key==='unknown'?t('未知 Agent','Unknown agent'):agentLabel(g.key)
+        const identity=byAccount&&known.get(g.key)
+        const label=identity?.name||(g.key==='unknown'?t('未知 Agent','Unknown agent'):agentLabel(g.key))
+        const unknown=!g.value&&(metric==='cost'||(metric==='tokens'||metric==='effective')&&g.missing)
         const value=metric==='cost'?usd(g.value):g.value.toLocaleString()
-        const unknown=!g.value&&(metric==='cost'||metric==='tokens'&&g.missing)
         const share=unknown||!amount?'—':ratio&&ratio<.1?'<0.1%':Number(ratio.toFixed(1))+'%'
-        row.append(node('i'),mark(g.key),node('span','shareName',label),node('span','shareValue',unknown?'—':value),node('strong','',share))
-        row.title=label+' · '+g.calls+t(' 次调用（点击筛选）',' calls (click to filter)')
+        const picked=(byAccount?agent:provider)===g.key
+        const row=button('',()=>{
+          if(byAccount){agent=picked?'':g.key;draw()}
+          else selectProvider(picked?'':g.key)
+        })
+        row.className=byAccount?'accountShare':'agentShare'
+        row.title=picked?(byAccount?t('查看全部账号','Show all accounts'):t('查看全部 Agent','Show all agents')):t('只看 ','Show only ')+label
+        row.style.setProperty('--series',g.color)
+        row.append(node('i'),mark(identity?.brand||g.key),node('span','shareName',label),node('span','shareValue',unknown?'—':value),node('strong','',share))
         ranking.append(row)
       }
-      if(segments.length)donut.style.background='conic-gradient('+segments.join(',')+')'
-      donut.append(node('strong','',amount?unit(amount):'—'),node('span','',labels[metric]))
-      split.append(donut,ranking)
-      plot.append(split)
-      if(note)plot.append(node('small','statNote',note))
-      if(calls){
-        const phases=node('div','agentPhases')
-        for(const [name,count] of [[t('规划','Planning'),plans],[t('执行','Execution'),calls-plans-subs-reviews],[t('子任务','Subtasks'),subs],[t('复核','Review'),reviews]]){
-          const part=node('span','',name)
-          part.append(node('strong','',count.toLocaleString()))
-          phases.append(part)
-        }
-        plot.append(phases)
-      }
+      return ranking
     }
     const trend=node('div','statHeading agentTrend')
-    trend.append(node('b','',t('用量趋势','Usage over time')))
-    if(metric==='tokens'){
-      const toggle=button(tokenTypes?t('按 Agent 查看','Show agents'):t('查看输入与输出','Input and output'),()=>{tokenTypes=!tokenTypes;draw()})
+    const note=metric==='cost'&&partial?t('仅统计有定价的用量','Priced usage only'):
+      ['tokens','effective'].includes(metric)&&missing?t(missing+' 次调用未上报 Token',missing+' calls without tokens'):''
+    if(note)trend.append(node('span','statNote',note))
+    if(metric==='tokens'&&input){
+      const rate=Math.round(sum(range,'cacheRead')/input*100)
+      trend.append(node('span','cacheRate',t('缓存命中率','Cache hit rate')+' '+rate+'%'))
+    }
+    if(metric==='tokens'&&total){
+      const toggle=button(tokenTypes?t('按 Agent 查看','Show agents'):t('输入与输出','Input and output'),()=>{tokenTypes=!tokenTypes;draw()},tokenTypes)
       toggle.className='typeSwitch'
+      toggle.append(icon('right',13))
       trend.append(toggle)
     }
-    if(groups.length)plot.append(trend)
     const hourly=+first===+end
     const buckets=[]
     for(let date=first;date<=end;){
@@ -374,7 +414,7 @@ export function statisticsPanel(section,api,en,breakdown){
         start.setHours(i)
         buckets.push({date:start,label:hourly?i+':00':period===365?start.toLocaleString(en()?'en':'zh',{month:'short'}):short(start),items:[]})
       }
-      date=period===365?new Date(date.getFullYear(),date.getMonth()+1,1):shift(date,period===90?7:1)
+      date=!hourly&&period===365?new Date(date.getFullYear(),date.getMonth()+1,1):shift(date,period===90?7:1)
     }
     for(const r of range)buckets.findLast(b=>+b.date<=r.time)?.items.push(r)
     const parts=[['fresh',t('新输入','Input')],['read',t('缓存读取','Cached')],['output',t('输出','Output')],['other',t('未分类','Other')]]
@@ -389,8 +429,9 @@ export function statisticsPanel(section,api,en,breakdown){
       return [label,sum(items,'tokens').toLocaleString()+' Tokens',sum(items,'calls')+t(' 次调用',' calls'),cost(items)].join(' · ')
     }
     const graph=node('div','statGraph')
-    const max=Math.max(...buckets.map(b=>sum(b.items,metric)))
+    const max=Math.max(0,...buckets.map(b=>sum(b.items,metric)))
     for(const ratio of [1,.5,0]){
+      if(metric==='calls' && !Number.isInteger(max*ratio))continue
       const line=node('div','statGrid',max?unit(max*ratio):'')
       line.style.bottom=ratio*100+'%'
       graph.append(line)
@@ -404,21 +445,19 @@ export function statisticsPanel(section,api,en,breakdown){
         amounts.set(key,(amounts.get(key)||0)+valOf(item,metric))
       }
       const items=groups.filter(g=>amounts.get(g.key)>0)
-      const desc=!types&&items.length?label+' · '+items.map(g=>agentLabel(g.key)+' '+unit(amounts.get(g.key))).join(' · '):details(b.items,label)
-      const bar=button('',()=>{
-        tip.textContent=desc
-        tip.hidden=!desc
-      })
+      const desc=types?label+' · '+parts.filter(([k])=>sum(b.items,k)>0).map(([k,n])=>n+' '+sum(b.items,k).toLocaleString()).join(' · '):
+        items.length?label+' · '+items.map(g=>agentLabel(g.key)+' '+unit(amounts.get(g.key))).join(' · '):details(b.items,label)
+      const bar=button('',()=>showTip())
       bar.className='statBar'
-      bar.title=desc
       bar.setAttribute('aria-label',desc)
-      bar.onmouseenter=bar.onfocus=()=>{
+      function showTip(){
         tip.textContent=desc
-        tip.hidden=!desc
+        tip.hidden=false
         const rect=bar.getBoundingClientRect(),gRect=graph.getBoundingClientRect()
         const center=rect.left-gRect.left+rect.width/2
-        tip.style.left=Math.max(12,Math.min(gRect.width-12,center))+'px'
+        tip.style.left=Math.max(0,Math.min(gRect.width-tip.offsetWidth,center-tip.offsetWidth/2))+'px'
       }
+      bar.onmouseenter=bar.onfocus=showTip
       bar.onmouseleave=bar.onblur=()=>{tip.textContent='';tip.hidden=true}
       let remaining=sum(b.items,metric)
       if(!types)for(const g of items){
@@ -436,90 +475,50 @@ export function statisticsPanel(section,api,en,breakdown){
           bar.append(fill)
         }
       }
-      if(i%Math.ceil(buckets.length/7)===0)bar.append(node('small','',b.label))
+      const stride=Math.ceil(buckets.length/7)
+      if(i%stride===0)bar.append(node('small',(i/stride)%2?'minorTick':'',b.label))
       graph.append(bar)
     }
     if(!max)graph.append(node('span','statEmpty',metric==='cost'&&calls?t('暂无可估算费用','No pricing available'):metric==='tokens'&&missing?t('尚无 Token 读数，可查看调用次数','No token reports. See calls instead.'):t('暂无用量','No usage')))
-    if(types&&groups.length)plot.append(legend)
     tip.hidden=true
     graph.append(tip)
-    plot.append(graph)
-
-    const panel=node('div','statPanel')
-    const heading=node('div','statHeading')
-    heading.append(node('b','',t('近一年活动','Past year')),tabs([['day',t('每天','Daily')],['week',t('每周','Weekly')],['total',t('累计','Total')]],activity,a=>{activity=a;focus=null;draw()}))
-    panel.append(heading)
-    focus=null
-    const days=Array.from({length:365},(_,i)=>({date:shift(year,i),items:[]}))
-    const byDate=new Map(days.map(d=>[+d.date,d]))
-    for(const r of rows)byDate.get(+shift(new Date(r.time),0))?.items.push(r)
-    const offset=(year.getDay()+6)%7
-    const weeks=Math.ceil((days.length+offset)/7)
-    const calendar=node('div','statCalendar')
-    const matrix=node('div','statMatrix '+activity)
-    matrix.style.gridTemplateColumns='repeat('+weeks+',1fr)'
-    const months=node('div','statMonths')
-    const info=node('div','statInfo')
-    const daily=activity==='day'
-    const list=daily?days:Array.from({length:weeks},(_,i)=>{
-      const group=days.slice(Math.max(0,i*7-offset),i*7-offset+7)
-      return {date:group[0].date,items:group.flatMap(d=>d.items),end:group.at(-1).date}
-    })
-    let running=0
-    const values=list.map(d=>{
-      const n=sum(d.items,'tokens')
-      running+=n
-      return activity==='total'?running:n
-    })
-    const peak=Math.max(...values)
-    const points=[]
-    for(const [i,d] of list.entries()){
-      const v=values[i],ratio=peak?v/peak:0
-      const desc=activity==='total'?iso(d.end)+' · '+v.toLocaleString()+' Tokens':details(d.items,iso(d.date)+(daily?'':' – '+short(d.end)))
-      const cell=button('',()=>{focus=focus===i?null:i;info.textContent=focus===null?'':desc})
-      cell.className='statCell'
-      cell.setAttribute('aria-label',desc)
-      cell.onmouseenter=cell.onfocus=()=>{info.textContent=desc}
-      cell.onmouseleave=cell.onblur=()=>{info.textContent=info.dataset.selected||''}
-      cell.addEventListener('click',()=>{info.dataset.selected=info.textContent})
-      if(daily){
-        if(!i)cell.style.gridRowStart=offset+1
-        cell.dataset.level=v?Math.ceil(Math.sqrt(ratio)*5):0
-      }else if(activity==='week'){
-        const fill=node('i')
-        fill.style.height=ratio*100+'%'
-        cell.append(fill)
-      }else points.push((i+.5)+','+(100-ratio*96))
-      matrix.append(cell)
+    const detailsPanel=node('section','statPanel usageDetails')
+    if(range.length){
+      plot.append(graph)
+      if(types)plot.append(legend)
+      if(trend.childElementCount)plot.append(trend)
+      const choices=tabs([['agent','Agent'],['project',t('项目','Project')],['account',t('账号','Account')],['model',t('模型','Model')]],detail,key=>{
+        detail=key
+        showDetail()
+      })
+      const [modelsTable,projectsTable]=breakdown(range,total,data.projects,{agents:accepted,model,start:+first,end:+shift(end,1)})
+      const sections={agent:rank(groups),project:projectsTable,account:rank(distribution(range,metric,domains,true),true),model:modelsTable}
+      const heading=node('div','statHeading')
+      const unitLabel=node('span','detailUnit')
+      heading.append(choices,unitLabel)
+      detailsPanel.append(heading,...Object.values(sections))
+      function showDetail(){
+        for(const [i,[key,view]] of Object.entries(sections).entries()){
+          view.hidden=key!==detail
+          choices.children[i].setAttribute('aria-pressed',String(!view.hidden))
+        }
+        unitLabel.textContent=['agent','account'].includes(detail)?values.find(([key])=>key===metric)[1]:'Tokens'
+      }
+      showDetail()
+    }else{
+      const empty=node('div','statNoUsage')
+      empty.append(icon('trend',23),node('span','',activeFilters?t('没有符合筛选条件的用量','No usage matches the filters'):t('这段时间暂无用量','No usage in this period')))
+      plot.append(empty)
     }
-    if(points.length){
-      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
-      svg.setAttribute('viewBox','0 0 '+weeks+' 102')
-      svg.setAttribute('preserveAspectRatio','none')
-      const line=document.createElementNS(svg.namespaceURI,'polyline')
-      line.setAttribute('points',points.join(' '))
-      line.setAttribute('vector-effect','non-scaling-stroke')
-      svg.append(line)
-      matrix.append(svg)
-    }
-    for(const [i,d] of days.entries())if(d.date.getDate()===1){
-      const month=node('span','',d.date.toLocaleString(en()?'en':'zh',{month:'short'}))
-      month.style.left=Math.min(96,Math.floor((i+offset)/7)/weeks*100)+'%'
-      months.append(month)
-    }
-    calendar.append(matrix,months)
-    panel.append(calendar,info)
-    const stats=node('div','statStrip statHistory')
-    const {peak:high,best,current}=streaks(rows,today)
-    const secs=Math.round(rows.reduce((n,r)=>Math.max(n,r.longest),0)/1000)
-    const duration=secs>=3600?Math.floor(secs/3600)+'h '+Math.floor(secs%3600/60)+'m':secs>=60?Math.floor(secs/60)+'m '+secs%60+'s':secs?secs+'s':'—'
-    card(stats,t('累计 Token','Lifetime tokens'),compact(sum(rows,'tokens')))
-    card(stats,t('单日峰值','Peak tokens'),compact(high))
-    card(stats,t('最长任务用时','Longest task'),duration)
-    card(stats,t('最长连续','Best streak'),best+t(' 天',' d'))
-    card(stats,t('当前连续','Current streak'),current+t(' 天',' d'))
-    panel.append(stats)
-    box.replaceChildren(header,tools,activeChipRow,summary,...(deliveryStrip?[deliveryStrip]:[]),plot,panel,...breakdown(range,total,data.projects,{agent,model,start:+first,end:+shift(end,1)}))
+    const previous=box.querySelector('.activityWindow')?.scrollLeft
+    const calendar=activityMap({rows,year,today,metric,unit,t,english:en(),selectedDate,select:date=>{
+      selectedDate=date
+      draw()
+      box.querySelector('.heatDay[tabindex="0"]')?.focus({preventScroll:true})
+    }})
+    box.replaceChildren(header,tools,plot,calendar,...(range.length?[detailsPanel]:[]))
+    const strip=calendar.querySelector('.activityWindow')
+    strip.scrollLeft=previous??0
   }
-  return {load,setFilters}
+  return {load,resume,updateAccounts(){if(data&&identitySnapshot!==identities())return load()}}
 }

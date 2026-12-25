@@ -1,0 +1,133 @@
+.annotationLayer{position:absolute;inset:0;overflow:hidden;background:var(--surface);font:400 13px/1.5 var(--sans);color:var(--ink)}
+.annotationLayer>img{width:100%;height:100%;object-fit:fill}
+.annotationRect{position:absolute;outline:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);pointer-events:none;border-radius:4px}
+.annotationEditor{position:absolute;background:var(--surface);width:min(318px,calc(100% - 12px));max-height:calc(100% - 12px);overflow:auto;border-radius:14px;border:1px solid var(--soft-line);box-shadow:var(--popup-shadow);padding:10px}
+.annotationLayer :is(.annotationHead,.annotationActions){display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.annotationHead strong{margin-right:auto;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font:500 13px/1.4 var(--sans);padding:0 4px}
+.annotationLayer button{border:0;background:none;color:var(--muted);box-shadow:none;font:500 12px/18px var(--sans);padding:5px 9px;border-radius:8px;flex:none}
+.annotationLayer button:hover{background:var(--soft);color:var(--ink)}
+.annotationLayer button.annotationPin{position:absolute;transform:translate(-20%,-20%);border-radius:50%;background:var(--accent);color:white;min-width:24px;padding:3px;font-weight:600;box-shadow:0 0 0 2px var(--surface)}
+.annotationLayer button.annotationSend{background:var(--ink);color:var(--surface);padding:6px 12px}
+.annotationLayer textarea{font:400 14px/1.5 var(--sans);border:none;resize:none;outline:none;background:var(--soft);color:var(--ink);box-shadow:none;width:100%;padding:9px 10px;border-radius:9px;margin:6px 0}
+.annotationLayer textarea:focus-visible{outline:none;box-shadow:inset 0 0 0 1px var(--soft-line)}
+.annotationEditor textarea{display:block;min-height:0;height:54px;margin:0 0 9px;box-sizing:border-box;padding:6px 30px 6px 6px;background:transparent}
+.annotationEditor textarea:focus-visible{box-shadow:none}
+.annotationEditor button.annotationCancel{position:absolute;top:8px;right:8px;font-size:17px;width:26px;height:26px;display:grid;place-content:center;padding:0}
+.annotationReview{height:100%;overflow:auto;padding:14px}
+.annotationItem{padding:14px 0;border-top:1px solid var(--soft-line);margin-top:10px}
+.annotationItem p{white-space:pre-wrap;overflow-wrap:anywhere}
+.annotationPair{display:grid;grid-template-columns:1fr 1fr;gap:10px;color:var(--muted)}
+.annotationPair canvas{display:block;max-width:100%;margin-top:8px}
+#inbox #starterTools:not([hidden]){display:flex;align-items:center;gap:4px}
+#inbox #starterProject{min-width:0}
+#inbox :is(#computerScope,#controlPolicy,#controlModel), :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button{
+ display:inline-flex;align-items:center;gap:6px;min-width:0;border:0;background:none;color:var(--muted);
+ font:500 13px/1.5 var(--sans);border-radius:9px;box-shadow:none;padding:6px 9px;cursor:pointer
+}
+#inbox #computerScope{white-space:nowrap;flex:none}
+#inbox :is(#controlPolicy,#controlModel)>span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#inbox :is(#controlPolicy,#controlModel)>svg{flex:none}
+#inbox #controlModel{max-width:min(48%,300px)}
+#inbox #computerScope[aria-pressed=true],#inbox #controlModel[aria-expanded=true],
+#inbox :is(#controlPolicy,#controlModel,#computerScope):hover,#controlPolicy[aria-expanded=true], :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button:hover, :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button[aria-pressed=true]{background:var(--soft);color:var(--ink)}
+#consoleStage.computerMode #starterProject{color:var(--muted);background:transparent}
+#consoleStage.computerMode #inbox :is(#chooseModel,#intentHint,#permissionTrigger,#saveQuick,#rulesBadge,#scopeBar,#taskRefStrip){display:none!important}
+
+#controlHub:has(#controlResponse:empty){display:none}
+#controlHub{max-width:var(--project-composer-width,760px);width:100%;margin:22px auto 0;font:400 14px/1.55 var(--sans);color:var(--ink)}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter{margin-left:auto;max-width:45%;gap:7px;padding:6px 10px;outline:none}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter span,#hubProjects button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter svg,#hubProjects button svg{flex:none}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter:is(:hover,[aria-expanded=true]){color:var(--ink);background:var(--soft)}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter.filtered{color:var(--accent);background:var(--tint)}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter:focus-visible,#hubProjects button:focus-visible{outline:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent)}
+#hubProjects{position:fixed;inset:auto;margin:0;width:min(235px,calc(100vw - 16px));padding:5px;overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain;color:var(--ink);background:var(--surface);border:1px solid var(--soft-line);border-radius:14px;box-shadow:var(--popup-shadow)}
+#hubProjects button{display:flex;width:100%;text-align:left;font-weight:400;gap:10px;color:var(--ink);padding:9px 11px;outline:none}
+#hubProjects button+button{margin-top:2px}
+#hubProjects button span{flex:1}
+#hubProjects button small{display:block;direction:rtl;text-align:left;overflow:hidden;text-overflow:ellipsis}
+#hubProjects button svg{color:var(--muted)}
+#hubProjects button[aria-selected=true]{background:var(--tint);color:var(--accent);font-weight:500}
+#hubProjects button[aria-selected=true] svg{color:inherit}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) small{font-size:12px;color:var(--muted)}
+#controlResponse:not(:empty){position:relative;margin-bottom:22px;border:1px solid var(--soft-line);background:var(--surface);padding:16px 38px 16px 18px;border-radius:16px}
+#controlResponse strong{font-weight:600}
+#controlResponse small{display:block;margin-top:8px}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubClose{position:absolute;right:7px;top:9px;padding:7px}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:14em;overflow:auto}
+.hubCommands,.hubHeading,.hubRow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.hubHeading{margin-bottom:10px}
+.hubCommands{margin:10px 0 0}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubPrimary{background:var(--ink);color:var(--surface)}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubPrimary:hover{background:var(--accent);color:white}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubRow{padding:6px 4px;border-bottom:1px solid var(--soft-line);gap:10px}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubRow:last-child{border:0}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubRow>span, :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubTask{flex:1;min-width:0;color:var(--ink);gap:14px;text-align:left;font-size:14px;padding:10px 6px}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubTask small{width:clamp(60px,20%,120px);flex:none}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubTask>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) [data-priority="0"], :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) [data-priority="1"]{color:var(--accent)}
+.hubApproval{width:100%;padding:10px 14px;background:var(--soft);border-radius:12px;font-size:13px}
+.hubApproval .hubCommands{justify-content:flex-end}
+.hubFeed>small{display:block;text-align:center;padding:24px 0}
+@media(max-width:600px){ :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubTask{flex-direction:column;align-items:flex-start;gap:2px} :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubTask>*{max-width:100%}}
+
+/* The control center has no project toolbar or project summary. */
+body.hubView :is(#workTabs,#summaryToggle,#compactSummary,#planBack){display:none!important}
+body.hubView #sideNewPane .hubActions{grid-template-columns:repeat(3,minmax(0,1fr))}
+body.hubView .workHeader>.spacer{display:block;flex:1}
+body.hubView #sidebar #projectList .projectRow[aria-current]>.uiIcon{color:var(--muted);opacity:.7}
+
+.localPreview{display:flex;flex-direction:column;min-height:0;max-height:100%;gap:12px}
+.localPreviewHead{display:flex;align-items:center;gap:8px;font-size:13px;overflow-wrap:anywhere}
+.localPreview img{max-width:100%;min-height:0;object-fit:contain}
+.localPreview pre{margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
+
+#summaryPanel[data-side-tab=hubTasks] .briefTitle{padding-inline:12px 10px}
+#summaryPanel .hubHeading{margin:0;flex:1;min-width:0;flex-wrap:nowrap;gap:2px}
+#summaryPanel .hubHeading button{white-space:nowrap}
+#summaryPanel .hubHeading .hubFilter{flex:0 1 auto;min-width:0;gap:4px}
+#summaryPanel .hubHeading .hubFilter svg{flex:none}
+#summaryPanel .controlActivity{padding:4px 14px 20px;min-height:0;overflow:auto;scrollbar-width:thin}
+#summaryPanel .hubRow{gap:4px;padding:7px 0}
+#summaryPanel .hubRow .hubTask{flex-direction:column;align-items:flex-start;gap:2px;padding:6px 8px}
+#summaryPanel .hubRow .hubTask>*{width:100%;max-width:100%}
+#summaryPanel .hubRow .hubTask small{font-size:11.5px}
+#summaryPanel .hubApproval{overflow-wrap:anywhere}
+#summaryPanel .hubHeading #hubProjects button{white-space:normal}
+
+
+/* Cross-project tasks share the project panel's header and spacing. */
+#summaryPanel[data-side-tab=hubTasks] .briefTitle{padding-left:20px}
+#summaryPanel .hubHeading .hubTaskTitle{margin-right:auto;padding:0;font:600 15px/22px var(--sans);color:var(--ink);background:none}
+#summaryPanel .hubHeading :is(.hubFilter,.hubLogToggle),#summaryPanel .hubTaskRow .hubStop{
+  width:30px;height:30px;display:inline-grid;place-items:center;padding:0;border-radius:8px
+}
+#summaryPanel .hubHeading .hubFilter span{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+#summaryPanel .hubHeading .hubFilter.filtered{width:auto;max-width:48%;display:flex;padding:4px 8px}
+#summaryPanel .hubHeading .hubFilter.filtered span{position:static;width:auto;height:auto;clip-path:none}
+#summaryPanel .hubTaskRow{border:none;position:relative;gap:10px;padding:9px 6px;border-radius:10px;margin-block:2px}
+#summaryPanel .hubTaskRow:hover{background:var(--soft)}
+#summaryPanel .hubTaskRow .hubTask{padding:0;gap:2px;background:none;font-size:13.5px;line-height:20px}
+#summaryPanel .hubTaskRow .hubTask small{font-weight:400;line-height:17px}
+#summaryPanel .hubTaskRow>small{font-variant-numeric:tabular-nums}
+.hubState{width:7px;height:7px;border-radius:50%;background:var(--muted);align-self:flex-start;margin-top:7px}
+.hubTaskRow:is([data-rank="0"],[data-rank="1"]) .hubState{background:var(--accent)}
+.hubTaskRow[data-rank="2"] .hubState{background:#cc963c}
+.hubTaskRow[data-rank="3"] .hubState{background:#54a478}
+#summaryPanel .hubTaskRow .hubApproval{margin-left:17px;min-width:0;padding:9px 10px;border-radius:10px}
+#summaryPanel .hubApproval p{font:12px/1.55 var(--mono);margin:0 0 7px;overflow-wrap:anywhere}
+#summaryPanel .hubApproval .hubCommands{margin:0;gap:4px}
+#summaryPanel .hubApproval .hubCommands>button{font-size:12px;padding:4px 10px;border-radius:7px}
+#summaryPanel .hubApproval .hubCommands>.uiMenu{margin-right:auto}
+#summaryPanel .hubApproval .hubCommands>.uiMenu>button{padding:5px}
+@media(hover:hover){
+  #summaryPanel .hubTaskRow .hubStop{position:absolute;right:6px;opacity:0;pointer-events:none}
+  #summaryPanel .hubTaskRow:is(:hover,:focus-within) .hubStop{opacity:1;pointer-events:auto}
+  #summaryPanel .hubTaskRow:has(.hubStop):is(:hover,:focus-within)>small{visibility:hidden}
+}
+
+#summaryPanel[data-side-tab=hubTasks] .hubRow.hubTaskRow{border:0;padding:8px 6px}
+#summaryPanel[data-side-tab=hubTasks] .hubHeading .hubTaskTitle{background:none}
+#summaryPanel[data-side-tab=hubTasks] .hubTaskRow .hubTask{color:var(--ink);gap:1px}
+

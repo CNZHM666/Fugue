@@ -1,0 +1,211 @@
+/* Keep the project composer in the same column as task follow-ups. */
+.discussionIcon,#discussion .answerActions .uiIconButton{
+  display:inline-grid;place-items:center;flex:none;width:29px;height:29px;padding:0;
+  color:var(--muted);border:0;border-radius:8px;background:transparent;box-shadow:none
+}
+.discussionIcon:hover,#discussion .answerActions .uiIconButton:hover{
+  background:var(--soft);color:var(--ink)
+}
+#consoleStage.inDiscussion:not(.withDraftInput) .workspace,
+#consoleStage.withDraftInput :is(#saveQuick,#permissionTrigger){display:none!important}
+.workArea:has(#consoleStage:is(.inDiscussion,.hubChat,.inDraftTask):not([hidden])){
+  height:100dvh;display:flex;flex-direction:column;overflow:hidden
+}
+.workArea:has(#consoleStage:is(.inDiscussion,.hubChat,.inDraftTask):not([hidden])) .workHeader{flex:none}
+.workArea:has(#consoleStage:is(.inDiscussion,.hubChat,.inDraftTask):not([hidden])) main{
+  flex:1;min-height:0;display:flex;flex-direction:column;margin-block:0;padding-top:10px;max-width:760px
+}
+#consoleStage.withDraftInput:not([hidden]){display:flex;flex-direction:column}
+#consoleStage:is(.inDiscussion,.hubChat,.inDraftTask):not([hidden]),body.hubView #consoleStage.startingTask.hubChat:not([hidden]){
+  display:flex;flex-direction:column;justify-content:flex-start;min-height:0;flex:1;
+  padding-block:0 clamp(14px,3vh,24px)
+}
+#consoleStage.withDraftInput:has(#planDesk .goalDraft:not([hidden])) #inbox:not([hidden]),
+#consoleStage:is(.inDiscussion,.hubChat,.inDraftTask) #inbox:not([hidden]){
+  display:block!important;order:3;width:100%;max-width:var(--project-composer-width,760px);
+  flex:none;margin:0 auto
+}
+#consoleStage.withDraftInput:has(#planDesk .goalDraft:not([hidden])) #inbox:not([hidden]){
+  margin-top:14px
+}
+#consoleStage.withDraftInput.inDiscussion .workspace{
+  flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:3px 5px 18px;margin-inline:-5px
+}
+#consoleStage.hubChat :is(#starterTitle,#starterTools){display:none!important}
+body.hubView #consoleStage.startingTask.hubChat #controlHub,
+#consoleStage.hubChat #controlResponse:not(:empty){
+  margin:0;display:flex;flex-direction:column;flex:1;min-height:0;padding:0;border:0;background:transparent
+}
+#consoleStage.hubChat #controlHub .hubQuestions{margin-block:0;padding-block:18px 24px;font:400 14.5px/1.75 var(--sans)}
+#consoleStage.hubChat #controlHub .hubQuestions p{max-height:none;white-space:normal;overflow:visible}
+#consoleStage.inDraftTask :is(#discussion,#controlHub,.workspace,#starterTitle,#starterTools){display:none!important}
+#consoleStage:is(.hubChat,.inDiscussion,.inDraftTask) #inbox .send{flex-basis:32px}
+/* quotaRingBtn stays on left next to model picker */
+#discussion:not([hidden]){display:flex;flex-direction:column;min-height:0;flex:1;width:100%;max-width:var(--project-composer-width,760px);margin-inline:auto}
+.withDraftInput #discussion:not([hidden]){flex:none;margin-bottom:10px}
+.discussionHead,.discussionTools,.discussionFold{display:flex;align-items:center;gap:5px}
+.discussionHead{flex:none;padding:4px 0 11px;border-bottom:1px solid var(--soft-line);min-width:0}
+.discussionHead strong{font:600 18px/1.45 var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.discussionHead .spacer{flex:1}
+#hubChatHeading{border:0;min-width:0;padding:0;gap:7px;flex:0 1 auto}
+#hubChatHeading strong{font:550 15px/1.45 var(--sans)}
+#hubChatHeading button{-webkit-app-region:no-drag}
+#controlHub .hubQuestions .answerActions .uiIconButton{display:grid;place-items:center;width:29px;height:29px;padding:0}
+.discussionHead .discussionIcon:first-child{margin-left:-5px}
+.withDraftInput .discussionHead{border:0;padding:0}
+#discussion .discussionFold{font:500 13px/1.6 var(--sans);background:transparent;padding:4px 6px;border:none;box-shadow:none;color:var(--muted);gap:7px}
+#discussion .discussionFold:hover{background:var(--soft);color:var(--ink)}
+.discussionFold small{font:500 12px/18px var(--sans);padding-inline:6px;border-radius:10px;background:var(--soft)}
+#discussion .discussionFeed{
+  --gutter:0px;flex:1;min-height:0;margin-block:0;padding-block:18px 24px
+}
+.withDraftInput #discussion .discussionFeed{flex:auto;max-height:38dvh;padding-block:8px}
+.discussionReply{margin-bottom:22px}
+#discussion .prose,.discussionHistory .prose{font:400 14.5px/1.75 var(--sans);color:var(--ink);overflow-wrap:anywhere;min-width:0;overflow-x:auto}
+#discussion .prose>:first-child{margin-top:0}
+#discussion .prose>:last-child{margin-bottom:0}
+#discussion .prose :is(h1,h2,h3){line-height:1.45}
+#discussion .prose pre{background:var(--soft);padding:12px 15px;border:1px solid var(--soft-line);border-radius:10px;font:400 13px/1.7 var(--mono)}
+:is(#discussion,#controlHub) .answerActions{display:flex;align-items:center;justify-content:flex-start;gap:3px;margin:6px 0 0 -5px;height:30px;opacity:1}
+.flowBody .answerActions time{font:400 12px/18px var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);margin-left:4px}
+@media(hover:hover){
+  :is(#discussion,#controlHub) .discussionReply .answerActions,
+  #panel .flowBody .runOutput>section .answerActions{transition:opacity .12s ease}
+  :is(#discussion,#controlHub) .discussionReply:not(:hover,:has(:focus-visible)) .answerActions,
+  #panel .flowBody .runOutput>section:not(:hover,:has(:focus-visible,:popover-open)) .answerActions{opacity:0}
+}
+.liveChat,.chatPreview{font:400 14.5px/1.75 var(--sans);overflow-wrap:anywhere;white-space:pre-wrap}
+:is(.liveChat,.discussionReply) .processTimeline{margin:0 0 8px}
+.discussionEmpty{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;min-height:94%;text-align:center}
+.discussionEmpty strong{font:600 clamp(21px,2.4vw,26px)/1.35 var(--sans);letter-spacing:-.02em}
+.discussionEmpty .resumeTasks{display:flex;align-items:center;gap:6px;font:400 13px/20px var(--sans);color:var(--muted)}
+.discussionEmpty .resumeTasks:hover{color:var(--accent)}
+.discussionEmpty small{color:var(--muted);font-size:14px}
+.discussionHistory{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.discussionTools,.discussionHistoryRow{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.discussionTools small,.discussionHistory small{color:var(--muted);font:400 12px/1.5 var(--sans);flex:none}
+.discussionHistory .textButton,.discussionHistory .discussionMake{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;
+  text-align:left;overflow-wrap:anywhere;white-space:normal;background:none;box-shadow:none;
+  color:var(--ink);font:500 13px/1.5 var(--sans);padding:7px 8px;border:0;border-radius:8px
+}
+.discussionHistory .textButton:hover{background:var(--soft)}
+.discussionHistoryRow button,.discussionTools .textButton{flex:1}
+.discussionHistory:not(.merging) .discussionHistoryRow input[type=checkbox]{display:none}
+.discussionHistory .discussionTools{margin-top:8px}
+.discussionProgress,.discussionSource{color:var(--muted);font-size:13px;line-height:1.7;padding:8px;overflow-wrap:anywhere}
+.discussionProgress{border-radius:10px;background:var(--soft)}
+.discussionSource{white-space:pre-wrap;max-height:220px;overflow:auto;padding:0 0 12px}
+.discussionProgress summary,.discussionSource summary{cursor:pointer;color:var(--ink)}
+.discussionSource summary{display:flex;gap:6px;align-items:center;width:fit-content;font-size:12px;color:var(--muted)}
+.discussionSource[open] summary svg:last-child{transform:rotate(180deg)}
+.discussionProgress small{display:block;margin-top:8px}
+@media(max-width:540px){#consoleStage:is(.inDiscussion,.withDraftInput) #intentHint{display:none}.discussionHead strong{font-size:16px}}
+
+#sidebar .overviewRow{position:relative;flex:none}
+#sidebar .projectsHead{padding:0 3px 0 9px;height:32px;flex:none}
+#sidebar .projectsHead h2{display:flex;align-items:center;height:28px;line-height:20px;margin:0;padding:0}
+#sidebar #projectActions{transition:opacity .12s ease}
+@media(hover:hover){
+  #sidebar:has(.sideProject) .projectsHead:not(:hover,:focus-within) #projectActions{opacity:0}
+}
+.flowBody .chatStart{
+  display:block;text-align:center;color:var(--muted);font:400 12.5px/20px var(--sans);
+  font-variant-numeric:tabular-nums;margin:clamp(6px,3vh,28px) 0 18px
+}
+.withDraftInput .flowBody .chatStart{margin:4px 0 10px}
+.sentActions time{font-variant-numeric:tabular-nums}
+.flowBody .messageTarget,.flowBody .sentMessage:has(+ .messageTarget) .userNote{
+  background:var(--tint);border-radius:10px;outline:4px solid var(--tint)
+}
+.flowBody .loadPreviousTurns{display:block;margin:8px auto 18px;padding:6px 10px;border:0;background:none;color:var(--muted);font-size:12px;box-shadow:none}
+.flowBody .loadPreviousTurns:hover{color:var(--accent)}
+:is(#discussion,#controlHub) .conversationTask{display:flex;align-items:center;gap:6px;background:transparent;border:0;padding:2px 0;max-width:100%;box-shadow:none;font:400 var(--chat-size,16px)/1.6 var(--sans);color:light-dark(#0669ce,#82bdff);margin-top:8px}
+:is(#discussion,#controlHub) .conversationTask span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(#discussion,#controlHub) .conversationTask svg{flex:none;color:inherit}
+:is(#discussion,#controlHub) .conversationTask:hover span{text-decoration:underline;text-underline-offset:2px}
+
+
+/* The project, overview and run feeds occupy the same workspace. */
+#conversationSurface .flowBody:focus{outline:none}
+#conversationSurface .flowBody:focus-visible{outline:1px solid var(--soft-line);outline-offset:-1px}
+.workHeader:has(.taskTabList:not(:empty)) #workTabs #consoleTab{display:inline-flex}
+#taskListToggle{position:relative}
+.workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle):not([hidden]){
+  display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;min-width:30px;
+  border:0;background:transparent;box-shadow:none;color:var(--muted);border-radius:8px;padding:0
+}
+.workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle):is(:hover,[aria-expanded=true]){background:var(--tint);color:var(--ink)}
+.workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle) svg{width:18px;height:18px}
+.taskSignal:not([hidden]){position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
+#summaryPanel #sideTaskPane{padding:7px 12px 20px;overflow:auto;scrollbar-width:thin;min-height:0}
+#summaryPanel .briefTitle{height:56px;padding:0 14px 0 20px;gap:4px;flex:none}
+#summaryPanel .briefTitle .uiIconButton{height:30px;width:30px;display:grid;place-items:center;border-radius:8px;padding:0}
+.taskPaneRows button{display:flex;align-items:center;gap:9px;border:none;background:none;box-shadow:none;color:var(--muted);border-radius:8px;width:100%;padding:0 9px;min-height:35px;text-align:left;font:400 13px/20px var(--sans)}
+.taskPaneRows button:hover,.taskPaneRows button[data-active]{background:var(--soft);color:var(--ink)}
+.taskPaneRows .taskLane{font-size:12px;font-weight:500;gap:6px;min-height:31px}
+.taskPaneRows .taskLane:not(:first-child){margin-top:13px}
+.taskLane small{font-size:12px;opacity:.8;font-variant-numeric:tabular-nums}
+.taskLane svg{margin-left:auto}
+.taskPaneRows .taskPaneRow{color:var(--ink)}
+.taskPaneRow>span{min-width:0;flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.taskPaneRow svg{flex:none;color:var(--muted)}
+.taskPaneRow[data-group=attention] svg{color:var(--accent)}
+.taskPaneRow[data-group=running] svg,.ui-taskDone{color:var(--ok)}
+.taskPaneRow[data-group=done] .ui-taskDone{color:color-mix(in srgb,var(--ok) 75%,var(--muted))}
+.taskPaneRow small,.conversationTask small{font:400 12px/18px var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
+.taskPaneRows .moreFinished{padding-left:33px;font-size:12px}
+#discussion .conversationTask span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#discussion .conversationTask small{white-space:nowrap;flex:none}
+#discussion .conversationTask small[data-running]{
+  display:inline-flex;align-items:center;gap:5px;margin-inline-start:4px;
+  padding:2px 9px;border-radius:999px;font:500 14px/20px var(--sans);
+  color:light-dark(#175fae,#90c6ff);
+  background:light-dark(#e6f1fd,#203855)
+}
+#discussion .conversationTask small[data-running]::before{
+  content:"";width:6px;height:6px;border-radius:50%;background:currentColor
+}
+#backToPlan{display:none}
+.managingTasks #backToPlan{display:grid;place-items:center}
+#consoleStage.managingTasks:not(.startingTask) .workspace:has(#outline .emptyWorkspaceCard)>section>.bar{display:flex!important}
+@container project-area (max-width:520px){
+  .workHeader{gap:3px}
+}
+
+
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat,[hidden]){padding-block:0 clamp(14px,3vh,24px);justify-content:flex-start}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #starterTitle{display:grid;place-content:center;grid-auto-flow:column;align-items:center;flex:1;margin:0}
+#consoleStage.restoringHub #starterTitle{visibility:hidden}
+.workArea[data-loading-project] .workHeader::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--accent);opacity:.45}
+.workArea[data-loading-project] .workHeader{position:relative}
+
+
+.projectRow[aria-current]>svg.uiIcon{pointer-events:all}
+
+
+#conversationSurface{position:relative}
+#conversationSurface .flowBody[role=log]{scrollbar-width:none}
+.chatScrollRail{position:absolute;z-index:2;width:12px;touch-action:none;user-select:none;cursor:default}
+.chatScrollRail>div{width:4px;margin-left:6px;border-radius:5px;background:color-mix(in srgb,var(--muted) 38%,transparent)}
+.chatScrollRail:is(:hover,:active)>div{width:5px;margin-left:5px;background:color-mix(in srgb,var(--muted) 70%,transparent)}
+@media(forced-colors:active){.chatScrollRail>div{background:CanvasText}}
+.taskSourceLine{position:relative;display:flex;align-items:center}
+.taskSourceLine .taskPaneRow{min-width:0;flex:1}
+.taskSourceLine>.uiIconButton{position:absolute;right:3px;width:28px;min-height:28px;padding:0;display:grid;place-items:center}
+.taskSourceLine:is(:hover,:focus-within) small{visibility:hidden}
+.taskSourceLine:is(:hover,:focus-within) .taskPaneRow{padding-right:34px}
+@media(hover:none){.taskSourceLine .taskPaneRow{padding-right:34px}}
+@media(hover:hover){.taskSourceLine:not(:hover,:focus-within)>.uiIconButton{opacity:0;pointer-events:none}}
+
+
+
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #inbox{order:3}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat):has(#controlResponse:not(:empty)) #starterTitle{display:none}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #controlHub{margin:0 auto 14px;max-height:calc(100dvh - 300px);overflow:auto}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat):has(#controlResponse:not(:empty)) #inbox{margin-top:auto}
+body.hubView .workArea #consoleStage.startingTask #quick{min-height:36px}
+
+
+body:not(.hubView) .workArea.noProject .workHeader :is(#workTabs,#toolsToggle,#summaryToggle){display:none}
+

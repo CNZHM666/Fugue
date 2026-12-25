@@ -1,5 +1,7 @@
+import {openPermissions,permissionItem,iconButton} from './ui.js'
 import {defaultPreferences} from '/routing.mjs'
-import {agentLabel} from './agents.js'
+import {topics,roles,workflows} from '/learning.mjs'
+import {agentLabel,mark,formatModelName,effortLabel} from './agents.js'
 import {setLanguage} from './locale.js'
 import {
   SHORTCUT_GROUPS,
@@ -12,7 +14,7 @@ import {
   formatComboParts,
 } from './shortcuts.js'
 
-export function settingsPage({api,sync,report,current,icon,updateSend,playChime,getActiveAgent,getDirect,toggleDirect}){
+export function settingsPage({api,sync,report,current,icon,updateSend,playChime,getActiveAgent,getDirect,toggleDirect,openProjectSettings,resetProject}){
  const $=s=>document.querySelector(s)
  const page=$('#preferences'),root=document.documentElement
  const el=(tag,cls,text)=>{
@@ -31,12 +33,13 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  const side=el('nav','prefsSide'),main=el('div','prefsMain')
  const back=el('button','prefsBack')
  back.id='settingsBack'
- back.append(icon('back',20),text('span','返回工作区','Back to workspace'))
+ back.append(icon('back',17),text('span','返回工作区','Back to workspace'))
  back.onclick=()=>show(false)
  side.append(back,text('h1','设置','Settings'))
  page.append(side,main)
  const tabs=new Map()
  function selectTab(key){
+   editor.hidden=true
    for(const [id,{control,section}] of tabs){
      control.setAttribute('aria-current',id===key?'page':'false')
      section.hidden=id!==key
@@ -65,7 +68,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  }
  const general=tab('general','settings','常规','General','全局','Global')
  const routing=tab('routing','sparkle','调度与模型','Routing & models','全局默认','Global defaults')
- const project=tab('project','project','当前项目','Current project','仅此项目','This project only')
+ const project=el('section','prefsSection')
+ project.id='prefs-project'
+ $('#projectSettings').append(project)
  const keys=tab('shortcuts','keyboard','快捷键','Keyboard shortcuts','全局','Global')
  function group(parent,zh,english){
    const block=el('div','prefsGroup')
@@ -77,7 +82,10 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    const title=text('label',zh,english)
    title.htmlFor=control.id
    left.append(title)
-   if(desc)left.append(text('small',desc,descEn))
+   if(desc){
+     if(group.closest('#prefs-routing,#prefs-project')&&control.id!=='settingsStrategy')copy.push(()=>{line.title=en()?descEn:desc})
+     else left.append(text('small',desc,descEn))
+   }
    line.append(left,control)
    group.append(line)
    return line
@@ -138,8 +146,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    const topBar=el('div','plainNoteTop')
    const counter=el('span','plainNoteCount')
    topBar.append(counter)
+   const heading=host.closest('details')?.querySelector('summary')
    const area=el('textarea','plainNoteArea')
-   area.rows=6
+   area.rows=4
    area.maxLength=maxLen
    area.disabled=!!disabled
    area.value=textValue||''
@@ -156,6 +165,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      const val=area.value
      counter.textContent=`${val.length.toLocaleString()} / ${maxLen.toLocaleString()}`
      const dirty=val.trim()!==baseline.trim()
+     actions.hidden=!dirty
      cancelBtn.disabled=!dirty||!!disabled
      saveBtn.disabled=!dirty||!!disabled
    }
@@ -167,19 +177,30 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    saveBtn.onclick=async()=>{
      saveBtn.disabled=cancelBtn.disabled=true
      try{
-       await onSave(area.value)
+       area.readOnly=true
+       await onSave(area.value,baseline)
        baseline=area.value.trim()
        area.value=baseline
        report(en()?'Saved':'已保存')
-     }finally{syncButtons()}
+     }catch(error){report(error)}finally{area.readOnly=false;syncButtons()}
    }
    actions.append(cancelBtn,saveBtn)
    foot.append(note,actions)
    host.append(topBar,area,foot)
+   const placeCount=()=>{
+     if(heading&&heading.parentElement.contains(host)){
+       heading.querySelector('.plainNoteCount')?.remove()
+       heading.lastElementChild.before(counter)
+       topBar.hidden=true
+     }else{topBar.hidden=false;topBar.append(counter)}
+   }
+   placeCount()
    syncButtons()
    return {
+     placeCount,
+     dirty:()=>area.value.trim()!==baseline.trim(),
      syncValue(nextText){
-       if(document.activeElement===area&&area.value.trim()!==baseline.trim())return
+       if(area.value.trim()!==baseline.trim())return
        baseline=nextText||''
        if(area.value!==baseline)area.value=baseline
        syncButtons()
@@ -195,9 +216,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      userNoteCtrl=buildPlainNoteCard(userPrefsHost,{
        textValue:nextText,
        maxLen:up.charBudget||2000,
-       placeholder:'例如：“默认中文先给结论”、“改代码前先给我方案”、“不要擅自提交 Git”、“界面改动兼顾深色模式”',
+       placeholder:'例如，优先使用简体中文，先给出结论',
        placeholderEn:'For example: "Reply concisely", "Share a plan before editing code", "Never run git commit automatically"',
-       helper:'这些说明会在所有项目的对话和规划中自动参考，不会越过你的权限和审批设置。',
+       helper:'总览与所有项目共享。在总览说“记住，…”也能添加。',
        helperEn:'Applied automatically across all projects as context. Never overrides permissions or approvals.',
        onSave:async val=>{
          await api('user-preferences',{text:val})
@@ -279,161 +300,481 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      finally{busy=check.disabled=false;paint()}
    }
  }
- const routingHint=text('p','以下分工策略、个人说明、模型擅长、额度防线与自动压缩对所有项目生效。','Routing, personal instructions, model strengths, quota guardrails, and compaction apply globally.')
- routingHint.className='prefsProjectName'
- routing.append(routingHint)
- const globalStrategyGroup=group(routing,'分工与额度防线','Allocation & quota guardrails')
- const userPrefsGroup=group(routing,'个人说明','Personal instructions')
+ function fold(parent,zh,english){
+   const box=el('details','prefsFold')
+   const title=el('summary')
+   title.append(icon(parent===general?'edit':parent===project?'document':'sliders',16),text('span',zh,english),icon('down',15))
+   box.append(title)
+   parent.append(box)
+   return box
+ }
+ const globalStrategyGroup=group(routing,'调度策略','Routing')
+ const userPrefsGroup=fold(general,'个人说明','Personal instructions')
  const userPrefsHost=el('div','plainNoteHost')
  userPrefsGroup.append(userPrefsHost)
- const modelStrengthGroup=group(routing,'模型擅长','Model strengths')
- const modelStrengthHost=el('div','modelStrengthPanel')
- modelStrengthGroup.append(modelStrengthHost)
- const globalContextGroup=group(routing,'上下文与并发','Context & concurrency')
- const globalAdvanced=el('details','planningAccess globalAdvancedBlock')
- const globalAdvToggle=el('summary')
- globalAdvToggle.append(text('span','高阶调度参数与账号偏好','Advanced routing & account preferences'),icon('down',14))
- globalAdvanced.append(globalAdvToggle)
- routing.append(globalAdvanced)
- const globalAccountPrefs=el('div','globalAccountPrefs')
- globalAdvanced.append(globalAccountPrefs)
-
- let modelStrengthKey=''
+ habits.after(userPrefsGroup)
+ const modelStrengthHost=group(routing,'模型偏好','Model preferences')
+ const learning=fold(routing,'智能学习','Learning')
+ learning.id='routingLearning'
+ const globalAdvanced=fold(routing,'高级调度','Advanced routing')
+ const globalContextGroup=globalAdvanced
+ let modelStrengthKey='',provider='',selectedModel='',providerScroll=0
+ const fetching=new Set(), attempts=new Map()
+ const notes=new Map()
+ const query=el('input','prefsFilter')
+ query.type='search'
+ const scope=select('modelFilter',[['all','全部模型','All'],['custom','已自定义','Customized'],['excluded','已排除','Excluded']])
+ const finder=el('div','modelSearch')
+ finder.append(icon('searchLog',16),query,scope)
+ const editor=el('section','prefsSection modelEditor')
+ editor.hidden=true
+ const crumb=el('button','modelBack')
+ crumb.append(icon('left',15),text('span','模型偏好','Model preferences'))
+ const agentTitle=el('h2')
+ const list=el('div','modelLayout')
+ const rail=el('div','modelRail'),modelRows=el('div','modelPolicies'),details=el('div','modelInspector')
+ rail.append(finder,modelRows)
+ list.append(rail,details)
+ editor.append(crumb,agentTitle,list)
+ main.append(editor)
+ const quickPane=$('#sidePreferencesPane')
+ const quickStatus=text('p','请在左侧编辑项目设置','Edit project settings on the left')
+ quickStatus.className='sideEmptyNote'
+ quickPane.append(quickStatus)
+ function placeProject(){
+   const workspace=$('#projectSettings')
+   const side=!quickPane.hidden&&workspace.hidden
+   const host=side?quickPane:workspace
+   quickStatus.hidden=side
+   if(project.parentElement===host)return
+   host.append(project)
+   if(side)projConvGroup.open=true
+ }
+ function quick(){
+   placeProject()
+   refresh()
+   projConvGroup.open=true
+   if(!$('#projectSettings').hidden)projConvHost.querySelector('textarea')?.focus({preventScroll:true})
+ }
+ function backToProviders(){
+   selectTab('routing')
+   main.scrollTop=providerScroll
+   const agent=[...modelStrengthHost.children].find(n=>n.dataset.provider===provider)
+   agent?.focus({preventScroll:true})
+   agent?.scrollIntoView({block:'nearest'})
+ }
+ crumb.onclick=backToProviders
  function renderModelStrengths(state){
-   const profiles=state?.modelProfiles||[]
-   const domains=state?.modelDomains||[
-     {id:'ui',zh:'界面',en:'UI'},
-     {id:'backend',zh:'后端',en:'Backend'},
-     {id:'test',zh:'测试',en:'Testing'},
-     {id:'docs',zh:'文档',en:'Docs'},
-     {id:'review',zh:'复核',en:'Review'},
-   ]
-   const key=JSON.stringify([profiles,state?.profiles,root.lang])
+   const pref=state?.scheduling?.preferences||{}
+   const all=new Map()
+   const add=(protocol,model)=>{
+     if(!model||!protocol)return
+     const key=protocol+':'+model
+     if(!all.has(key.toLowerCase()))all.set(key.toLowerCase(),{key,protocol,model})
+   }
+   const installed=new Map()
+   for(const id of state?.availableAgents||[]){
+     const opt=state.modelOptions?.[id],protocol=opt?.protocol||state.profiles?.[id]?.protocol||id
+     if(!installed.has(protocol))installed.set(protocol,id)
+   }
+   for(const [id,opt] of Object.entries(state?.modelOptions||{}))
+     for(const m of opt.models||[])add(opt.protocol||state.profiles?.[id]?.protocol||id,m.id)
+   for(const key of [...Object.keys(pref.modelStrengths||{}),...(pref.excludedModels||[])]){
+     const [provider,model]=key.split(/:(.*)/s)
+     add(provider,model)
+   }
+   const key=JSON.stringify([[...all.keys()],pref.modelStrengths,pref.excludedModels,root.lang,[...installed],state?.root,[...fetching],state?.availableAgents?.map(id=>state.modelOptions[id]?.reason)])
    if(key===modelStrengthKey)return
    modelStrengthKey=key
-   modelStrengthHost.replaceChildren()
-   modelStrengthHost.append(
-     el('p','msHint',en()
-       ?'Highlight what each model is best at — click to turn on or off. Unedited items adapt automatically as you use them.'
-       :'点亮标签即可设置模型擅长什么，再点一下取消；未改动的项会随你的使用自动调整。'),
-   )
-   if(!profiles.length){
-     modelStrengthHost.append(el('p','plainNoteEmpty',en()?'Sign in to a CLI to manage model strengths.':'登录任意 CLI 账号后，这里会列出可用模型供你点选擅长方向。'))
-     return
+   query.placeholder=en()?'Search models':'搜索模型'
+   query.setAttribute('aria-label',query.placeholder)
+   const domains=[{id:'plan',zh:'规划',en:'Planning'},...(state?.modelDomains||[])]
+   const groups=new Map([...installed.keys()].map(protocol=>[protocol,[]]))
+   const excluded=id=>!!pref.excludedModels?.includes(id)
+   const configured=p=>pref.modelStrengths?.[p.key]
+   for(const [id,p] of all){
+     if(!groups.has(p.protocol))groups.set(p.protocol,[])
+     groups.get(p.protocol).push({...p,id})
    }
-   const list=el('div','msList')
-   for(const p of profiles){
-     const card=el('div','msCard')
-     const top=el('div','msCardTop')
-     const titleWrap=el('div','msCardTitle')
-     titleWrap.append(
-       el('strong','',p.model),
-       el('span','msAgentTag',state?.profiles?.[p.agent]?.label||agentLabel(p.agent)),
-       el('span','msInlineStatus',p.sampleCount>0
-         ?(en()?`${p.wins}/${p.sampleCount} passed`:`最近 ${p.sampleCount} 次，${p.wins} 次通过`)
-         :p.hasManual?(en()?'Custom':'已自定义'):(en()?'Default':'默认推荐')),
-     )
-     top.append(titleWrap)
-     if(p.hasManual){
-       const resetOne=el('button','msResetOne',en()?'Reset':'恢复默认')
-       resetOne.type='button'
-       resetOne.onclick=async()=>{
-         modelStrengthKey=''
-         await savePreferences({modelStrength:{key:p.key,reset:true}})
-       }
-       top.append(resetOne)
+   modelStrengthHost.replaceChildren()
+   for(const [protocol,items] of groups){
+     const row=el('button','agentPolicy')
+     row.dataset.provider=protocol
+     const id=installed.get(protocol),opt=state.modelOptions?.[id]
+     const total=items.length,blocked=items.filter(x=>excluded(x.id)).length
+     const status=opt?.reason==='sign_in'?(en()?'Sign in required':'需登录'):
+       fetching.has(id)?(en()?'Loading…':'读取中…'):opt?.discoverable?(en()?'No models yet':'暂未读取'):(en()?'CLI default':'CLI 默认')
+     const counter=el('small','',total?[blocked?(en()?blocked+' excluded':blocked+' 个已排除'):'',total+(en()?' models':' 个模型')].filter(Boolean).join(' · '):status)
+     row.append(mark(protocol),el('strong','',agentLabel(protocol)),counter,icon('right',16))
+     row.onclick=()=>{
+       if(provider!==protocol){query.value='';scope.value='all';selectedModel='';modelRows.scrollTop=0}
+       providerScroll=main.scrollTop
+       provider=protocol
+       routing.hidden=true
+       editor.hidden=false
+       list.classList.remove('inspecting')
+       main.scrollTop=0
+       draw()
+       query.focus()
+       if(!items.length&&opt?.discoverable&&opt.reason!=='sign_in')readProvider(id)
      }
-     card.append(top)
-
-     const tags=el('div','msTagRow')
-     for(const dom of domains){
-       const info=p.domains?.[dom.id]||{status:'auto',effective:'neutral',detail:''}
-       const lit=info.effective==='strong'
-       const tagBtn=el('button','msTag'+(lit?' on':''),en()?dom.en:dom.zh)
-       tagBtn.type='button'
-       tagBtn.setAttribute('aria-pressed',String(lit))
-       if(dom.id==='review'&&!p.canReview){
-         tagBtn.disabled=true
-         tagBtn.title=en()?'This CLI does not support read-only review':'当前 CLI 不支持只读复核'
-       }else{
-         tagBtn.title=info.detail||(lit?'当前已设为擅长，点击取消':'点击设为擅长')
-         tagBtn.onclick=async()=>{
-           const curPrefer=domains.filter(d=>p.domains?.[d.id]?.status==='prefer').map(d=>d.id)
-           const curAvoid=domains.filter(d=>p.domains?.[d.id]?.status==='avoid').map(d=>d.id)
-           const nextPrefer=curPrefer.filter(x=>x!==dom.id)
-           const nextAvoid=curAvoid.filter(x=>x!==dom.id)
-           if(lit){
-             // Turning OFF a lit tag: mark avoid so default/learned prior doesn't immediately re-light it
-             nextAvoid.push(dom.id)
-           }else{
-             // Turning ON an unlit tag
-             nextPrefer.push(dom.id)
-           }
-           modelStrengthKey=''
-           await savePreferences({modelStrength:{key:p.key,prefer:nextPrefer,avoid:nextAvoid,note:p.note||''}})
+     modelStrengthHost.append(row)
+   }
+   if(!groups.size)modelStrengthHost.append(el('p','policiesEmpty',en()?'No models available':'暂无可用模型'))
+   async function readProvider(id,force=false){
+     if(!id||fetching.has(id)||!force&&Date.now()-(attempts.get(id)||0)<20000)return
+     attempts.set(id,Date.now())
+     fetching.add(id)
+     renderModelStrengths(current())
+     try{
+       const result=await api('models',{root:state.root,agent:id,refresh:force})
+       if(current()?.root===state.root&&current().modelOptions[id])Object.assign(current().modelOptions[id],result)
+     }catch(error){report(error)}
+     finally{fetching.delete(id);renderModelStrengths(current())}
+   }
+   const draw=()=>{
+     if(!provider)return
+     agentTitle.replaceChildren(mark(provider),document.createTextNode(agentLabel(provider)))
+     const q=query.value.trim().toLowerCase(),top=modelRows.scrollTop
+     const filtered=(groups.get(provider)||[]).filter(p=>{
+       if(scope.value==='excluded'&&!excluded(p.id)||scope.value==='custom'&&!configured(p))return false
+       return !q||(p.model+' '+formatModelName(p.model)).toLowerCase().includes(q)
+     })
+     modelRows.replaceChildren()
+     details.replaceChildren()
+     if(!filtered.length){
+       list.classList.remove('inspecting')
+       const id=installed.get(provider),opt=state?.modelOptions?.[id]
+       if(groups.get(provider)?.length)modelRows.append(el('p','policiesEmpty',en()?'No matching models':'暂无匹配模型'))
+       else if(id){
+         const msg=modelStrengthHost.querySelector('[data-provider="'+provider+'"] small')?.textContent
+         modelRows.append(el('p','policiesEmpty',msg))
+         if(opt?.discoverable&&!fetching.has(id)){
+           const retry=el('button','policyBlock',en()?'Retry':'重新读取')
+           retry.onclick=()=>readProvider(id,true)
+           modelRows.append(retry)
          }
        }
-       tags.append(tagBtn)
+       return
      }
-     card.append(tags)
-     list.append(card)
-   }
-   modelStrengthHost.append(list)
-   const learnedTotal=profiles.reduce((n,p)=>n+(p.sampleCount||0),0)
-   if(learnedTotal>0){
-     const foot=el('div','msFoot')
-     foot.append(el('small','',en()?`${learnedTotal} recent runs used for auto-matching.`:`已参考最近 ${learnedTotal} 次任务表现自动调整。`))
-     const forgetBtn=el('button','prefsMiniBtn',en()?'Clear history':'清空学习记录')
-     forgetBtn.type='button'
-     forgetBtn.onclick=async()=>{
-       modelStrengthKey=''
-       await savePreferences({forget:true})
-       report(en()?'Learning history cleared':'已清空历史学习记录')
+     const p=filtered.find(x=>x.id===selectedModel)||filtered[0]
+     selectedModel=p.id
+     for(const item of filtered){
+       const row=el('button','policyItem policyName')
+       row.title=item.model
+       row.setAttribute('aria-pressed',String(p===item))
+       row.append(el('span','',formatModelName(item.model)))
+       if(excluded(item.id)||configured(item)){
+         row.title+=' · '+(excluded(item.id)?(en()?'Excluded':'已排除'):(en()?'Customized':'已自定义'))
+         row.append(icon(excluded(item.id)?'paused':'sliders',15))
+       }
+       row.onclick=()=>{
+         selectedModel=item.id
+         list.classList.add('inspecting')
+         draw()
+         modelRows.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
+         if(!rail.offsetWidth)details.querySelector('button')?.focus()
+       }
+       modelRows.append(row)
      }
-     foot.append(forgetBtn)
-     modelStrengthHost.append(foot)
+     modelRows.scrollTop=top
+     const current=configured(p)||{},blocked=excluded(p.id)
+     const back=el('button','modelListBack',en()?'Models':'模型列表')
+     back.prepend(icon('left',14))
+     back.onclick=()=>{list.classList.remove('inspecting');query.focus()}
+     const heading=el('div','policyHeading')
+     heading.append(el('strong','',formatModelName(p.model)))
+     heading.title=p.model
+     const toggle=el('button','prefsSwitch')
+     toggle.setAttribute('role','switch')
+     toggle.setAttribute('aria-checked',String(!blocked))
+     toggle.setAttribute('aria-label',en()?'Include in automatic routing':'参与智能编排')
+     toggle.onclick=()=>savePreferences({exclusion:{key:p.key,exclude:!blocked}})
+     const include=el('div','policyInclude')
+     include.append(el('span','',toggle.getAttribute('aria-label')),toggle)
+     details.append(back,heading,include)
+     if(blocked)details.append(el('p','excludedHint',en()?'Manual selection only, on all accounts.':'已对所有账号排除，仍可手动选择。'))
+     const body=el('div','policyDetail')
+       const save=change=>savePreferences({modelStrength:{...current,key:p.key,...change}})
+         for(const dom of domains){
+           const line=el('div','policyDomain')
+           line.append(el('span','',en()?dom.en:dom.zh))
+           const options=el('div','policyOptions')
+           const active=current.prefer?.includes(dom.id)?'prefer':current.avoid?.includes(dom.id)?'avoid':'auto'
+           for(const [v,zh,eng] of [['auto','自动','Auto'],['prefer','优先','Prefer'],['avoid','避开','Avoid']]){
+             const b=el('button','',en()?eng:zh)
+             b.setAttribute('aria-pressed',String(active===v))
+             b.disabled=blocked
+             b.onclick=()=>{
+               const patch={}
+               for(const k of ['prefer','avoid']){
+                 patch[k]=(current[k]||[]).filter(x=>x!==dom.id)
+                 if(v===k)patch[k].push(dom.id)
+               }
+               save(patch)
+             }
+             options.append(b)
+           }
+           line.append(options)
+           body.append(line)
+         }
+         const note=el('textarea','modelNote')
+       note.rows=3
+         note.maxLength=160
+         note.placeholder=en()?'Optional note':'模型说明（可选）'
+         note.setAttribute('aria-label',note.placeholder)
+       if(notes.get(p.id)===(current.note||''))notes.delete(p.id)
+       note.value=notes.get(p.id)??current.note??''
+       const submit=el('button','policyBlock',en()?'Save note':'保存说明')
+       submit.disabled=note.value===(current.note||'')
+       note.oninput=()=>{notes.set(p.id,note.value);submit.disabled=note.value===(current.note||'')}
+       submit.onclick=()=>save({note:note.value})
+       const reset=el('button','modelReset',en()?'Reset preferences':'恢复默认偏好')
+       reset.disabled=!configured(p)&&!notes.has(p.id)
+       reset.onclick=()=>{notes.delete(p.id);note.value='';save({reset:true})}
+       const footer=el('div','policyHead')
+       footer.append(reset,submit)
+       details.append(body,note,footer)
    }
+   query.oninput=scope.onchange=()=>{list.classList.remove('inspecting');modelRows.scrollTop=0;draw()}
+   draw()
  }
 
- const projectBanner=el('div','prefsProjectBanner')
- const projectBadge=el('strong','prefsProjectTitle')
- const projectName=el('p','prefsProjectName')
- projectBanner.append(projectBadge,projectName)
- project.append(projectBanner)
-
  // Dots-style single plain-text project instructions card (saved to project FUGUE.md)
- const projConvGroup=group(project,'项目说明','Project instructions')
+ const projConvGroup=fold(project,'项目说明与记忆','Project instructions & memory')
+ const projectDrafts=new Map()
+ let notesRoot
+ const storageBar=el('div','memStorageBar')
+ projConvGroup.append(storageBar)
+ const extRules=el('div','externalRules')
+ projConvGroup.append(extRules)
  const projConvHost=el('div','plainNoteHost')
  projConvGroup.append(projConvHost)
+ projConvHost.classList.add('projectInstructions')
+ const memoryGroup=el('details','localMemories')
+ const memoryLabel=el('summary')
+ const memoryHost=el('div','projectMemory')
+ memoryGroup.append(memoryLabel,memoryHost)
+ projConvGroup.append(memoryGroup)
+ const episodicGroup=el('details','episodicDetails')
+ const episodicSummary=el('summary')
+ const episodicBody=el('div','episodicBody')
+ episodicGroup.append(episodicSummary,episodicBody)
+ projConvGroup.append(episodicGroup)
+ let episodicKey='',episodicDir=''
+ function renderEpisodic(state){
+   if(!state)return
+   const dir=state.root,ov=state.memoryOverview?.episodic||{total:0,recent:[]}
+   const key=JSON.stringify([dir,ov.total,ov.recent?.[0]?.id,ov.recent?.[0]?.at,root.lang])
+   if(episodicKey===key)return
+   if(episodicDir!==dir)episodicGroup.open=false
+   episodicKey=key
+   episodicDir=dir
+   episodicSummary.replaceChildren(icon('history',14),el('span','',en()?`Automatic memory & delivery index (${ov.total})`:`自动记忆与交付索引（${ov.total} 条 · 0 常驻占用）`))
+   episodicBody.replaceChildren()
+   const toolbar=el('div','episodicToolbar')
+   const searchInput=el('input')
+   searchInput.type='search'
+   searchInput.placeholder=en()?'Search tasks, decisions, files…':'搜索历史任务、已确认决策或涉及文件…'
+   const clearBtn=el('button','fgGhostBtn',en()?'Clear all':'清空索引')
+   clearBtn.type='button'
+   clearBtn.disabled=!ov.total
+   clearBtn.onclick=async()=>{
+     if(!confirm(en()?'Clear all automatic episodic memories for this project?':'清空本项目的自动记忆与交付索引？（不影响代码和 FUGUE.md）'))return
+     try{await api('memory',{root:dir,op:'clear-episodic'});await sync();report('已清空自动记忆索引')}catch(e){report(e)}
+   }
+   toolbar.append(searchInput,clearBtn)
+   const listBox=el('div','episodicList')
+   const kindLabel={task:'任务交付',decision:'确认决策',compaction:'对话压缩'}
+   const drawItems=items=>{
+     listBox.replaceChildren()
+     if(!items.length){
+       listBox.append(el('small','',en()?'No automatic memory entries yet.':'暂无自动记忆，任务完成或决策确认后会自动沉淀于此。'))
+       return
+     }
+     for(const item of items){
+       const row=el('div','episodicRow')
+       const body=el('div','episodicRowBody')
+       const head=el('div','episodicRowHead')
+       head.append(el('span','episodicKind',kindLabel[item.kind]||item.kind),el('strong','',item.title||''))
+       if(item.at)head.append(el('small','',new Date(item.at).toLocaleDateString()))
+       body.append(head)
+       const snippet=(item.decisions?.length?item.decisions.join('；'):item.summary||'').slice(0,180)
+       if(snippet)body.append(el('div','episodicSummary',snippet))
+       if(item.files?.length)body.append(el('small','',item.files.slice(0,4).join(' · ')))
+       const del=iconButton('trash',en()?'Delete entry':'删除此条记忆',async()=>{
+         try{await api('memory',{root:dir,op:'delete-episodic',id:item.id});await sync()}catch(e){report(e)}
+       })
+       row.append(body,del)
+       listBox.append(row)
+     }
+   }
+   drawItems(ov.recent||[])
+   let searchTimer
+   searchInput.oninput=()=>{
+     clearTimeout(searchTimer)
+     searchTimer=setTimeout(async()=>{
+       try{
+         const res=await api('memory',{root:dir,op:'search',query:searchInput.value.trim(),limit:20})
+         if(current()?.root===dir)drawItems(res.items||[])
+       }catch(e){report(e)}
+     },180)
+   }
+   episodicBody.append(toolbar,listBox)
+ }
+ let notesKey,notesDir
+ function renderMemory(state){
+   if(!state)return
+   const dir=state.root,notes=state.localNotes||[]
+   const key=JSON.stringify([dir,notes,root.lang])
+   if(notesKey===key)return
+   if(notesDir!==dir)memoryGroup.open=false
+   notesKey=key
+   notesDir=dir
+   memoryGroup.hidden=!notes.length
+   memoryLabel.replaceChildren(icon('down',14),el('span','',en()?`${notes.length} notes to review`:`${notes.length} 条记忆待整理`),el('small','',en()?'Review':'查看'))
+   memoryHost.replaceChildren()
+   if(notes.length){
+     const migrateRow=el('div','memStorageBar')
+     const migrateMeta=el('small','',en()?'Merge legacy local notes into Project Instructions':'可将旧版待整理记忆一键并入项目说明，避免多处维护')
+     const migrateBtn=el('button','fgSecondaryCta',en()?'Migrate all':'全部迁入项目说明')
+     migrateBtn.type='button'
+     migrateBtn.onclick=async()=>{
+       if(projNoteCtrl?.dirty?.())return report('请先保存或取消对项目说明的编辑。')
+       migrateBtn.disabled=true
+       try{
+         const res=await api('memory',{root:dir,op:'migrate-legacy'})
+         await sync()
+         report(`已迁入 ${res.migrated||0} 条记忆`+(res.remaining?`，${res.remaining} 条存在冲突需手动处理`:''))
+       }catch(e){report(e)}finally{migrateBtn.disabled=false}
+     }
+     migrateRow.append(migrateMeta,migrateBtn)
+     memoryHost.append(migrateRow)
+   }
+   for(const note of notes){
+     const row=el('div','localNote')
+     const copy=el('div','localNoteText',note.text)
+     if(note.match)copy.append(el('small',note.match,note.match==='same'?
+       (en()?'Already in FUGUE.md':'项目说明已包含'):(en()?'May conflict with FUGUE.md':'可能冲突，优先使用项目说明')))
+     const actions=el('div','localNoteActions')
+     const apply=async(action,value)=>{
+       if(current()?.root!==dir)throw Error('项目已切换，请重新选择。')
+       if(action==='promote'&&projNoteCtrl.dirty())throw Error('请先保存或取消对项目说明的编辑。')
+       await api('discussion',{op:'memory',action,root:dir,decision:note.id,before:note.text,text:value})
+       await sync()
+       report(action==='promote'?'已记入 FUGUE.md':'已更新本地记忆')
+     }
+     const button=(glyph,label,handler)=>iconButton(glyph,label,()=>Promise.resolve().then(handler).catch(report))
+     if(!note.match)actions.append(button('external',en()?'Move to FUGUE.md':'记入 FUGUE.md',()=>apply('promote')))
+     actions.append(button('edit',en()?'Edit':'编辑本地记忆',()=>{
+       const input=el('textarea','plainNoteArea')
+       input.maxLength=600
+       input.rows=2
+       input.value=note.text
+       const save=button('check',en()?'Save':'保存记忆',async()=>{
+         if(input.value.trim()!==note.text)await apply('edit',input.value)
+         else row.replaceChildren(copy,actions)
+       })
+       const cancel=button('close',en()?'Cancel':'取消编辑',()=>row.replaceChildren(copy,actions))
+       row.replaceChildren(input,save,cancel)
+       input.focus()
+     }),button('trash',en()?'Remove':'删除本地记忆',()=>{
+       if(confirm(en()?'Remove this local memory?':'删除这条本地记忆？历史消息和 FUGUE.md 会保留。'))return apply('remove')
+     }))
+     row.append(copy,actions)
+     memoryHost.append(row)
+   }
+ }
  let projNoteCtrl=null, projNoteKey=''
  function renderProjConv(state){
-   const pc=state?.projectConventions||{text:'',charBudget:4000,file:'FUGUE.md'}
+   renderEpisodic(state)
+   const pc=state?.projectConventions||{text:'',charBudget:4000,file:'FUGUE.md',storage:'repo'}
+   const storageMode=pc.storage==='local'?'local':'repo'
    const nextText=typeof pc.text==='string'?pc.text:(pc.items||[]).map(x=>x.text).join('\n')
-   const external=(state?.projectRules||[]).filter(f=>f.name!=='FUGUE.md').map(f=>f.name)
-   const extHint=external.length?(en()?` Also reading ${external.join(', ')}.`:` 同时已自动参考 ${external.join('、')}。`):''
-   const structuralKey=JSON.stringify([state?.root,state?.listed,external,root.lang])
+   const budget=pc.charBudget||4000
+   const used=nextText.length
+   const ruleBudget=state?.ruleBudget
+   storageBar.replaceChildren()
+   const stMeta=el('div','memStorageMeta')
+   stMeta.append(el('strong','',en()?'Storage mode':'存储方式'),el('small','',storageMode==='local'?(en()?'Local only (.agent-runs/project-instructions.md, git-clean)':'仅本机保存（不污染 Git 仓库，适合团队/开源项目）'):(en()?'Repository FUGUE.md (shared with team)':'同步仓库 FUGUE.md（可随 Git 共享）')))
+   const stControls=el('div','fgSegRow')
+   const repoBtn=el('button','fgSegBtn'+(storageMode==='repo'?' active':''),en()?'FUGUE.md':'同步仓库 FUGUE.md')
+   const localBtn=el('button','fgSegBtn'+(storageMode==='local'?' active':''),en()?'Local only':'仅本机保存')
+   repoBtn.type=localBtn.type='button'
+   const switchStorage=async target=>{
+     if(target===storageMode||!state?.root)return
+     if(projNoteCtrl?.dirty?.())return report('请先保存或取消对项目说明的编辑。')
+     repoBtn.disabled=localBtn.disabled=true
+     try{
+       await api('memory',{root:state.root,op:'storage',mode:target,migrate:true})
+       await sync()
+       report(target==='local'?'已切换为仅本机保存项目说明（不会污染 Git）':'已切换为同步仓库 FUGUE.md')
+     }catch(e){report(e)}finally{repoBtn.disabled=localBtn.disabled=false}
+   }
+   repoBtn.onclick=()=>switchStorage('repo')
+   localBtn.onclick=()=>switchStorage('local')
+   const budgetPill=el('span','memBudgetPill'+(pc.truncated||ruleBudget?.anyTruncated?' warn':''),`${used}/${budget} 字`+(ruleBudget?.anyTruncated?' · 有截断':''))
+   stControls.append(repoBtn,localBtn,budgetPill)
+   storageBar.append(stMeta,stControls)
+
+   const external=(state?.projectRules||[]).filter(f=>f.name!=='FUGUE.md'&&f.name!=='本地项目说明').map(f=>f.name)
+   const structuralKey=JSON.stringify([state?.root,state?.listed,storageMode,external,root.lang,pc.truncated])
    if(!projNoteCtrl||projNoteKey!==structuralKey){
+     if(notesRoot&&projNoteCtrl){
+       const field=projConvHost.querySelector('textarea')
+       if(field&&projNoteCtrl.dirty())projectDrafts.set(notesRoot,field.value)
+       else projectDrafts.delete(notesRoot)
+     }
+     if(notesRoot!==state?.root){
+       planningAccess.open=false
+       pool.open=false
+       for(const panel of [models,run,environment,manage])panel.open=false
+       projConvGroup.open=true
+       ruleList.replaceChildren()
+     }
+     notesRoot=state?.root
      projNoteKey=structuralKey
      projNoteCtrl=buildPlainNoteCard(projConvHost,{
        textValue:nextText,
        maxLen:pc.charBudget||4000,
-       placeholder:'例如：“保持现有目录和代码风格”、“修改配置时兼容旧版本数据”、“改完跑一遍单元测试”',
+       placeholder:'例如，遵循项目代码风格，改完后运行单元测试',
        placeholderEn:'For example: "Follow existing code style", "Keep config backward compatible", "Run tests after edits"',
-       helper:`仅对当前项目生效，保存在项目目录 FUGUE.md。${extHint}`,
-       helperEn:`Applies to this project only, saved in FUGUE.md.${extHint}`,
-       disabled:!state?.listed,
-       onSave:async val=>{
-         const rootDir=current()?.root
-         if(!rootDir)return
-         await api('project-conventions',{root:rootDir,text:val})
+       helper:pc.truncated?'文件超过 4000 字，仅预览。请在文件编辑器中修改。':storageMode==='local'?'仅保存在本机 .agent-runs/project-instructions.md，不会进入 Git。':'保存至 FUGUE.md，供项目内的 Agent 共享。',
+       helperEn:storageMode==='local'?'Saved locally in .agent-runs/project-instructions.md':'Saved in FUGUE.md',
+       disabled:!state?.listed||pc.truncated,
+       onSave:async (val,before)=>{
+         const rootDir=state.root
+         if(rootDir!==current()?.root)throw Error('项目已切换，请重新打开项目说明')
+         await api('project-conventions',{root:rootDir,text:val,before})
+         projectDrafts.delete(rootDir)
          await sync()
        },
      })
+     if(projectDrafts.has(notesRoot)){
+       const field=projConvHost.querySelector('textarea')
+       field.value=projectDrafts.get(notesRoot)
+       field.oninput()
+     }
+     extRules.replaceChildren()
+     for(const rule of state?.projectRules||[])if(rule.name!=='FUGUE.md'){
+       const details=el('details','rulesExtDetails')
+       details.append(el('summary','',rule.name),el('pre','',rule.preview||''))
+       extRules.append(details)
+     }
+     projConvGroup.append(extRules)
    }else{
      projNoteCtrl.syncValue(nextText)
    }
  }
- const models=group(project,'项目模型与账号边界','Project model & account scope')
+ function projectSection(id,glyph,zh,english){
+   const box=fold(project,zh,english)
+   box.dataset.section=id
+   const head=box.firstElementChild
+   head.firstElementChild.replaceWith(icon(glyph,16))
+   head.lastElementChild.before(el('small','sectionHint'))
+   return box
+ }
+ const models=projectSection('models','model','模型与调度','Models & routing')
  function action(id,zh,english){
    const b=text('button',zh,english)
    b.id=id
@@ -441,68 +782,60 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  }
  const agent=el('button')
  agent.id='projectAgent'
- row(models,'项目默认模型','Project default model',agent,'仅覆盖当前项目的默认执行模型。','Overrides the default execution model for this project only.')
- row(models,'CLI 与账号','CLI & accounts',action('agentCheck','管理','Manage'),'查看或登录全局 CLI 账号与额度池。','Manage global CLI accounts and quota pools.')
+ const projectPlanner=action('projectPlanner','选择模型','Choose model')
+ row(models,'规划模型','Planner',projectPlanner)
+ const linkMode=select('accountInheritance',[['follow','跟随规划账号','Follow planner'],['pool','项目授权池','Project pool']])
+ row(models,'智能分工范围','Automatic routing',linkMode)
+ linkMode.onchange=async()=>{
+   const state=current(),planner=state.scheduling.planner||'',id=planner.slice(1).split(':')[0]
+   const follow=linkMode.value==='follow'
+   if(follow&&id&&id!==state.routingOwner&&!state.scheduling.pool?.includes(id)&&!confirm('允许使用此规划账号执行本项目的任务？'))return refresh()
+   try{
+     await api('planner-choice',{root:state.root,planner,inheritAccount:follow,owner:follow?id:''})
+     await sync()
+   }catch(e){report(e);refresh()}
+ }
+ row(models,'手动编排模型','Manual model',agent)
  const pool=el('details','projectPool')
- pool.append(text('summary','允许访问本项目的调度账号','Accounts allowed for this project'))
+ const poolHead=el('summary'),poolCount=el('span','poolCount')
+ poolHead.append(text('span','项目分工授权','Project routing access'),poolCount,icon('down',15))
+ pool.append(poolHead)
  const members=el('div')
  pool.append(members)
  models.append(pool)
- let poolKey='', globalPrefKey=''
- function renderGlobalAccountPrefs(state){
-   if(!state?.agents?.length)return
-   const ids=state.agents.filter(id=>state.availableAgents?.includes(id)||id===state.routingOwner)
-   const pref=state.scheduling?.preferences||{}
-   const key=JSON.stringify([ids,state.profiles,root.lang,pref.accounts,pref.models,state.modelOptions])
-   if(key===globalPrefKey)return
-   globalPrefKey=key
-   globalAccountPrefs.replaceChildren()
-   const head=text('small','账号优先级与偏好模型为全局设置，在所有项目的智能分工中生效。','Account priority and preferred model apply globally across all projects.')
-   head.className='prefsSubHint'
-   globalAccountPrefs.append(head)
-   for(const id of ids){
-     const member=el('div','routingMember')
-     member.append(el('span','routingMemberName',state.profiles?.[id]?.label||agentLabel(id)))
-     const priority=el('select')
-     priority.setAttribute('aria-label',(state.profiles?.[id]?.label||agentLabel(id))+(en()?' priority':' 调度优先级'))
-     for(const [k,zh,english] of [['normal','正常参与','Normal'],['preferred','优先使用','Preferred'],['backup','仅作备用','Backup only']])priority.add(new Option(en()?english:zh,k))
-     priority.value=pref.accounts?.[id]||'normal'
-     priority.onchange=()=>savePreferences({account:{id,priority:priority.value}})
-     member.append(priority)
-     const list=state.modelOptions?.[id]?.models||[]
-     if(list.length){
-       const model=el('select')
-       model.setAttribute('aria-label',(state.profiles?.[id]?.label||agentLabel(id))+(en()?' preferred model':' 偏好模型'))
-       model.add(new Option(en()?'Automatic':'不指定偏好',''))
-       for(const m of list)model.add(new Option(m.label||m.id,m.id))
-       model.value=pref.models?.[id]||''
-       if(model.selectedIndex<0)model.selectedIndex=0
-       model.onchange=()=>savePreferences({model:{id,model:model.value}})
-       member.append(model)
-     }
-     globalAccountPrefs.append(member)
-   }
- }
+ let poolKey=''
  function renderPool(state){
-   renderGlobalAccountPrefs(state)
    if(!state?.root)return
    const owner=state.routingOwner
-   const enabled=new Set([owner,...(state.scheduling?.pool||[])])
+   const cfg=state.scheduling||{}
+   const linked=cfg.inheritAccount!==false&&cfg.plannerOwner&&cfg.planner?.split(':')[0]==='@'+cfg.plannerOwner?cfg.plannerOwner:''
+   const enabled=new Set([owner,linked,...(cfg.pool||[])])
    const ids=state.agents.filter(id=>enabled.has(id)||state.availableAgents.includes(id))
-   const key=JSON.stringify([state.root,owner,ids,[...enabled],state.profiles,root.lang])
+   pool.hidden=ids.length<2
+   const key=JSON.stringify([state.root,owner,linked,ids,[...enabled],state.profiles,root.lang])
    if(key===poolKey)return
    poolKey=key
    members.replaceChildren()
-   const hint=text('small','仅控制哪些账号可以读取本项目代码参与自动分工；账号优先级请在「调度与模型」中全局调整。','Controls which accounts can access this project. Adjust global priorities in Routing & models.')
-   hint.className='prefsSubHint'
-   members.append(hint)
-   for(const id of ids){
+   const count=ids.filter(id=>enabled.has(id)).length
+   poolCount.textContent=en()?count+' of '+ids.length+' enabled':'已授权 '+count+' / '+ids.length
+   const byProtocol=id=>state.profiles?.[id]?.protocol||id
+   const order=[...new Set(ids.map(byProtocol))]
+   for(const id of ids.toSorted((a,b)=>order.indexOf(byProtocol(a))-order.indexOf(byProtocol(b)))){
      const line=el('label','projectPoolMember'),tick=el('input')
      tick.type='checkbox'
      tick.checked=enabled.has(id)
-     tick.disabled=id===owner
-     line.append(tick,el('span','',state.profiles?.[id]?.label||agentLabel(id)))
-     if(id===owner)line.append(text('small','项目主账号','Project owner'))
+     tick.disabled=id===owner||id===linked
+     const name=state.profiles?.[id]?.label||agentLabel(id)
+     tick.setAttribute('aria-label',name)
+     line.append(mark(byProtocol(id)),el('span','memberName',name))
+     line.title=name
+     if(id===linked||id===owner){
+       const role=id===linked?(en()?'Follows planner':'跟随规划'):(en()?'Project owner':'项目主账号')
+       const badge=el('small','memberBadge',role)
+       badge.prepend(icon('lock',11))
+       line.append(badge)
+     }
+     line.append(tick)
      members.append(line)
      tick.onchange=async()=>{
        members.inert=true
@@ -524,27 +857,108 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  globalAdvanced.append(custom)
  const fields={}
  async function savePreferences(patch){
-   members.inert=custom.inert=globalAccountPrefs.inert=true
+   members.inert=custom.inert=list.inert=learning.inert=true
    try{
      await api('dispatch-preferences',{patch})
      await sync()
      document.querySelector('#planDesk')?.onresources?.()
-   }catch(error){poolKey='';globalPrefKey='';renderPool(current());restorePreferenceFields(current());report(error)}
-   finally{members.inert=custom.inert=globalAccountPrefs.inert=false}
+   }catch(error){poolKey='';renderPool(current());restorePreferenceFields(current());report(error)}
+   finally{members.inert=custom.inert=list.inert=learning.inert=false}
  }
  function restorePreferenceFields(state){
    const values={...defaultPreferences,...state?.scheduling?.preferences}
    for(const [k,field] of Object.entries(fields))field.value=String(values[k])
  }
- for(const [key,zh,english] of [['quality','交付质量','Quality'],['cost','节省额度','Quota savings'],['speed','执行速度','Speed'],['continuity','上下文延续','Context continuity'],['expiring','优先使用即将重置的额度','Use expiring quota first'],['history','参考历史表现','Learn from task history']]){
+ for(const [key,zh,english] of [['quality','交付质量','Quality'],['cost','节省额度','Quota savings'],['speed','执行速度','Speed'],['continuity','上下文延续','Context continuity'],['expiring','优先使用即将重置的额度','Use expiring quota first']]){
    const toggle=typeof defaultPreferences[key]==='boolean'
    const control=fields[key]=select('routing-'+key,toggle?[['true','开启','On'],['false','关闭','Off']]:[['0','较低','Lower'],['1','标准','Normal'],['2','较高','Higher']])
    row(custom,zh,english,control)
    control.onchange=()=>savePreferences({[key]:toggle?control.value==='true':Number(control.value)})
  }
+ const learningToggles={}
+ for(const [key,zh,english] of [
+   ['choices','学习手动编排习惯','Learn from manual routing'],
+   ['history','参考历史表现','Use past performance'],
+   ['projectFirst','优先参考当前项目','Prioritize this project'],
+ ]){
+   const button=learningToggles[key]=el('button','prefsSwitch')
+   button.id='learn-'+key
+   button.setAttribute('role','switch')
+   button.onclick=()=>savePreferences({[key]:button.getAttribute('aria-checked')!=='true'})
+   row(learning,zh,english,button)
+ }
+ const learnedCount=el('small','plainNoteCount'),historyList=el('div','habitList'),learningStats=el('div','learningStats')
+ learning.querySelector('summary').lastChild.before(learnedCount)
+ learning.append(learningStats,historyList)
+ let learningKey=''
+ function renderLearning(state){
+   const rules=state?.learning||[],prefs={...defaultPreferences,...state?.scheduling?.preferences}
+   const {examples=0,used=0,delivered=0,clean=0}=state?.learningReport||{}
+   for(const [key,button] of Object.entries(learningToggles)){
+     button.setAttribute('aria-checked',String(prefs[key]))
+     button.disabled=key==='projectFirst'&&!prefs.choices
+   }
+   const language=Number(en()),name=map=>map?.[language]||''
+   learnedCount.textContent=!prefs.choices?(en()?'Paused':'已暂停'):(en()?rules.length+' patterns':rules.length+' 条习惯')
+   learningStats.hidden=!prefs.choices
+   const stats=[en()?examples+' manual tasks in this project':'本项目手动编排 '+examples+' 次']
+   if(used)stats.push(en()?'Used in '+used+' tasks, '+delivered+' delivered, '+clean+' without rework':
+     '参考习惯 '+used+' 次，交付 '+delivered+' 次，未返工 '+clean+' 次')
+   else if(!rules.length)stats.push(en()?'Patterns appear after 3 consistent deliveries':'同类选择成功交付 3 次后开始参考')
+   learningStats.textContent=stats.join(' · ')
+   const key=JSON.stringify([state?.root,language,rules])
+   if(key===learningKey)return
+   learningKey=key
+   historyList.replaceChildren()
+   for(const r of rules){
+     const line=el('div','habitRow'),description=el('div')
+     const stage=[name(topics[r.topic]),name(roles[r.role])].filter(Boolean)
+     const model=r.kind==='model'?JSON.parse(r.value)[1]:r.model
+     let value=formatModelName(model)
+     if(r.kind==='workflow')value=name(workflows[r.value])
+     if(r.kind==='effort'){
+       stage.push(en()?r.level+' complexity':({low:'简单',medium:'常规',high:'复杂'})[r.level])
+       value+=' · '+(en()?r.value+' effort':effortLabel(r.value)+'强度')
+     }
+     const scope=r.local?name(['仅当前项目','Project only']):r.cross?name(['跨项目','Across projects']):name(['本项目','This project'])
+     const matches=r.kind==='workflow'&&r.role!=='steps'?(en()?r.count+' tasks':r.count+' 次'):r.count+'/'+r.total
+     const meta=[scope,matches,r.pinned&&name(['已固定','Pinned']),r.muted&&name(['已暂停','Paused'])].filter(Boolean)
+     const title=[...stage,value].join(' · ')
+     description.append(el('span','',title),el('small','',meta.join(' · ')))
+     description.title=title+'\n'+meta.join(' · ')
+     const select=el('select','habitActions')
+     select.setAttribute('aria-label',(en()?'Manage ':'管理')+title)
+     select.add(new Option(en()?'Manage':'管理',''))
+     select.options[0].hidden=true
+     for(const [action,zh,english] of [
+       ['pin',r.pinned?'取消固定':'固定偏好',r.pinned?'Unpin':'Pin preference'],
+       ['mute',r.muted?'恢复使用':'暂停使用',r.muted?'Resume':'Pause'],
+       ['local',r.local?'允许跨项目参考':'仅当前项目',r.local?'Allow sharing':'Project only'],
+       ['forget','忘记这条习惯','Forget pattern']
+     ])select.add(new Option(en()?english:zh,action))
+     select.onchange=async()=>{
+       const action=select.value
+       select.value=''
+       if(!action||current().root!==state.root)return
+       select.disabled=true
+       try{
+         await api('learning-control',{root:state.root,group:r.group,value:r.value,action})
+         await sync()
+         document.querySelector('#planDesk')?.onresources?.()
+         historyList.querySelectorAll('select')[rules.indexOf(r)]?.focus({preventScroll:true})
+       }catch(error){report(error)}
+       finally{select.disabled=false}
+     }
+     line.append(description,select)
+     historyList.append(line)
+   }
+ }
  const forget=action('routingForget','重新学习','Start fresh')
- row(custom,'历史样本','Historical samples',forget,'仅从现在起学习，保留任务和用量记录。','Ignore older samples without deleting task records.')
- forget.onclick=()=>savePreferences({forget:true})
+ row(learning,'全部项目的学习记录','All projects',forget,'清除已学偏好，从现在起学习。保留任务和用量记录。','Reset learning for all projects. Keeps tasks and usage.')
+ forget.onclick=()=>{
+   if(confirm(en()?'Reset learning for all projects? Tasks and usage will be kept.':'重新学习所有项目的习惯和表现？将清除固定等学习设置，保留任务与用量记录。'))
+     savePreferences({forget:true})
+ }
  const reset=action('routingReset','恢复默认','Reset')
  row(custom,'调度偏好','Routing preferences',reset,'包括账号优先级和偏好模型，不改变接力权限。','Includes account and model preferences. Relay permissions are unchanged.')
  reset.onclick=()=>savePreferences({reset:true})
@@ -552,32 +966,15 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  row(globalStrategyGroup,'预留额度','Quota reserve',reserve,'全局生效。自动调度会跳过额度未知或达到预留线的账号。','Global. Auto scheduling skips accounts with unknown quota or at the reserve threshold.')
  const policy=select('settingsPolicy',[['complex','仅复杂任务','Complex tasks only'],['manual','仅手动指定','Manual only'],['never','禁止使用','Never'],['allow','允许自动选择','Allow automatic selection']])
  row(globalStrategyGroup,'高消耗模型','High-cost models',policy,'全局生效，控制高消耗旗舰模型的使用底线。','Global guardrail for high-cost flagship models.')
- function quotaSwitch(id,zh,english,desc,descEn){
-   const control=el('button','prefsSwitch')
-   control.type='button'
-   control.id=id
-   control.setAttribute('role','switch')
-   control.setAttribute('aria-checked','true')
-   row(globalStrategyGroup,zh,english,control,desc,descEn)
-   return control
- }
- const failover=quotaSwitch('settingsFailover','额度不足时自动接力','Switch accounts on quota exhaustion',
-   '全局生效。在「用量与额度」的账号菜单中选择接力账号。','Global. Manage backup accounts in Usage.')
- const resume=quotaSwitch('settingsAutoResume','额度恢复后自动继续','Resume when quota returns',
-   '全局生效。可在任务卡片上取消单次等待。','Global. Cancel individual waits on the task card.')
- for(const control of [failover,resume])control.onclick=async()=>{
-   const checked=button=>{
-     const on=button.getAttribute('aria-checked')==='true'
-     return button===control?!on:on
-   }
-   const mode=checked(failover)?(checked(resume)?'pool-wait':'auto'):(checked(resume)?'wait':'pause')
-   failover.disabled=resume.disabled=true
-   try{
-     await api('planning-policy',{failover:mode})
-     await sync()
-     updateSend()
-   }catch(e){report(e);refresh()}
-   finally{failover.disabled=resume.disabled=false}
+ const failover=select('settingsFailover',[
+   ['pool-wait','授权接力，耗尽后等待','Switch, then wait'],['auto','仅授权接力','Switch only'],
+   ['wait','等待原账号恢复','Wait for recovery'],['pause','暂停任务','Pause']])
+ row(globalStrategyGroup,'额度不足时','On quota limit',failover)
+ failover.onchange=async()=>{
+   failover.disabled=true
+   try{await api('planning-policy',{failover:failover.value});await sync();updateSend()}
+   catch(e){report(e);refresh()}
+   finally{failover.disabled=false}
  }
  const hoursNotice=text('p','旧项目的恢复时段不同，已暂停自动继续。请先选择统一时段，再开启自动继续。','Different project hours were found. Choose shared hours before enabling auto-resume.')
  hoursNotice.hidden=true
@@ -605,7 +1002,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  hours.append(clocks[0],' – ',clocks[1])
  row(advancedResume,'允许自动继续时段','Resume hours',hours,'所有项目共用本机时间，起止相同表示全天。','Local time. Equal times allow all day. Applies after restart too.')
  const concurrency=select('settingsConcurrency',[['1','1（强制串行）','1 (Serial only)'],['2','2 路并行（默认）','2 parallel (default)'],['3','3 路并行','3 parallel'],['4','4 路并行','4 parallel']])
- row(globalContextGroup,'DAG 并行上限','DAG parallel limit',concurrency,'全局默认。不同范围的独立任务可并行。','Global default. Independent tasks can run in parallel.')
+ row(globalContextGroup,'并行上限','DAG parallel limit',concurrency,'全局默认。不同范围的独立任务可并行。','Global default. Independent tasks can run in parallel.')
  const compactThreshold=select('settingsCompactThreshold',[['0','跟随 CLI 默认','CLI default'],['60','60% 时自动压缩','Auto-compact at 60%'],['75','75% 时自动压缩','Auto-compact at 75%'],['85','85% 时自动压缩','Auto-compact at 85%']])
  row(globalContextGroup,'自动压缩阈值','Auto-compact threshold',compactThreshold,'全局生效。Codex / Claude 走原生阈值，Antigravity 调用原生压缩，其余支持计量的 CLI 轮后自动交接压缩。','Global. Native on Codex/Claude/Antigravity; automatic handoff compaction on other metered CLIs.')
  const maxSubtasks=select('settingsMaxSubtasks',[['0','关闭动态委派 (0)','Disabled (0)'],['2','最多 2 个子任务','Up to 2 subtasks'],['4','最多 4 个子任务','Up to 4 subtasks'],['8','最多 8 个子任务','Up to 8 subtasks']])
@@ -625,7 +1022,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      updateSend()
    }catch(e){report(e);refresh()}
  }
- const run=group(project,'任务执行','Execution')
+ const run=projectSection('execution','shield','权限与执行','Permissions & execution')
  const storage=select('planStorage',[['project','同步 PLAN.md','Sync PLAN.md'],['local','仅本地','Local only']])
  row(run,'任务记录','Task records',storage,'仅本地时保存在 .agent-runs，保留原文件。切回同步将写入当前任务列表。','Local mode keeps the original file. Switching back writes the current task list.')
  storage.onchange=async()=>{
@@ -637,28 +1034,30 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }catch(error){report(error);refresh()}finally{storage.disabled=false}
  }
  const planningAccess=el('details','planningAccess')
- planningAccess.append(el('summary','',en()?'Advanced permissions':'高级权限'),el('p','',en()?'Planning is read-only. Execution follows task permissions.':'规划只读，执行分工继承任务权限，可单独收紧。'))
- const access=select('agentPermission',[['default','工作区写入','Workspace write'],['auto','智能审批','Auto-approve'],['readonly','只读分析 · 仅下次','Read-only · Next run'],['full','完全访问 · 仅下次','Full access · Next run']])
+ const accessTitle=el('summary')
+ accessTitle.append(text('span','审批规则与工作区','Advanced permissions'),icon('right',14))
+ planningAccess.append(accessTitle)
+ const globalAccess=group(general,'权限默认值','Permission defaults')
+ const routineAccess=[['default','请求批准','Request approval'],['auto','智能审批','Auto-approve']]
+ const defaultAccess=select('defaultAccess',routineAccess)
+ row(globalAccess,'默认审批','Default approval',defaultAccess,'总览和项目默认沿用，单独设置的除外。','Applies to the console and projects unless overridden.')
+ defaultAccess.onchange=async()=>{
+   defaultAccess.disabled=true
+   try{await api('control',{op:'policy',key:'defaultAccess',value:defaultAccess.value});await sync()}
+   catch(error){report(error)}finally{defaultAccess.disabled=false;updatePermission()}
+ }
+ const access=select('agentPermission',[['inherit','跟随全局','Use global default'],...routineAccess])
  const help=el('small')
  row(run,'执行权限','Agent permissions',access).firstChild.append(help)
  let pendingGrant=null
  const permTrigger=$('#permissionTrigger'), permMenu=$('#permissionMenu')
- const permGroups=[
-   {zh:'项目默认',en:'Project default',keys:['default','auto']},
-   {zh:'仅下次生效',en:'Next run only',keys:['readonly','full']},
- ]
  const permMeta={
-   default:{icon:'lock',zh:'工作区写入',en:'Workspace',descZh:'工作区内修改，Codex 联网等操作按需审批',descEn:'Edit in workspace, request approval when needed in Codex'},
-   auto:{icon:'shield',zh:'智能审批',en:'Auto-approve',descZh:'由支持的执行工具审批常规操作',descEn:'Auto-approve routine ops'},
-   readonly:{icon:'eye',zh:'只读',en:'Read-only',fullZh:'只读分析',fullEn:'Read-only',descZh:'只读不改文件',descEn:'Inspect without edits'},
-   full:{icon:'unlock',zh:'完全访问',en:'Full access',descZh:'跨目录与联网 · 需确认',descEn:'Full disk & network'},
+   readonly:{icon:'eye',zh:'只读',en:'Read-only',descZh:'仅分析与排查，不修改任何文件',descEn:'Inspect and analyze without edits'},
+   default:{icon:'lock',zh:'请求审查',en:'Request review',descZh:'在工作区内修改；敏感或越界操作前先询问',descEn:'Edit inside workspace; ask before sensitive actions'},
+   auto:{icon:'shield',zh:'自动',en:'Auto',descZh:'自动决定常规命令与修改，高危操作仍受规则保护',descEn:'Auto-approve routine commands within project guardrails'},
+   full:{icon:'shieldAlert',zh:'完全访问',en:'Full access',descZh:'可跨目录和联网，发送前需二次确认',descEn:'Disk and network access, confirm before sending'},
  }
  async function applyPermission(mode){
-   if(mode==='full'||mode==='readonly'){
-     pendingGrant={root:current()?.root||null,mode}
-     updatePermission()
-     return
-   }
    pendingGrant=null
    access.disabled=true
    if(permTrigger)permTrigger.disabled=true
@@ -676,14 +1075,16 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    const state=current()
    if(state?.root!==pendingGrant?.root)pendingGrant=null
    const mode=pendingGrant?.mode||state?.permission||'default'
-   access.value=mode
+   access.value=state?.projectPermission||'inherit'
+   defaultAccess.value=state?.defaultAccess||'default'
    const info=permMeta[mode]||permMeta.default
-   help.textContent=en()?info.descEn:info.descZh
-   access.dataset.mode=mode
+   const saved=permMeta[state?.permission]||permMeta.default
+   help.textContent=access.value==='inherit'?(en()?saved.en:saved.zh):(en()?saved.descEn:saved.descZh)
+   access.dataset.mode=access.value
    $('#settingsToggle').toggleAttribute('data-pending-access',pendingGrant?.mode==='full')
    if(permTrigger){
      permTrigger.dataset.mode=mode
-     permTrigger.replaceChildren(icon(info.icon,14),el('span','',en()?info.en:info.zh),icon('down',13))
+     permTrigger.replaceChildren(icon(info.icon,14),el('span','',(en()?info.en:info.zh)+(pendingGrant?(en()?' · Once':' · 本次'):'')),icon('down',13))
      const titleText=en()?(info.fullEn||info.en):(info.fullZh||info.zh)
      permTrigger.title=(en()?'Agent permissions: ':'执行权限：')+titleText+' · '+(en()?info.descEn:info.descZh)
      permTrigger.setAttribute('aria-label',permTrigger.title)
@@ -699,94 +1100,47 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      const activeAgent=getActiveAgent?.()||state?.routingOwner||state?.agents?.[0]
      const caps=state?.agentCapabilities?.[activeAgent]
      const supported=new Set(caps?.permissions||['default','auto','readonly','full'])
-     const defaultMeta=permMeta[savedDefault]||permMeta.default
      permMenu.replaceChildren()
-
-     // 1. This-run mode (never accidentally clobbers saved project default!)
-     permMenu.append(el('div','permGroupLabel',en()?'This run':'本次运行权限'))
-     const followBtn=el('button','permOption')
-     followBtn.type='button'
-     followBtn.dataset.mode=savedDefault
-     followBtn.setAttribute('aria-pressed',String(!tempMode))
-     const followTop=el('div','permOptionHead')
-     followTop.append(
-       icon(defaultMeta.icon,14),
-       el('strong','',(en()?'Project default: ':'跟随项目默认 · ')+(en()?defaultMeta.en:defaultMeta.zh)),
-     )
-     if(!tempMode)followTop.append(icon('check',14))
-     followBtn.append(followTop,el('small','',en()?defaultMeta.descEn:defaultMeta.descZh))
-     followBtn.onclick=()=>{
-       permMenu.hidePopover()
-       pendingGrant=null
-       updatePermission()
-     }
-     permMenu.append(followBtn)
-
-     for(const key of ['readonly','full']){
+     permMenu.append(el('div','permGroupLabel',en()?'Task permissions (low → high)':'本次任务权限（按风险递增）'))
+     const capNote=caps?`${activeAgent||'当前 CLI'} 实测支持：${(caps.permissions||['default','auto','readonly','full']).map(k=>permMeta[k]?.zh||k).join(' / ')}`:'各 CLI 沙箱能力以实际协议为准'
+     for(const key of ['readonly','default','auto','full']){
+       const inherited=key===savedDefault
+       if(!inherited&&!supported.has(key))continue
        const info=permMeta[key]
-       const canUse=supported.has(key)
-       const item=el('button','permOption')
-       item.type='button'
-       item.dataset.mode=key
-       item.disabled=!canUse
-       item.setAttribute('aria-pressed',String(tempMode===key))
-       const top=el('div','permOptionHead')
-       top.append(icon(info.icon,14),el('strong','',en()?(info.fullEn||info.en)+' (once)':(info.fullZh||info.zh)+' · 仅本次'))
-       if(tempMode===key)top.append(icon('check',14))
-       const sub=canUse
-         ?(en()?info.descEn:info.descZh)
-         :(en()?'Not natively supported by this CLI':'当前 CLI 不原生支持此模式')
-       item.append(top,el('small','',sub))
-       item.onclick=()=>{permMenu.hidePopover();applyPermission(key)}
-       permMenu.append(item)
+       const title=en()?info.en:info.zh
+       const selected=(tempMode||savedDefault)===key
+       const badge=inherited?(en()?'Project default':'项目默认'):(selected&&tempMode?(en()?'This run':'仅本次'):'')
+       permMenu.append(permissionItem(key,title,en()?info.descEn:info.descZh,selected,()=>{
+         permMenu.hidePopover()
+         pendingGrant=inherited?null:{root:state.root,mode:key,agent:getActiveAgent?.(),revision:state.bindingRevision}
+         if(key==='readonly'&&getDirect?.())toggleDirect?.()
+         updatePermission()
+       },{icon:info.icon,badge,badgeInfo:inherited?capNote:'',tooltip:capNote}))
      }
-
-     // 2. Workspace isolation toggle (moved out of hidden Settings accordion!)
      permMenu.append(el('div','permDivider'))
-     permMenu.append(el('div','permGroupLabel',en()?'Workspace isolation':'工作区隔离'))
      const isDirect=!!getDirect?.()
-     const isoBtn=el('button','permOption'+(isDirect?' directActive':''))
+     const isoBtn=el('button','permOption permWsRow'+(isDirect?' directActive':''))
      isoBtn.type='button'
-     isoBtn.disabled=!!state?.folder
+     isoBtn.disabled=!!state?.folder||tempMode==='readonly'
      isoBtn.setAttribute('aria-pressed',String(isDirect))
      const isoTop=el('div','permOptionHead')
-     isoTop.append(
-       icon(isDirect?'unlock':'shield',14),
-       el('strong','',state?.folder
-         ?(en()?'Isolated folder copy':'隔离副本保护（普通文件夹）')
-         :isDirect
-           ?(en()?'Direct write active (click to isolate)':'本次直写当前目录（点击恢复隔离）')
-           :(en()?'Isolated worktree (safe)':'隔离工作区（默认安全）')),
-     )
-     if(!isDirect&&!state?.folder)isoTop.append(icon('check',14))
-     isoBtn.append(isoTop,el('small','',state?.folder
-       ?(en()?'Local folders always use isolated copies':'普通文件夹始终在独立副本中修改')
-       :isDirect
-         ?(en()?'Edits current folder directly without worktree':'直接改主目录文件，归档不撤销改动')
-         :(en()?'Click to bypass isolation for this run only':'改动隔离在独立 worktree，点击可切换本次直写')))
+     isoTop.append(icon(isDirect?'unlock':'shield',15),el('strong','',en()?'Workspace':'工作区'),
+       el('span','permWsPill'+(isDirect?' warn':''),isDirect?(en()?'Direct write · once':'本次直写（点击恢复隔离）'):(en()?'Isolated copy':'隔离副本（点击切直写）')))
+     isoBtn.title=isDirect?'直接修改主目录，点击恢复隔离副本':'在独立 Worktree 副本中修改，不影响主分支'
+     isoBtn.append(isoTop)
      isoBtn.onclick=()=>{permMenu.hidePopover();toggleDirect?.()}
-     permMenu.append(isoBtn)
+     if(!state?.folder)permMenu.append(isoBtn)
 
-     // 3. Honest CLI capability note + shortcut to Project Default settings
-     if(caps?.note){
-       const noteEl=el('div','permCapNote',(agentLabel(activeAgent)+'：')+(en()?(caps.noteEn||caps.note):caps.note))
-       permMenu.append(noteEl)
-     }
      const manageLink=el('button','permManageLink')
      manageLink.type='button'
-     manageLink.textContent=en()?'Change project default permission…':'修改项目默认权限与审批规则…'
+     manageLink.textContent=en()?'Project permissions and rules…':'项目权限与审批规则…'
      manageLink.onclick=()=>{
        permMenu.hidePopover()
-       show(true)
-       selectTab('project')
+       openProjectSettings('permissions').catch(report)
      }
      permMenu.append(manageLink)
 
-     permMenu.showPopover()
-     const r=permTrigger.getBoundingClientRect()
-     const top=r.bottom+permMenu.offsetHeight+10<=innerHeight?r.bottom+6:Math.max(8,r.top-permMenu.offsetHeight-6)
-     permMenu.style.top=top+'px'
-     permMenu.style.left=Math.max(8,Math.min(innerWidth-permMenu.offsetWidth-8,r.right-permMenu.offsetWidth))+'px'
+     openPermissions(permTrigger,permMenu,true)
    }
  }
  access.onchange=()=>applyPermission(access.value)
@@ -802,27 +1156,55 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  }
  function consumeGrant(project){
    if(!pendingGrant||pendingGrant.root!==project)return {}
+   if(['auto','full'].includes(pendingGrant.mode)&&(pendingGrant.agent!==getActiveAgent?.()||pendingGrant.revision!==current()?.bindingRevision)){
+     pendingGrant=null
+     updatePermission()
+     throw Error(en()?'Account changed. Confirm task permissions again.':'账号已变化，请重新选择本次任务权限。')
+   }
    if(pendingGrant.mode==='readonly'){
      return {readOnly:true}
    }
+   if(['default','auto'].includes(pendingGrant.mode))return {taskPermission:pendingGrant.mode}
    return confirmAccess(project)?{fullAccess:true}:{}
  }
  const ruleList=el('div','ruleList')
  async function loadRules(remove){
-   const {rules}=await api('approval-rules',{remove})
+   const root=current().root
+   const {rules}=await api('approval-rules',{root,remove})
+   if(root!==current()?.root)return
    ruleList.replaceChildren()
    for(const key of rules){
-     const [agent,type,value]=JSON.parse(key)
+     const [agent,type,value,account]=JSON.parse(key)
      const item=el('div','ruleRow')
      const revoke=el('button','textButton',en()?'Revoke':'撤销')
      revoke.onclick=()=>loadRules(key).catch(report)
-     item.append(el('span','',agent+' · '+(type==='command'?'':type+'://')+value),revoke)
+     const suffix=account?'':(en()?' · Expired':' · 已失效')
+     item.append(el('span','',agent+' · '+(type==='command'?'':type+'://')+value+suffix),revoke)
      ruleList.append(item)
    }
  }
  planningAccess.ontoggle=()=>{if(planningAccess.open)loadRules().catch(report)}
  planningAccess.append(ruleList)
  run.append(planningAccess)
+ const environment=projectSection('environment','monitor','项目环境','Project environment')
+ const envInfo=el('div','envInformation')
+ environment.append(envInfo)
+ environment.ontoggle=async()=>{
+   if(!environment.open)return
+   const dir=current().root
+   try{
+     const result=await api('control',{root:dir,op:'diagnostic'})
+     if(dir===current()?.root)envInfo.textContent=result.message
+   }catch(e){report(e)}
+ }
+ const manage=projectSection('advanced','settings','高级设置','Advanced')
+ const clearRecords=action('clearProjectRecords','清空记录','Clear history')
+ row(manage,'任务清单与记录','Task list and history',clearRecords)
+ clearRecords.onclick=async()=>{
+   const target=current().root
+   if(!confirm('清空此项目的任务清单、草稿和执行记录？此操作无法撤销，项目源码将保留。'))return
+   try{await resetProject(target)}catch(e){report(e)}
+ }
  async function toggleAutoExecute(next){
    const state=current()
    if(!state?.root)return false
@@ -846,25 +1228,22 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  direct.setAttribute('role','switch')
  direct.setAttribute('aria-checked','false')
  row(planningAccess,'本次直写工作区','Write directly for this run',direct,'跳过隔离，仅对本次运行生效。','Bypass isolation for this run only.')
- const typing=group(keys,'发送习惯','Sending')
+ const typing=group(keys,'输入与发送','Composer & attachments')
  const enter=select('enterPreference',[
-   ['enter','Enter 发送（Shift+Enter 换行）','Enter to send (Shift+Enter newline)'],
-   ['ctrl-enter','Ctrl+Enter 发送（Enter 换行）','Ctrl+Enter to send (Enter newline)'],
+   ['enter','Enter','Enter'],
+   ['ctrl-enter','Ctrl+Enter','Ctrl+Enter'],
  ])
- row(typing,'发送快捷键','Send shortcut',enter,'统一适用于主任务输入框与任务追问输入框。','Applies to both the main composer and task follow-up input.')
- const keyTools=el('div','shortcutTools')
- const filter=el('input','prefsFilter')
- filter.type='search'
+ row(typing,'发送方式','Send with',enter)
+ const newline=el('div','prefsRow shortcutRow fixed')
+ typing.append(newline)
  const resetAll=text('button','恢复全部默认','Reset all')
  resetAll.type='button'
  resetAll.className='shortcutResetAll'
- keyTools.append(filter,resetAll)
- const keyHint=text('p','点击任意快捷键即可重新录入 · 按 Esc 取消，按 Backspace 恢复默认','Click any shortcut to rebind · Press Esc to cancel, Backspace to reset')
- keyHint.className='shortcutHint'
+ keys.querySelector('.prefsSectionHead').append(resetAll)
  const keyNotice=el('div','shortcutNotice')
  keyNotice.hidden=true
  const results=el('div')
- keys.append(keyTools,keyHint,keyNotice,results)
+ keys.append(keyNotice,results)
 
  let recordingId=null
  let noticeTimer=null
@@ -913,19 +1292,18 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    return wrap
  }
  function drawKeys(){
-   const q=filter.value.trim().toLowerCase().replaceAll(' ','')
+   const nextLine=FIXED_SHORTCUTS.find(i=>i.id==='newline')
+   newline.replaceChildren(el('span','shortcutName',en()?nextLine.en:nextLine.zh),renderCaps(nextLine.key(currentSendMode())))
+   for(const line of typing.querySelectorAll('.shortcutRow:not(.fixed)'))line.remove()
    const bindings=currentBindings()
-   const sendMode=currentSendMode()
    const customCount=Object.keys(bindings).length
    resetAll.hidden=!customCount
    results.replaceChildren()
    for(const grp of SHORTCUT_GROUPS){
-     let block
+     let block=grp.id==='composer'?typing:null
      for(const item of grp.items){
        const activeCombo=resolveBinding(item.id,bindings)
        const isCustom=activeCombo!==item.def
-       const searchText=[activeCombo,item.zh,item.en,grp.zh,grp.en].join(' ').toLowerCase().replaceAll(' ','')
-       if(q&&!searchText.includes(q))continue
        if(!block){
          block=el('div','prefsGroup')
          results.append(el('h3','',en()?grp.en:grp.zh),block)
@@ -966,22 +1344,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        block.append(line)
      }
    }
-   let fixedBlock
-   for(const item of FIXED_SHORTCUTS){
-     const k=item.key(sendMode)
-     const searchText=[k,item.zh,item.en,'基础操作','essentials'].join(' ').toLowerCase().replaceAll(' ','')
-     if(q&&!searchText.includes(q))continue
-     if(!fixedBlock){
-       fixedBlock=el('div','prefsGroup shortcutFixedGroup')
-       results.append(el('h3','',en()?'Essentials (fixed)':'基础操作（固定）'),fixedBlock)
-     }
-     const line=el('div','prefsRow shortcutRow fixed')
-     line.append(el('span','shortcutName',en()?item.en:item.zh),renderCaps(k))
-     fixedBlock.append(line)
-   }
-   if(!results.childElementCount)results.append(el('p','shortcutEmpty',en()?'No matching shortcuts':'没有匹配的快捷键'))
  }
- filter.oninput=drawKeys
  function refresh(){
    for(const apply of copy)apply()
    for(const b of themes.children)b.setAttribute('aria-pressed',String(root.dataset.theme===b.dataset.themeChoice))
@@ -995,16 +1358,13 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    notifySound.setAttribute('aria-checked',String(notif.sound!==false))
    notifySound.disabled=notif.mode==='off'
    testSound.disabled=notif.mode==='off'
-   const projLabel=state?.root?state.root.split(/[\\/]/).filter(Boolean).pop():(en()?'No project selected':'未打开项目')
-   projectBadge.textContent=projLabel
-   projectName.textContent=state?.root||(en()?'Open a project first to edit project-scoped settings.':'请先打开一个项目再调整项目专属配置。')
-   projectBanner.classList.toggle('empty',!state?.listed)
    renderUserPrefs(state)
    renderModelStrengths(state)
    renderProjConv(state)
+   renderMemory(state)
    renderPool(state)
    storage.value=state?.localPlan?'local':'project'
-   strategyRow.hidden=state?.scheduling?.launchMode==='direct'
+   strategyRow.hidden=false
    strategy.value=state?.scheduling?.mode||'balanced'
    const description={
      balanced:['兼顾质量、速度与用量','Balance quality, speed and usage'],
@@ -1013,15 +1373,27 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      speed:['优先缩短完成任务所需的时间','Prioritize faster delivery']
    }
    const hint=description[strategy.value]||description.balanced
-   strategyRow.querySelector('small').textContent=en()?hint[1]+'. All projects, unless overridden in a draft.':hint[0]+'。全局生效，草稿可单独调整。'
+   strategyRow.querySelector('small').textContent=en()?hint[1]:hint[0]
    custom.hidden=strategyRow.hidden
    restorePreferenceFields(state)
+   renderLearning(state)
    reserve.value=String(state?.scheduling?.reserve||0)
    policy.value=state?.scheduling?.expensive||'complex'
    const mode=state?.scheduling?.failover??'pool-wait'
    const waiting=mode==='pool-wait'||mode==='wait'
-   failover.setAttribute('aria-checked',String(mode==='pool-wait'||mode==='auto'))
-   resume.setAttribute('aria-checked',String(waiting))
+   failover.value=mode
+   linkMode.value=state?.scheduling?.inheritAccount===false?'pool':'follow'
+   const planner=state?.scheduling?.planner
+   if(planner){
+     const [id,spec]=planner.slice(1).split(':')
+     const [model,level]=decodeURIComponent(spec||id).split('~')
+      const effort=en()?level:({minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'极高'}[level]||level)
+      projectPlanner.textContent=[formatModelName(model),effort].filter(Boolean).join(' · ')
+     projectPlanner.title=agentLabel(id)+' · '+projectPlanner.textContent
+   }else {projectPlanner.title='';projectPlanner.textContent=en()?'Choose model':'选择模型'}
+   models.querySelector('.sectionHint').textContent=projectPlanner.textContent
+   run.querySelector('.sectionHint').textContent=access.selectedOptions[0]?.textContent||''
+   environment.querySelector('.sectionHint').textContent=state?.folder?(en()?'Local folder':'本地文件夹'):'Git'
    hoursNotice.hidden=!state?.relayHoursConflict
    advancedResume.hidden=!waiting && hoursNotice.hidden
    if(advancedResume.hidden)advancedResume.open=false
@@ -1035,8 +1407,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    direct.disabled=!!state?.folder
    direct.title=state?.folder?(en()?'Local folders use an isolated copy':'本地文件夹使用隔离副本'):''
    enter.value=currentSendMode()
-   filter.placeholder=en()?'Search actions or keys…':'搜索操作或按键…'
-   filter.setAttribute('aria-label',filter.placeholder)
    page.setAttribute('aria-label',en()?'Settings':'设置')
    drawKeys()
  }
@@ -1047,13 +1417,15 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    showKeyNotice('')
    if(open){
      previous=document.activeElement
+     userPrefsGroup.append(userPrefsHost)
+     userNoteCtrl?.placeCount()
      refresh()
    }
    page.hidden=!open
    $('#shell').inert=open
    $('aside').inert=open
    $('#settingsToggle').setAttribute('aria-expanded',String(open))
-   if(open)back.focus()
+   if(open)side.querySelector('[aria-current=page]')?.focus({preventScroll:true})
    else if(previous?.isConnected)previous.focus({preventScroll:true})
  }
  window.addEventListener('keydown',e=>{
@@ -1087,13 +1459,13 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      saveBinding(recordingId,combo)
      return
    }
-   if($('dialog').open||$('#agentMention:not([hidden])')||document.querySelector(':popover-open'))return
+   if($('dialog').open||$('#agentMention:not([hidden])')||document.querySelector(':popover-open,select:open'))return
    if(matchesAction(e,'toggleSettings',currentBindings())){
      e.preventDefault();e.stopImmediatePropagation()
      if(!e.repeat)show(page.hidden)
    }else if(!page.hidden&&e.key==='Escape'){
      e.preventDefault();e.stopImmediatePropagation()
-     if(filter===document.activeElement&&filter.value){filter.value='';drawKeys()}
+     if(!editor.hidden)backToProviders()
      else show(false)
    }
  },true)
@@ -1101,12 +1473,24 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  refresh()
  return {
    show,
+   quick,placeProject,
+   showProject(section){
+     placeProject()
+     refresh()
+     if(section==='instructions')projConvGroup.open=true
+     if(section==='permissions')run.open=planningAccess.open=true
+     const scroller=$('#projectSettings').parentElement
+     scroller.scrollTop=section==='permissions'?Math.max(0,planningAccess.getBoundingClientRect().top-scroller.getBoundingClientRect().top+scroller.scrollTop-20):0
+     if(section==='instructions')projConvHost.querySelector('textarea')?.focus({preventScroll:true})
+   },
+   refreshModels(){if(!page.hidden)renderModelStrengths(current())},
    openTab(name){show(true);if(tabs.has(name))selectTab(name)},
    confirmAccess,
+   renderTheme(theme){root.dataset.theme=theme;syncFavicon()},
    consumeGrant,
    nextGrant:project=>pendingGrant?.root===project?pendingGrant:null,
    completeGrant(grant){if(grant===pendingGrant){pendingGrant=null;updatePermission()}},
    toggleAutoExecute,
-   refresh(){updatePermission();if(!page.hidden)refresh()}
+   refresh(){updatePermission();if(!page.hidden||!$('#projectSettings').hidden)refresh();else if(!quickPane.hidden)refresh()}
  }
 }

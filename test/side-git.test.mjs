@@ -29,7 +29,10 @@ test('selected git paths, partial staging, history, local sync',async t=>{
   assert.equal(run('diff','--cached','--name-only'),'other')
   write('other','third')
   write(a,'new')
-  b.sha=gitPanel(root).sha
+  const panel=gitPanel(root)
+  assert.deepEqual(panel.lines,{add:2,del:1,partial:false})
+  assert.deepEqual(panel.changes.find(f=>f.path===a).lines,{add:1,del:1})
+  b.sha=panel.sha
   assert.match(gitSelection(root,{...b,branch:'main'}),/\+new/)
   assert.throws(()=>gitSelection(root,{...b,branch:'other'},true))
   assert.throws(()=>gitSelection(root,{...b,paths:['other']},true))

@@ -21,7 +21,7 @@ function workspace(t){
   return run
 }
 
-test('返工按依赖顺序覆盖倒序标注和未归属的缺陷，跳过无关分支',t=>{
+test('返工按靶向精准覆盖倒序标注和未归属缺陷，不盲目连坐已完成且未报错的下游步骤',t=>{
   const run=workspace(t)
   const work=(uid,needs='')=>({goal:'g',modern:true,node:{title:uid,meta:{uid,needs,dag:'1'}}})
   const review={...work('review'),review:true,maxRetries:1}
@@ -39,7 +39,9 @@ test('返工按依赖顺序覆盖倒序标注和未归属的缺陷，跳过无�
   assert.equal(run.steps[1].integrated,true)
   assert.deepEqual(run.steps[2].rework.issues,[fixes[0]])
   assert.deepEqual(run.steps[2].rework.targets,['W2'])
-  assert.ok(!run.steps[3].integrated)
+  assert.equal(run.steps[3].integrated,true)
+  assert.equal(run.steps[0].verifyFullSuiteAfterRework,true)
+  assert.equal(run.steps[2].verifyFullSuiteAfterRework,true)
 })
 
 test('复核使用真实文件快照重建差异，额外文件、失败和版本不一致回退完整差异',t=>{

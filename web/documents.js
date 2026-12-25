@@ -16,78 +16,15 @@ export function documents({
   addRef,
   activate,
   onOpenFile,
-  onShowTree,
+  openApp,
   getBindings,
 }) {
   const aside = document.querySelector("aside"),
     filesPane = aside.querySelector("#sideFilesPane"),
-    strip = el("div", "", "docStrip"),
     page = el("div", "", "docPage"),
     tabs = [];
-  strip.setAttribute("role", "navigation");
-  strip.setAttribute("aria-label", "打开的文档");
   const split=el("div","","readerSplit"), divider=el("div","","readerDivider")
-  const tabsBar=el("div","","docTabsBar")
-  const menu=el("div","","uiPopup docTabsMenu")
-  menu.popover="auto"
-  const allFiles=btn("",()=>menu.togglePopover(),"iconButton docTabList","所有打开的文件")
-  allFiles.setAttribute("aria-label",allFiles.title)
-  allFiles.setAttribute("aria-haspopup","true")
-  allFiles.append(icon("down",15))
-  allFiles.hidden=true
-  tabsBar.append(strip,allFiles,menu)
-  filesPane.before(tabsBar,split)
-  function choose(t){
-    menu.hidePopover()
-    if(t!==active)select(t)
-    else epoch++
-    strip.querySelector(".chosen button")?.focus()
-  }
-  function reveal(){
-    const item=strip.querySelector(".chosen")
-    if(!item)return
-    const left=item.getBoundingClientRect().left-strip.getBoundingClientRect().left
-    if(left<0)strip.scrollLeft+=left-8
-    else if(left+item.offsetWidth>strip.clientWidth)strip.scrollLeft+=left+item.offsetWidth-strip.clientWidth+8
-  }
-  function fitTabs(){
-    if(!tabsBar.clientWidth)return
-    const overflow=tabs.length*130+12>tabsBar.clientWidth
-    allFiles.hidden=!overflow
-    const count=Math.max(1,Math.floor((strip.clientWidth-12)/130))
-    strip.style.setProperty("--tabSize",overflow?Math.floor((strip.clientWidth-12)/count)-4+"px":"auto")
-    tabsBar.classList.toggle("crowded",overflow)
-    if(!overflow)menu.hidePopover()
-    reveal()
-  }
-  new ResizeObserver(fitTabs).observe(tabsBar)
-  menu.onbeforetoggle=e=>{
-    allFiles.setAttribute("aria-expanded",String(e.newState==="open"))
-    if(e.newState!=="open")return
-    const rect=allFiles.getBoundingClientRect()
-    menu.style.right=innerWidth-rect.right+"px"
-    menu.style.top=rect.bottom+5+"px"
-    menu.replaceChildren()
-    for(const t of tabs){
-      const item=btn("",()=>choose(t),"",t.area+" · "+t.path)
-      item.setAttribute("aria-current",String(t===active))
-      item.append(fileIcon(t.path),el("span",t.path))
-      if(t===active)item.append(icon("check",14))
-      menu.append(item)
-    }
-  }
-  menu.ontoggle=e=>{if(e.newState==="open")menu.querySelector("[aria-current=true]")?.focus()}
-  tabsBar.onkeydown=e=>{
-    const index=tabs.indexOf(active)
-    const popup=menu.matches(":popover-open")
-    const pos=popup?[...menu.children].indexOf(e.target):index
-    const next=({Home:0,End:tabs.length-1,...(popup?{ArrowUp:pos-1,ArrowDown:pos+1}:{ArrowLeft:pos-1,ArrowRight:pos+1})})[e.key]
-    if(!Number.isInteger(next))return
-    e.preventDefault()
-    const i=(next+tabs.length)%tabs.length
-    if(popup)menu.children[i].focus()
-    else choose(tabs[i])
-  }
+  filesPane.before(split)
   split.append(page,divider,filesPane)
   const positions=new Map()
   let treeId=null,railWidth=Number(localStorage.readerWidth)||204
@@ -155,8 +92,7 @@ export function documents({
 
   aside.querySelector("#expandReview").before(treeButton)
   let active = null,
-    epoch = 0,
-    standalone = false;
+    epoch = 0;
   function select(tab) {
     epoch++
     remember(active)
@@ -167,34 +103,7 @@ export function documents({
     aside.querySelector(".docSource")?.remove()
     if(tab?.toggle)treeButton.before(tab.toggle)
     aside.classList.toggle("reading", !!tab);
-    menu.hidePopover()
-    strip.replaceChildren();
-    page.replaceChildren();
-    if (!tabs.length) return;
-    for (const t of tabs) {
-
-      const item = el("div", "", t === tab ? "chosen" : "");
-      const b = btn(
-        t.path.split("/").pop(),
-        () => {
-          choose(t);
-        },
-        "",
-        t.area + " · " + t.path,
-      );
-      const label=b.textContent, dot=label.lastIndexOf(".")
-      b.replaceChildren(fileIcon(t.path),el("span",dot>0?label.slice(0,dot):label))
-      if(dot>0)b.append(el("small",label.slice(dot)))
-      b.onauxclick = (e) => {
-        if (e.button === 1) close(t);
-      };
-      const x = btn("", () => close(t), "docX", "关闭 " + t.path);
-      x.setAttribute("aria-label", x.title);
-      x.append(icon("close", 14));
-      item.append(b, x);
-      strip.append(item);
-    }
-    fitTabs()
+    page.replaceChildren()
     if (tab) {
       page.append(tab.view);
       tab.view.querySelector('.pdfView')?.loadPdf?.()
@@ -203,12 +112,11 @@ export function documents({
         tab.editor.view.requestMeasure()
         tab.editor.view.scrollDOM.scrollTop=tab.top||0
       }
-      onOpenFile?.();
+      onOpenFile?.({key:tab.key,id:tab.id,path:tab.path,dispose:()=>close(tab)});
     }
   }
   function task() {
     epoch++;
-    standalone = false;
     select(null);
   }
   function reset() {
@@ -218,30 +126,31 @@ export function documents({
     task();
   }
   function close(t) {
-    const i = tabs.indexOf(t);
-    if (i < 0) return;
-    tabs.splice(i, 1);
+    const i=tabs.indexOf(t)
+    if(i<0)return
+    tabs.splice(i,1)
     t.editor?.view.destroy()
-    if (!tabs.length) {
-      if (onShowTree) return onShowTree();
-      if (standalone) return document.querySelector("#close").click();
-    }
-    select(t === active ? tabs[i] || tabs[i - 1] || null : active);
+    if(active===t)task()
   }
   async function open(path, id = current(), root = project(), line = null, refreshed=null) {
     if (root !== project()) return;
+    if(id&&typeof path==='string'){
+      const clean=path.replaceAll('\\','/').replace(/^file:\/{2,3}/i,'').replace(/^\/(?=[a-z]:)/i,'')
+      const prefix=root.replaceAll('\\','/')+'/.agent-runs/worktrees/'+id+'/'
+      if(clean.toLowerCase().startsWith(prefix.toLowerCase()))path=clean.slice(prefix.length)
+    }
     const seq = ++epoch;
     const existing=tabs.find(t=>t.path===path&&t.id===id)
     if(existing&&!refreshed){
+      aside.hidden=false
+      aside.classList.add('reviewWide')
       select(existing)
       if(line)existing.editor?.jump(line)
       return
     }
     const file = refreshed || await api("preview", { root, id, path });
     if (seq !== epoch || root !== project()) return;
-    onOpenFile?.();
     if (aside.hidden || !aside.classList.contains("reviewWide")) {
-      standalone = true;
       aside.hidden = false;
       aside.classList.add("reviewWide");
       document.querySelector("#expandReview").hidden = false;
@@ -311,6 +220,9 @@ export function documents({
         );
       });
     } else if (/^html?$/.test(ext)) {
+      const actions=el('div','','docAppActions')
+      actions.append(el('small','文件快照 · 脚本已停用'),btn('在应用中打开',()=>openApp(file.path,id),'inlinePreviewChip'))
+      view.append(actions)
       const frame = el("iframe");
       frame.title = file.path;
       frame.setAttribute("sandbox", "");
@@ -418,12 +330,6 @@ export function documents({
     input.oninput();
     modal(area + "文件", input, list);
   }
-  strip.onwheel = (e) => {
-    if (e.deltaY && strip.scrollWidth > strip.clientWidth) {
-      strip.scrollLeft += e.deltaY;
-      e.preventDefault();
-    }
-  };
   const tree = document.querySelector("#fileTree")
   const input = document.querySelector("#inbox")
   const format = "application/x-fugue-path"
@@ -599,7 +505,7 @@ export function documents({
     "keydown",
     (e) => {
       if (document.querySelector("dialog[open],#preferences:not([hidden])") || e.isComposing) return;
-      if(menu.matches(":popover-open")||e.target.closest("#sideTerminalPane"))return
+      if(document.querySelector(':popover-open')||e.target.closest("#sideTerminalPane"))return
       if(active?.editor && aside.dataset.sideTab==="files" && e.key==="Escape" && active.editor.closeSearch()){
         e.preventDefault()
         e.stopImmediatePropagation()
@@ -617,16 +523,16 @@ export function documents({
         e.preventDefault();
         search().catch(report);
       } else if (
-        active && aside.dataset.sideTab==="files" &&
+        active && aside.dataset.sideTab==="files" && !aside.classList.contains('reviewExpanded') &&
         !e.target.closest(".cm-panel") &&
-        (matchesAction(e, "closePreview", bindings) || e.key === "Escape")
+        e.key === "Escape"
       ) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        close(active);
+        document.querySelector('#sideTabBar .current .uiIconButton')?.click();
       }
     },
     true,
   );
-  return { open, task, reset, resetTree, taskFiles, showFiles,resume };
+  return { open, task, reset, resetTree, taskFiles, showFiles,resume, cancelPending(){epoch++} };
 }

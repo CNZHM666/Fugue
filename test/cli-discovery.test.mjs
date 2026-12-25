@@ -39,7 +39,14 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
       const result=await s.discover(id,true)
       assert.equal(s.resources(id)[0].available,loggedIn)
       assert.equal(result.models.length,Number(loggedIn))
-      if(!loggedIn)assert.equal(result.reason,'sign_in')
+      if(!loggedIn){
+        assert.equal(result.reason,'sign_in')
+        commands[id].models=['stale']
+        assert.deepEqual(s.resources(id)[0].models,[])
+        assert.deepEqual(s.cachedModels(id).models,[])
+        assert.equal(s.cachedModels(id).reason,'sign_in')
+        delete commands[id].models
+      }
     }
   }
 })
@@ -240,4 +247,25 @@ test('Buddy authentication uses only control messages, protects tokens and valid
   assert.deepEqual(await probe(url,v=>opened.push(v)),{status:'ready',name:'Tester'})
   assert.deepEqual(await probe('https://codebuddy.ai.example.com/auth',v=>opened.push(v)),{status:'unknown'})
   assert.deepEqual(opened,[url])
+})
+
+test('规划草稿可使用仍有效的额度，确认执行必须等待读取完成',async()=>{
+  const id='draft-quota'
+  const commands={[id]:{command:process.execPath,protocol:'codex',models:['mini'],args:['-e','process.exit(1)','--']}}
+  const scheduler=new Scheduler({commands,root:process.cwd(),runs:new Map(),agentNames:()=>[id]},()=>({}),()=>{},()=>({}))
+  scheduler.observe(id,{primary:{usedPercent:25,windowDurationMins:300}})
+  const pending=Promise.withResolvers()
+  scheduler.readAccount=()=>pending.promise
+  scheduler.discover=async()=>{}
+  const probe=scheduler.probe(id)
+  const done=[]
+  try{
+    const draft=scheduler.refresh(id,false,true,{draft:true}).then(()=>done.push('draft'))
+    const commit=scheduler.refresh(id,true,true).then(()=>done.push('commit'))
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.deepEqual(done,['draft'])
+    pending.resolve(true)
+    await Promise.all([probe,draft,commit])
+    assert.deepEqual(done,['draft','commit'])
+  }finally{pending.resolve(true);scheduler.invalidate(id)}
 })

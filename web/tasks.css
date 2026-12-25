@@ -1,0 +1,175 @@
+/* Task overview shares the existing card, workspace and theme tokens. */
+#consoleStage .workspace .bar .taskControls,.taskSwitch{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+#consoleStage .workspace .bar .taskAction{
+  display:inline-grid;place-items:center;background:none;color:var(--muted);width:29px;height:28px;
+  padding:0;border:0;border-radius:8px;box-shadow:none
+}
+#consoleStage .workspace .bar .taskAction:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+#consoleStage .workspace .bar .taskSwitch{
+  background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:9px;padding:2px;gap:1px
+}
+#consoleStage .workspace .bar .taskSwitch .taskAction{height:24px;border-radius:7px}
+#consoleStage .workspace .bar .taskSwitch .taskAction[aria-pressed=true]{
+  background:var(--surface);box-shadow:0 1px 4px #0001,inset 0 0 0 1px var(--soft-line);color:var(--ink)
+}
+#consoleStage .workspace .bar .taskControls .textButton{
+  min-height:28px;padding:4px 9px;font:500 12px/18px var(--sans);white-space:nowrap;color:var(--ink);
+  background:transparent;box-shadow:none;border:0;border-radius:8px
+}
+#consoleStage .workspace .bar .taskControls .textButton:enabled:hover{background:var(--soft)}
+#consoleStage .workspace .bar .taskControls .textButton:disabled{opacity:.42}
+#consoleStage .workspace .bar .taskControls .dangerText{color:var(--warn)}
+#consoleStage .workspace .bar .taskControls .batchApply:enabled{background:var(--tint);color:var(--accent)}
+#consoleStage .workspace .bar .taskSelect{margin-left:3px}
+#consoleStage .workspace .bar .archiveSearch{
+  font:400 12px/18px var(--sans);width:clamp(110px,14vw,190px);height:29px;min-width:0;
+  background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:4px 10px
+}
+#consoleStage .workspace .bar #count[hidden]{display:none}
+#consoleStage .workspace .selectingTasks .workspaceBarTitle{font-size:14px;white-space:nowrap}
+#consoleStage .workspace .archiveView #runPlan{display:none}
+#taskFilterBar .tagPill{max-width:170px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
+#taskViewMenu{
+  margin:0;inset:auto;position:fixed;background:var(--surface);color:var(--ink);border-radius:13px;
+  border:1px solid var(--soft-line);padding:5px;min-width:172px;max-width:min(284px,96vw);
+  box-shadow:var(--popup-shadow);max-height:min(420px,64vh);overflow:auto;scrollbar-width:thin
+}
+#taskViewMenu button{
+  width:100%;min-height:34px;display:flex;align-items:center;gap:9px;color:inherit;text-align:left;
+  padding:7px 10px;border-radius:8px;font:400 13px/18px var(--sans);background:none;border:none;box-shadow:none;overflow-wrap:anywhere
+}
+#taskViewMenu button:hover{background:var(--soft)}
+#taskViewMenu button svg{flex:none;color:var(--muted)}
+#taskViewMenu .taskMenuMark{margin-left:auto;color:var(--accent)}
+#taskViewMenu .taskMenuLabel{padding:6px 10px 4px;color:var(--muted);font-size:12px}
+#taskViewMenu button+.taskMenuLabel{margin-top:4px;padding-top:8px;border-top:1px solid var(--soft-line)}
+#taskViewMenu button.dangerText:is(:hover,:focus-visible),#taskViewMenu button.dangerText:is(:hover,:focus-visible) svg{color:var(--warn)}
+#outline .taskTagChip{max-width:min(220px,55%);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#outline .row .taskOptions{background:transparent;box-shadow:none;color:var(--muted);display:inline-grid;place-items:center}
+#outline .row .taskOptions:hover{background:var(--soft);color:var(--ink)}
+#outline:has(.taskLane){padding-top:14px}
+#outline .taskLane{min-width:0;container:task-lane / inline-size}
+#outline:not(.taskBoard) .taskLane+.taskLane{margin-top:18px}
+#outline .laneHeading,#outline .laneMore{
+  display:flex;align-items:center;gap:6px;border:0;background:none;box-shadow:none;
+  border-radius:7px;padding:3px 5px 3px 1px;color:var(--muted);font:500 13px/20px var(--sans)
+}
+#outline .laneHeading{margin-bottom:5px}
+#outline .laneHeading:hover:not(:disabled),#outline .laneMore:hover{color:var(--ink);background:var(--soft)}
+#outline .laneHeading:disabled{opacity:1}
+#outline [data-group=attention] .laneHeading{color:var(--warn)}
+#outline .laneHeading span{font:400 12px/18px var(--sans);font-variant-numeric:tabular-nums;opacity:.85}
+#outline .laneMore{margin:8px auto;padding:5px 10px;font-size:12px}
+#outline .taskLane[data-group=done] .row.compactGoal.goalCardRow{padding-block:10px}
+#consoleStage .workspace .selectingTasks .bar #runPlan{display:none}
+#outline.taskSelecting .goalCardRow button:disabled{pointer-events:none;opacity:1}
+#outline.taskSelecting .goalCardRow :is(.fold,.nodeActions,.goalRefBtn,.criteriaFold){display:none}
+#outline .goalCardRow .archivePick{
+  appearance:none;display:grid;place-items:center;border-radius:5px;border:1px solid var(--line);
+  background:var(--surface);padding:0;cursor:pointer
+}
+#outline .goalCardRow .archivePick:checked{background:var(--accent);border-color:var(--accent)}
+#outline .goalCardRow:has(.archivePick) .goalCardMeta{padding-left:28px}
+#outline .goalCardRow .archivePick{margin:0 2px}
+#outline .goalCardRow .archivePick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#outline .archivePick:checked:after{content:'';width:8px;height:4px;border:solid var(--surface);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+#outline .archivePick:disabled{visibility:hidden}
+#outline.taskSelecting .goalCardRow:has(.archivePick:disabled){opacity:.6;cursor:default}
+#outline .row.goalCardRow .goalProgress{white-space:nowrap}
+#outline .goalCardRow[data-status=needs_approval] .goalProgress,#outline .goalCardRow[data-status=failed] .goalProgress{color:var(--warn)}
+.workArea:has(#consoleStage:not([hidden],.startingTask) .taskBoard[data-columns="2"]) main{max-width:920px}
+.workArea:has(#consoleStage:not([hidden],.startingTask) .taskBoard[data-columns="3"]) main{max-width:1240px;width:calc(100% - 56px)}
+#consoleStage:has(.taskBoard) #inbox{max-width:var(--project-composer-width,760px);margin-inline:auto}
+#outline.taskBoard{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px}
+#outline.taskBoard[data-columns="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+#outline.taskBoard[data-columns="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+#outline.taskBoard .taskLane .laneHeading{font-weight:600;color:var(--ink)}
+#outline.taskBoard .taskLane .laneHeading:before{content:'';width:7px;height:7px;border-radius:50%;background:var(--ok)}
+#outline.taskBoard [data-group=attention]{grid-column:1/-1;min-width:0}
+#outline.taskBoard [data-group=attention] .laneHeading{color:var(--warn)}
+#outline.taskBoard [data-group=attention] .laneHeading:before{background:var(--warn)}
+#outline.taskBoard [data-group=review] .laneHeading:before{background:light-dark(#6b81a4,#93b3dd)}
+#outline.taskBoard [data-group=running] .laneHeading:before{background:light-dark(#b68a49,#e6bd74)}
+#outline.taskBoard .laneHeading svg{order:2}
+@container task-lane (width < 520px){
+  #outline .row.compactGoal.goalCardRow{position:relative;gap:5px;padding:11px 12px}
+  #outline .row.compactGoal.goalCardRow .goalCaption{
+    font:600 14px/21px var(--sans);flex:1 1 40%;white-space:normal;overflow-wrap:anywhere;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;max-height:42px;padding-block:0
+  }
+  #outline .row.compactGoal.goalCardRow .criteriaFold{order:21;margin:0;padding-inline:2px;font-size:11px}
+  #outline .row.compactGoal.goalCardRow:has(.criteriaFold) .goalCardMeta{flex:1 1 calc(100% - 94px)}
+  #outline .row.compactGoal.goalCardRow .goalProgress{margin-left:auto;padding:3px 7px;font-size:11px}
+  #outline .row.compactGoal.goalCardRow .goalCardMeta{gap:3px;padding:0}
+  #outline .row.compactGoal.goalCardRow:has(>.fold,>.archivePick) .goalCardMeta{padding-left:25px}
+  #outline .row.compactGoal.goalCardRow :is(.goalMetaChip,.goalMetaItem){font-size:11px}
+  #outline .row.compactGoal.goalCardRow:has(.goalRefBtn) .nodeActions{
+    position:absolute;bottom:6px;right:12px;z-index:2
+  }
+  #outline .row.compactGoal.goalCardRow:has(.goalRefBtn):is(:hover,:focus-within) .goalCardMeta{
+    padding-right:96px;flex-wrap:nowrap;overflow:hidden
+  }
+  #outline .row.compactGoal.goalCardRow:has(.goalRefBtn) .goalCardMeta:focus-within{padding-right:0;flex-wrap:wrap}
+  #outline .row.compactGoal.goalCardRow:has(.goalCardMeta:focus-within) :is(.goalRefBtn,.nodeActions){opacity:0;pointer-events:none}
+  #outline .row.compactGoal.goalCardRow .goalRefBtn{
+    position:absolute;bottom:6px;right:43px;z-index:2;background:transparent;pointer-events:none
+  }
+  #outline .row.compactGoal.goalCardRow .goalArchiveAction{right:71px}
+  #outline .row.compactGoal.goalCardRow:is(:hover,:focus-within) .goalRefBtn{pointer-events:auto}
+  #outline .row.compactGoal.goalCardRow .goalRefBtn:hover{background:var(--tint)}
+}
+@container workspace (width < 520px){
+  #consoleStage .bar .taskFilterBar{margin-left:0}
+  #consoleStage .bar .taskFilterBar .taskFilterPill{padding-inline:6px}
+  #consoleStage .workspace .bar{flex-wrap:wrap}
+  #consoleStage .bar .taskControls{max-width:100%}
+}
+.drawerInspectWrap .deliveryChecks{
+  min-width:0;margin:10px 0;padding:0;color:var(--muted);background:none;border:0;font:400 13px/1.65 var(--sans);overflow-wrap:anywhere
+}
+.drawerInspectWrap .deliveryChecks>summary{
+  display:flex;align-items:center;gap:7px;padding:3px 4px 3px 0;min-height:28px;list-style:none;cursor:pointer;width:fit-content
+}
+.drawerInspectWrap .deliveryChecks>summary strong{font:500 13px/21px var(--sans);color:var(--ink)}
+.drawerInspectWrap .deliveryChecks>summary small{color:var(--muted);font-size:12px}
+.drawerInspectWrap .deliveryChecks:not([open])>summary svg{transform:rotate(-90deg)}
+.drawerInspectWrap .deliveryChecks p{margin:6px 0}
+.drawerInspectWrap .deliveryChecks[open]{max-height:28vh;overflow:auto;scrollbar-width:thin}
+.drawerInspectWrap:has(.deliveryChecks[open]) .inspectPre{height:min(32vh,340px)}
+.drawerInspectWrap .evidenceRow{display:flex;align-items:baseline;gap:12px;padding:5px 0}
+.drawerInspectWrap .evidenceRow>span{flex:none;font-size:12px}
+.drawerInspectWrap .evidenceRow [data-result=pass]{color:var(--ok)}
+.drawerInspectWrap .evidenceRow [data-result=fail]{color:var(--warn)}
+.drawerInspectWrap .evidenceRow small{display:block;color:var(--muted)}
+.drawerInspectWrap .evidenceRow img{max-width:100%;border-radius:8px}
+#contextPopover .showInput{font-size:12px;color:var(--muted);background:none;box-shadow:none}
+.drawerInspectWrap .logTools{flex-wrap:wrap;gap:5px;container-type:inline-size}
+.drawerInspectWrap .logTools .inspectCopy{width:30px;flex:none}
+.logTools .logSearch{
+  display:flex;align-items:center;gap:7px;flex:1 1 150px;min-width:0;
+  box-sizing:border-box;height:32px;padding:0 9px;border-radius:9px;margin-right:5px;
+  border:1px solid transparent;background:var(--soft);color:var(--muted)
+}
+.logTools .logSearch:focus-within{
+  border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:var(--surface)
+}
+.logTools .logSearch svg{flex:none}
+#modalBody .logSearch input[type=search]{
+  min-width:0;flex:1;width:100%;height:28px;min-height:0;padding:0;margin:0;
+  outline:0;box-shadow:none;border:none;border-radius:0;background:transparent;
+  color:var(--ink);font:400 13px/20px var(--sans)
+}
+#modalBody .logSearch input::placeholder{color:var(--muted);font-weight:400}
+#modalBody .logTools .logOption{
+  height:30px;min-height:0;white-space:nowrap;color:var(--muted);font:450 12px/18px var(--sans);
+  background:none;box-shadow:none;border:none;border-radius:8px;padding:0 9px
+}
+#modalBody .logTools .logOption:hover{color:var(--ink);background:var(--soft)}
+#modalBody .logTools .logOption[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+@container(max-width:445px){.logTools .logSearch{flex-basis:100%;margin-right:0}}
+@media(forced-colors:active){.logSearch:focus-within{outline:2px solid Highlight}}
+dialog:has(.batchChanges){width:min(860px,95vw)}
+.batchDiff{border-bottom:1px solid var(--soft-line);padding:9px 0}
+.batchDiff>summary{cursor:pointer;overflow-wrap:anywhere;line-height:1.5}
+.batchDiff>summary small{color:var(--muted);margin-left:9px}
+.batchDiff pre{max-height:46vh;overflow:auto;padding:12px;background:var(--soft);border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:12px/1.65 var(--mono)}

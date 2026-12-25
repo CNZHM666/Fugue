@@ -73,6 +73,20 @@ async function wait(r, expected = "review_ready") {
   for (let i = 0; i < 300 && r.status === "running"; i++) await delay(40);
   assert.equal(r.status, expected, r.error);
 }
+test("任务追问沿用原会话，单轮分析不改变后续任务权限", async t=>{
+  const {e,start}=fixture(t,"- @codex 修改首页\n")
+  const run=start()
+  await wait(run)
+  e.action(run.id,"followup","为什么这样改？先别动代码")
+  await wait(run)
+  assert.equal(run.snapshots.at(-1).session,true)
+  assert.equal(run.snapshots.at(-1).phase,"analysis")
+  assert.match(run.snapshots.at(-1).reply,/VERDICT/)
+  e.action(run.id,"followup","帮我修改布局")
+  await wait(run)
+  assert.equal(run.snapshots.at(-1).phase,"work")
+  assert.equal(run.snapshots.at(-1).reply,"Updated code.")
+})
 test("显式只读运行即使标题包含修改意图也以只读参数启动 CLI", async (t) => {
   const { root, e } = fixture(t, "- @codex 修改配置\n");
   const run = e.start(0, readPlan(root).revision, { readOnly: true });

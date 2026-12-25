@@ -1,0 +1,587 @@
+/* Project tools share one tab strip. Only its middle section scrolls. */
+:root{--workspace-header:55px}
+@media(max-height:640px){:root{--workspace-header:45px}}
+.workArea .workHeader,#auxAside > .drawerhead{box-sizing:border-box;height:var(--workspace-header);min-height:var(--workspace-header)}
+#auxAside > .drawerhead{padding:5px 10px;gap:5px}
+#auxAside #sideTabBar{flex:1;display:flex;background:none;border:0;margin:0;padding:0;gap:4px;border-radius:0}
+#auxAside .dockTab{display:flex;flex:0 1 auto;min-width:86px;max-width:162px;align-items:center;gap:2px;color:var(--muted);height:32px;padding:0 4px 0 1px;border-radius:9px}
+#auxAside .dockTab.current{min-width:96px}
+#auxAside .dockTab:is(:hover,.current){background:var(--soft);color:var(--ink)}
+#auxAside .dockTab .sideTab{flex:1;min-width:0;gap:7px;background:none;box-shadow:none;color:inherit;padding:5px 2px 5px 8px;font-size:12.5px;font-weight:500}
+.dockTab svg,.accountPicker svg,.summaryOption svg,.dockResult svg{flex:none}
+.dockTab span,.dockResult span,.accountPicker span,.policyName span,.summaryOption.outputLink span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#auxAside .dockTab .uiIconButton{height:23px;width:23px;padding:4px;border-radius:6px;flex:none;color:var(--muted)}
+#auxAside .dockTab .uiIconButton:hover{background:color-mix(in srgb,var(--ink) 9%,transparent)}
+#newSideTab{width:29px;height:29px;padding:5px;flex:none}
+#auxAside:not(.reading) .docSource{display:none!important}
+#auxAside .drawerHeadActions{gap:3px;min-width:0}
+/* Keep split geometry and native views mounted under the full workspace. */
+#shell > #auxAside.reviewExpanded:not([hidden]){
+  position:fixed;inset:0;height:100dvh;max-width:none;width:100vw!important;
+  z-index:30;box-sizing:border-box;border:0;background:var(--surface);box-shadow:none
+}
+#shell > #auxAside.reviewExpanded :is(.flowHandle,#close){display:none}
+#auxAside.reviewExpanded .drawerhead{padding-inline:14px;gap:9px}
+#auxAside .drawerhead #dockOrigin:not([hidden]){
+  display:flex;align-items:center;gap:8px;min-width:0;max-width:min(34vw,360px);
+  padding:6px 8px;border-radius:9px;background:none;color:var(--muted);
+  font:450 13px/20px var(--sans);box-shadow:none;border:0
+}
+#dockOrigin span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+#dockOrigin svg{flex:none}
+#dockOrigin span:first-of-type{flex:none;max-width:min(12vw,140px)}
+#dockOrigin:has(span:only-of-type) span:first-of-type{max-width:100%;flex:0 1 auto}
+#auxAside .drawerhead #dockOrigin:hover{background:var(--soft);color:var(--ink)}
+#auxAside.reviewExpanded #expandReview{
+  display:inline-flex;align-items:center;gap:7px;background:var(--soft);
+  height:32px;width:auto;padding:0 12px;white-space:nowrap;border-radius:10px;
+  font:500 13px/18px var(--sans);color:var(--ink)
+}
+#auxAside.reviewExpanded #expandReview:hover{background:var(--line)}
+#auxAside.reviewExpanded :is(#sideNewPane,#sidePagesPane) .dockStart{
+  width:min(100%,640px);margin:clamp(20px,calc(37dvh - 145px),310px) auto 22px;gap:24px
+}
+#auxAside.reviewExpanded .dockSearch{height:51px;padding-inline:19px}
+#auxAside.reviewExpanded .dockActions:not([hidden]){gap:10px}
+#auxAside.reviewExpanded .dockActions button{padding:16px;gap:14px}
+#auxAside.reviewExpanded #sideGitPane .sideGitWrap,
+#auxAside.reviewExpanded #sidePreferencesPane>div{max-width:940px;margin-inline:auto}
+@media(max-width:760px){
+  #auxAside.reviewExpanded .drawerhead{gap:4px;padding-inline:8px}
+  #auxAside.reviewExpanded #expandReview{padding:0 8px}
+  #auxAside.reviewExpanded #expandReview span{display:none}
+  #dockOrigin:has(span+svg+span)>:is(span:first-of-type,svg:nth-child(3)){display:none}
+}
+@media(max-width:460px){
+  #auxAside #dockOrigin span,#dockOrigin svg:not(:first-child){display:none}
+}
+ :is(#sideNewPane,#sidePagesPane){container-type:inline-size}
+.dockStart{width:min(100%,620px);margin:clamp(18px,9vh,100px) auto 8px;display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}
+.dockSearch,.modelSearch,.policyHead,.policyDomain,.policyOptions,.policyName{display:flex;align-items:center;gap:9px;min-width:0}
+.dockSearch{background:var(--surface);border:1px solid var(--soft-line);border-radius:28px;padding:0 16px;height:47px;color:var(--muted);box-shadow:0 3px 14px #31241f0b}
+.dockSearch:focus-within{border-color:var(--line);box-shadow:0 4px 16px #31241f12}
+.dockSearch input,#preferences .modelSearch input.prefsFilter{min-width:0;flex:1;max-width:none;border:0;background:none;font:400 14px/22px var(--sans);padding:0;box-shadow:none;outline:none}
+.dockActions:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+:is(#sideNewPane,#sidePagesPane) .dockActions button{
+  display:flex;flex-direction:column;align-items:flex-start;gap:9px;padding:13px;
+  border:1px solid transparent;box-shadow:none;border-radius:13px;
+  background:color-mix(in srgb,var(--soft) 86%,var(--surface));color:color-mix(in srgb,var(--ink) 58%,var(--muted));
+  font:400 13px/18px var(--sans)
+}
+:is(#sideNewPane,#sidePagesPane) .dockActions .uiIcon{color:var(--muted);stroke-width:1.6}
+:is(#sideNewPane,#sidePagesPane) .dockActions button:enabled:is(:hover,:focus-visible){
+  border-color:var(--line);background:var(--tint);color:var(--accent)
+}
+:is(#sideNewPane,#sidePagesPane) .dockActions button:enabled:is(:hover,:focus-visible) .uiIcon{color:inherit}
+@container(max-width:346px){.dockActions:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dockResults small,#sideSummaryPane .summaryHead{color:var(--muted);font:500 13px/20px var(--sans)}
+ :is(#sideNewPane,#sidePagesPane) .dockResult{width:100%;display:flex;align-items:center;gap:10px;box-shadow:none;border:0;background:none;overflow:hidden;padding:9px;border-radius:8px;text-align:left;color:var(--ink);font:400 13px/20px var(--sans)}
+.dockResults small{display:block;padding:0 9px 8px}
+ :is(#sideNewPane,#sidePagesPane) .dockResult:is(:hover,.chosen),#sideSummaryPane .outputLink:hover{background:var(--soft)}
+#sideSummaryPane{padding:15px 12px}
+#sideSummaryPane .summaryHead{padding:2px 7px 7px}
+#sideSummaryPane .summarySources{margin-top:22px}
+#sideSummaryPane .sideEmptyNote:not(.toolEmpty){margin:5px 8px;color:var(--muted);font-size:12px}
+:is(#sideSummaryPane,#sideTaskPane,.controlActivity,#sidePagesPane,#sideNewPane,#sideGitPane) .toolEmpty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  gap:7px;margin:0;padding:20px 12px 23px;color:var(--muted);font:400 13px/19px var(--sans);
+  overflow-wrap:anywhere;min-width:0
+}
+.toolEmpty>.uiIcon{color:color-mix(in srgb,var(--muted) 76%,transparent);stroke-width:1.55}
+:is(#sideSummaryPane,#sideTaskPane,.controlActivity,#sidePagesPane,#sideNewPane,#sideGitPane) .toolEmpty>span:first-of-type{font:inherit;color:inherit;text-align:inherit}
+.toolEmptyDetail{font:400 12px/18px var(--sans);max-width:28em}
+#sideGitPane .toolEmpty button.gitInitPrimaryBtn{
+  margin:5px 0 0;height:30px;padding:0 13px;border-radius:9px;
+  background:var(--soft);color:var(--ink);font:500 12.5px/18px var(--sans);border:1px solid var(--soft-line);box-shadow:none
+}
+#sideGitPane .toolEmpty button.gitInitPrimaryBtn:enabled:hover{background:var(--tint);color:var(--accent)}
+
+#sideSummaryPane .summaryOption{gap:9px;height:36px;min-width:0}
+#sideSummaryPane .summaryOption>small{margin-left:auto;flex:none;color:var(--muted);font-size:11px}
+#sideSummaryPane .outputLink{width:100%;justify-content:flex-start}
+#sideSummaryPane .summaryFile{flex:1}
+.sourceThumb{height:23px;width:23px;border-radius:5px;object-fit:cover;border:1px solid var(--soft-line)}
+#sideWebPane:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0;padding:8px;gap:7px}
+#sideWebPane .browserAddrInput{flex:1;min-width:0}
+:is(#preferences,#sidePreferencesPane,#projectSettings) #projectPlanner{width:196px;max-width:54%;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#preferences .policyOptions button[aria-pressed=true]:hover{color:var(--accent);background:var(--surface)}
+.dockSurface{flex:1;min-height:0}
+#taskStage #panel>.meta :is(.runState,.deliveryKind){display:inline-flex;align-items:center;gap:6px;background:var(--soft);color:var(--ink);border:0;font:500 12px/18px var(--sans);border-radius:999px;padding:3px 9px;height:24px;min-height:0}
+#taskStage #panel>.meta .deliveryKind:hover{background:var(--tint);color:var(--accent)}
+@container workspace (width > 480px){
+  #outline .row.goalCardRow .criteriaFold{order:6;margin-left:0}
+  #outline .row.goalCardRow:has(.criteriaFold) .goalProgress{margin-left:0}
+}
+#auxAside .appTools{gap:3px}
+#auxAside .appTools button{padding:4px 6px;white-space:nowrap}
+#auxAside .appStatus{flex:1;min-width:64px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#inbox #dispatchOptions:popover-open{display:flex;flex-direction:column}
+#dispatchOptions>:not(.plannerGrid){flex:none}
+#dispatchOptions .plannerGrid{min-height:148px;grid-template-columns:48px minmax(0,1fr)}
+#dispatchOptions .plannerModels .modelList{flex:1;min-height:0;max-height:none}
+#dispatchOptions .plannerHeader,#followupModelMenu .plannerAgentHead{flex:none;padding:1px 2px 7px;gap:7px}
+#followupModelMenu .plannerAgentHead{position:sticky;top:0;z-index:1;background:var(--surface)}
+.plannerModels .modelUnavailable{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:132px;padding:10px;color:var(--muted);font:400 13px/19px var(--sans)}
+.modelUnavailable>.uiIcon{stroke-width:1.6;color:var(--muted)}
+#inbox #dispatchOptions .modelList .modelUnavailable .modelRecovery,#followupModelMenu .modelUnavailable .modelRecovery{
+  display:inline-flex;width:auto;min-height:27px;align-items:center;padding:5px 12px;border-radius:8px;
+  background:var(--soft);color:var(--ink);font:500 12px/17px var(--sans);border:0;box-shadow:none;cursor:pointer
+}
+#inbox #dispatchOptions .modelList .modelUnavailable .modelRecovery:hover,#followupModelMenu .modelUnavailable .modelRecovery:hover{background:var(--tint);color:var(--accent)}
+.accountPicker{display:flex;min-width:0;flex:1}
+:is(.plannerHeader,.plannerAgentHead,.modelMenu>div):has(.accountPicker)>.agentMark{display:none!important}
+.accountPicker .modelAccount,.accountChoices button,.previewActions button{display:flex;align-items:center;gap:8px;min-width:0;width:100%;max-width:100%;min-height:31px;justify-content:flex-start;text-align:left;padding:5px 9px;font:500 13px/20px var(--sans);border:0;background:none;border-radius:7px;box-shadow:none;color:var(--ink)}
+#inbox #dispatchOptions .accountPicker .modelAccount,#followupModelMenu .accountPicker .modelAccount,#agentMention .accountPicker .modelAccount{
+  width:100%;max-width:none;height:35px;gap:8px;padding:0 9px;border:1px solid var(--soft-line);
+  border-radius:10px;color:var(--ink);background:color-mix(in srgb,var(--soft) 55%,var(--surface));transition:background .12s,border-color .12s
+}
+:is(#inbox #dispatchOptions,#followupModelMenu,#agentMention) .accountPicker button.modelAccount:is(:hover,[aria-expanded=true]){
+  background:var(--soft);border-color:var(--line)
+}
+.accountPicker .accountName{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font:500 13px/20px var(--sans);text-align:left;letter-spacing:0}
+.accountPicker .accountRemaining{flex:none;font:600 11.5px/18px var(--sans);font-variant-numeric:tabular-nums;border-radius:6px;padding:0 6px;color:var(--muted);background:var(--soft)}
+.accountPicker .accountRemaining:empty{display:none}
+.accountPicker .accountRemaining[data-level=ok]{color:light-dark(#24724e,#85d2af);background:light-dark(#eaf5ed,#163a2d)}
+.accountPicker .accountRemaining[data-level=warn]{color:light-dark(#905811,#f1c482);background:light-dark(#fff2d9,#43301c)}
+.accountPicker .accountRemaining[data-level=low]{color:light-dark(#ae3d27,#ffb29e);background:light-dark(#fcece7,#482622)}
+.accountPicker .modelAccount>svg:last-child{color:var(--muted);transition:transform .15s}
+.accountPicker .modelAccount[aria-expanded=true]>svg:last-child{transform:rotate(180deg)}
+.accountPicker .accountChoices button[hidden]{display:none!important}
+.accountPicker .modelAccount:disabled{opacity:1;cursor:default}
+.accountPicker .modelAccount:disabled>svg:last-child{display:none}
+.accountChoices button[aria-selected=false] .accountCheck{visibility:hidden}
+#dispatchOptions .accountChoices button .accountCheck{margin:0}
+.accountChoices,.previewActions{position:fixed;inset:auto;margin:0;padding:5px;border:1px solid var(--soft-line);box-shadow:0 7px 28px #21160924;background:var(--surface);border-radius:12px;max-height:min(270px,60vh);max-width:calc(100vw - 16px);overflow:auto;color:var(--ink)}
+.accountChoices{width:max-content;min-width:min(268px,95vw);max-width:min(390px,95vw)}
+.accountPicker .accountChoices button{height:36px;padding:0 9px;gap:8px}
+.accountPicker .accountChoices button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.accountChoices button:hover,.previewActions button:hover{background:var(--soft)}
+:is(#inbox #dispatchOptions,#followupModelMenu,#agentMention) .accountChoices button[aria-selected=true],.modelRow:has(.modelPickBtn:is(.selected,[aria-pressed=true])){background:var(--tint);color:var(--accent)}
+.accountChoices button:focus:not(:focus-visible){outline:0}
+.modelRow{border-radius:8px}
+
+.launchHeader{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+:is(#dispatchOptions,#followupModelMenu) .launchHeader .launchTabs{margin:0;padding:2px;gap:2px}
+:is(#dispatchOptions,#followupModelMenu) .launchHeader .launchTabs:not(.planStrategies){flex:0 0 136px}
+#inbox #dispatchOptions .launchHeader .planStrategies{flex:1 0 204px;padding:0}
+:is(#inbox #dispatchOptions,#followupModelMenu) .launchHeader .launchTabs button{
+  gap:5px;padding:2px 3px;min-height:28px;white-space:nowrap;font-size:12.5px
+}
+:lang(en) .launchHeader .launchTabs:not(.planStrategies) button svg{display:none}
+#inbox #dispatchOptions:lang(en) .planStrategies button{font-size:11px;flex:auto}
+#dispatchOptions .modelList:has(>.modelUnavailable,>.favEmptyState){
+  display:grid;grid-template-rows:minmax(min-content,1fr)
+}
+#followupModelMenu .plannerModels:has(>.modelUnavailable,>.favEmptyState){
+  grid-template-rows:auto minmax(min-content,1fr)
+}
+.plannerModels :is(.modelUnavailable,.favEmptyState){min-height:0;align-content:center;padding:10px}
+:is(#inbox #dispatchOptions .modelList,#followupModelMenu) .modelRow{gap:0;padding-right:3px}
+:is(#inbox #dispatchOptions .modelList,#followupModelMenu) .modelRow :is(.modelExclude,.modelFavBtn,.modelSelection){
+  display:flex;align-items:center;justify-content:center;flex:0 0 26px;width:26px;height:26px;min-height:26px;
+  padding:0;margin:0;border:0;border-radius:6px;background:none;box-shadow:none
+}
+.modelSelection{color:var(--accent);pointer-events:none}
+.modelSelection .ui-check{margin:0;color:currentColor}
+:is(#inbox #dispatchOptions .modelList,#followupModelMenu) .modelRow .modelExclude{color:var(--muted);cursor:pointer}
+:is(#inbox #dispatchOptions .modelList,#followupModelMenu) .modelRow.excludedModel .modelExclude{color:var(--accent)}
+:is(#inbox #dispatchOptions .modelList,#followupModelMenu) .modelRow :is(.modelExclude,.modelFavBtn):hover{
+  background:var(--soft);color:var(--accent)
+}
+.modelRow .modelPickBtn .modelTitle{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.modelRow .modelPickBtn:is(.selected,[aria-pressed=true]){font-weight:500;color:var(--accent)}
+.excludedModels{order:99;margin:6px 0;font-size:12px;color:var(--muted)}
+.excludedModels summary{padding:7px;cursor:pointer}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold{border:1px solid var(--soft-line);background:var(--surface);border-radius:14px;margin-top:18px;padding:0 19px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold>summary{display:flex;align-items:center;justify-content:space-between;padding:16px 0;cursor:pointer;font-weight:500}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold[open]>summary svg:last-child{transform:rotate(180deg)}
+#preferences :is(#prefs-routing,#prefs-project) .prefsRow{min-height:54px;padding:10px 0}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsGroup{box-shadow:0 1px 3px #23191105}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .plainNoteArea{min-height:90px}
+#preferences .modelSearch{padding:11px 0;color:var(--muted);border-bottom:1px solid var(--soft-line)}
+#preferences .modelSearch input.prefsFilter{font-size:13px}
+.modelPolicies{max-height:clamp(260px,39vh,460px);overflow:auto;scrollbar-width:thin;padding:4px 0}
+.policyHead{min-height:43px}
+.policyItem+.policyItem{border-top:1px solid var(--hairline)}
+.policyName,.policyBlock,.policyOptions button{font:500 13px/18px var(--sans);color:var(--ink);border:0;box-shadow:none;background:none;border-radius:7px;padding:6px 8px}
+.policyName{flex:1;text-align:left;padding-left:0}
+.policyName:hover,.policyBlock:hover{color:var(--accent)}
+.policyHead small,.policiesEmpty{color:var(--muted);font-size:12px}
+.policyHead svg,.policyHead small,.policyBlock{flex:none}
+#preferences .policyBlock{font-size:12px;background:var(--soft)}
+#preferences .policyBlock[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+.policyDetail{padding:3px 6px 12px 22px}
+.policyDomain{justify-content:space-between;font-size:13px;flex-wrap:wrap;margin-bottom:5px}
+.policyOptions{padding:3px;gap:1px;background:var(--soft);border-radius:9px}
+#preferences .policyOptions button{font-size:12px;color:var(--muted);padding:4px 12px}
+#preferences .policyOptions button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 4px #23191110}
+.modelNote{flex:1;min-width:0;font-size:12px;padding:7px 10px;border-radius:8px;border:1px solid var(--soft-line)}
+dialog:has(.projectCreator){width:min(490px,calc(100vw - 32px))}
+#modalBody .projectCreator{display:grid;gap:18px;padding:2px 0;grid-template-columns:minmax(0,1fr)}
+#modalBody .projectCreator .formField{margin:0;display:grid;gap:8px;min-width:0}
+.projectCreator .formField:first-child .inputRow{position:relative;display:flex;align-items:center}
+.projectCreator .inputRow>svg{position:absolute;left:14px;color:var(--muted);pointer-events:none}
+#modalBody .projectCreator .formField:first-child input{padding-left:42px;min-height:42px}
+#modalBody .projectSource{display:grid;place-items:center;min-height:86px;padding:12px;gap:6px;border:1px dashed var(--line);border-radius:12px;background:var(--bg);min-width:0}
+#modalBody .projectSource.filled{min-height:48px;border-style:solid;padding:8px 10px}
+#modalBody .projectSource button{display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 12px;box-shadow:none;border:0;background:var(--soft);color:var(--ink);border-radius:9px;font:500 13px/19px var(--sans)}
+#modalBody .projectSource button:hover{background:var(--tint);color:var(--accent)}
+#modalBody .projectSource .clearSource{color:var(--muted);padding:6px;background:transparent}
+.chosenFolder{display:flex;align-items:center;gap:10px;min-width:0;width:100%;color:var(--muted)}
+.chosenFolder span{min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:rtl;text-align:left;font:400 13px/20px var(--sans);color:var(--ink)}
+.projectLocation summary{font:400 12px/18px var(--sans);cursor:pointer;color:var(--muted)}
+.projectLocation[open] summary{margin-bottom:10px}
+#modalBody .projectCreator .modalActions{margin:0;padding:0;justify-content:flex-end}
+#modalBody .projectCreator .primary{min-width:92px}
+
+/* Summary follows the conversation, independently of the tool tabs. */
+#summaryToggle,#compactSummary{display:grid;place-items:center;flex:0 0 31px;width:31px;height:31px;padding:0;border:0;box-shadow:none;color:var(--muted);background:none;border-radius:9px}
+#summaryToggle:is(:hover,[aria-expanded=true]),#compactSummary:hover{background:var(--tint);color:var(--ink)}
+#summaryPanel:not([hidden]){position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;height:100dvh;background:var(--surface);border-left:1px solid var(--soft-line);z-index:4}
+#summaryPanel .flowHandle{position:absolute;left:-4px;inset-block:0;width:9px;cursor:col-resize;z-index:1}
+#summaryPanel .flowHandle:is(:hover,:active,:focus-visible)::before{content:"";position:absolute;left:4px;inset-block:0;width:2px;background:var(--accent)}
+#summaryPanel.floating .flowHandle{display:none}
+.briefTitle{display:flex;align-items:center;gap:8px;padding:13px 17px 8px;min-height:49px}
+.briefTitle strong{margin-right:auto;font:600 15px/22px var(--sans)}
+.briefTitle :is(small,select){font:400 12px/18px var(--sans);color:var(--muted)}
+.briefTitle select{max-width:52%;border:0;background-color:var(--soft);border-radius:8px;padding:5px 8px;box-shadow:none}
+.briefTitle select:disabled{appearance:none;background:none;opacity:1}
+#summaryPanel #sideSummaryPane{min-height:0;overflow:auto;scrollbar-width:thin;padding:10px 12px 22px}
+#summaryPanel .summaryHead .uiMenu{margin-left:auto}
+#summaryPanel .summaryRelated:not(:empty){margin-top:22px}
+#summaryPanel button.summaryOption{width:100%;min-width:0;text-align:left}
+#summaryPanel .briefPath{font-size:11px;color:var(--muted)}
+#summaryPanel .summaryFile>span{flex:1}
+#summaryPanel .summaryFile>small{flex:0 1 auto;max-width:45%}
+#summaryPanel .summarySource>.summaryOption{flex:1}
+#summaryPanel .summaryOption:disabled{opacity:.55}
+#summaryPanel .fixedSource .uiIconButton,#summaryPanel .briefRow>.uiIconButton,.briefRow .uiIconButton[aria-pressed=true]{color:var(--accent)}
+.briefRow{display:flex;align-items:center;gap:3px;min-width:0}
+.briefRow>.summaryOption{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.briefRow>.uiIconButton,.summarySource>.uiIconButton{flex:none}
+@media(min-width:980px){
+  #shell:has(> #summaryPanel:not([hidden])):has(> #auxAside[hidden]){
+    grid-template-columns:var(--sidebar-width) minmax(0,1fr) clamp(320px,var(--summary-width,340px),calc(100% - var(--sidebar-width) - 380px))
+  }
+  #shell.sidebarClosed:has(> #summaryPanel:not([hidden])):has(> #auxAside[hidden]){
+    grid-template-columns:minmax(0,1fr) clamp(320px,var(--summary-width,340px),calc(100% - 380px))
+  }
+  #auxAside #compactSummary{display:none}
+}
+#summaryPanel.floating:not([hidden]){position:fixed;top:53px;right:var(--brief-right,10px);width:min(358px,var(--brief-max,360px));max-height:min(78dvh,660px);height:auto;border-radius:17px;border:1px solid var(--soft-line);box-shadow:0 6px 28px #16100f18,0 1px 3px #16100f07;z-index:15}
+@media(max-width:979px){
+  #summaryPanel:not([hidden]):not(.floating){position:fixed;inset:0 0 0 auto;width:min(100vw,var(--summary-width,340px));box-shadow:-10px 0 32px #0001;z-index:9}
+}
+body:has(:is(#preferences,#usagePage):not([hidden])) #shell :is(#summaryPanel,#auxAside){visibility:hidden}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=reduce]) #summaryPanel:not([hidden]){animation:briefReveal .14s ease-out}
+  @keyframes briefReveal{from{translate:0 -3px}to{opacity:1;translate:0 0}}
+}
+#sideTabBar{min-width:0}
+#auxAside .drawerhead{min-width:0}
+#auxAside #newSideTab{margin-right:auto}
+#auxAside .dockTab.current:has([data-side-tab=new]){min-width:100px}
+#auxAside .dockActions button:disabled{opacity:.48}
+#auxAside .dockResult small{margin-left:auto;padding:0;flex:none;font-size:11px}
+#auxAside .recentHead{display:flex;align-items:center;justify-content:space-between;padding:10px 8px 5px}
+#auxAside .recentHead small{padding:0}
+#auxAside .recentHead button{
+  display:grid;place-items:center;width:26px;height:26px;min-height:0;padding:0;
+  color:var(--muted);border:0;border-radius:7px;background:transparent;box-shadow:none
+}
+#auxAside .recentHead button svg{width:15px;height:15px}
+#auxAside .recentHead button:hover{color:var(--ink);background:var(--soft)}
+#auxAside #sidePreferencesPane{padding:16px;container:quickProject / inline-size}
+#sidePreferencesPane .prefsSectionHead,#sidePreferencesPane .prefsSection>h3:last-of-type,
+#sidePreferencesPane .prefsSection>.prefsGroup:last-child{display:none}
+#sidePreferencesPane #prefs-project>.prefsFold:first-child{margin-top:0}
+#sidePreferencesPane .prefsSection h3{margin:18px 0 7px}
+#sidePreferencesPane .prefsGroup,#sidePreferencesPane .prefsFold{padding-inline:13px;box-shadow:none}
+#sidePreferencesPane .prefsRow{min-height:48px;padding-block:9px;gap:8px}
+#sidePreferencesPane .plainNoteHost textarea{min-height:clamp(128px,22vh,240px);width:100%}
+#sidePreferencesPane .plainNoteFoot{align-items:center;gap:5px;flex-wrap:wrap}
+#sidePreferencesPane .plainNoteActions{margin-left:auto}
+#sidePreferencesPane .prefsRow label{font-size:13px}
+#sidePreferencesPane .prefsRow small{font-size:12px}
+#sidePreferencesPane .sideEmptyNote[hidden]{display:none}
+@container quickProject (max-width:390px){
+  #sidePreferencesPane .prefsRow:not(:has(.prefsSwitch)){align-items:stretch;flex-direction:column;gap:5px}
+  #sidePreferencesPane .prefsRow :is(button:not(.prefsSwitch),select){max-width:100%;width:100%;text-align:left}
+  #sidePreferencesPane .plainNoteHelper{display:none}
+}
+.usageReading{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:8px 0;font-variant-numeric:tabular-nums}
+.usageReading span:first-child{flex:1;min-width:130px;color:var(--muted)}
+
+#sideWebPane .browserChromeBar{min-width:0}
+#sideWebPane .browserChromeBar :is(button,.uiMenu){flex:none}
+#sideWebPane .browserChromeBar .uiPopup button{width:100%}
+#sideWebPane .browserChromeBar .uiPopup{min-width:192px}
+#sideGitPane .gitPrimary{display:flex;align-items:center;border-radius:18px;background:var(--soft);gap:0;margin-left:auto}
+#sideGitPane .gitPrimary:has(.uiMenu) .summaryCommit{padding-right:6px}
+#sideGitPane .gitPrimary>.uiMenu>.uiIconButton{width:25px;height:25px;padding:4px}
+#sideGitPane .summaryCommit + .refreshControl,#sideGitPane .gitPrimary + .refreshControl{margin-left:0}
+#sideGitPane .gitTopBar>.summaryCommit{margin-left:auto}
+dialog.summaryDialog.briefSheet{position:fixed;inset:auto;margin:0;border-radius:14px;box-shadow:0 6px 28px #15100f20;padding:14px;width:min(360px,calc(100vw - 16px));border:1px solid var(--soft-line);max-height:calc(100vh - 18px)}
+dialog.summaryDialog.briefSheet::backdrop{background:transparent;backdrop-filter:none}
+.briefSheet .summaryMark{display:none}
+.briefSheet .summaryHead{float:right}
+.briefSheet h2{font-size:15px;margin:3px 0 8px}
+.briefSheet .summaryCaption{font-size:12px;margin-bottom:11px}
+/* Agent directory and full preference editor */
+#preferences .agentPolicy{width:100%;min-height:52px;padding:8px 10px;gap:12px}
+#preferences .agentPolicy+.agentPolicy{border-top:1px solid var(--hairline);border-radius:0}
+.agentPolicy>.agentMark,.modelEditor h2 .agentMark{width:24px;height:24px;flex:none}
+.agentPolicy .agentMark img,.modelEditor .agentMark img{width:100%;height:100%;object-fit:contain}
+.policyHeading{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.agentPolicy svg:last-child{color:var(--muted);flex:none}
+.agentPolicy small{margin-left:auto;text-align:right}
+.agentPolicy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#preferences .agentPolicy>.agentMark{width:22px;height:22px}
+#preferences .prefsGroup:has(.agentPolicy){padding:5px 6px}
+#preferences .agentPolicy+.agentPolicy{border-radius:9px;border-top-color:transparent}
+#preferences .agentPolicy:active{background:var(--tint)}
+.agentPolicy small,.excludedHint{font:400 12px/18px var(--sans);color:var(--muted)}
+.agentPolicy strong{font-weight:550}
+#preferences .prefsMain:has(.modelEditor:not([hidden])){padding:26px clamp(18px,3vw,56px) 40px}
+#preferences .modelEditor{max-width:1010px;container-type:inline-size}
+#preferences .modelEditor h2{display:flex;align-items:center;gap:12px;margin:15px 0 20px}
+#preferences :is(.modelBack,.modelListBack,.modelReset){font-size:13px;color:var(--muted);padding:6px}
+.modelLayout{display:grid;grid-template-columns:minmax(220px,31%) minmax(0,1fr);border:1px solid var(--soft-line);border-radius:18px;background:var(--surface);box-shadow:0 2px 6px #33221605;min-height:min(540px,70vh)}
+.modelRail{min-width:0;padding:7px 10px;align-self:start;position:sticky;top:0;max-height:calc(100dvh - 50px);display:flex;flex-direction:column}
+#preferences .modelRail .modelSearch{display:grid;grid-template-columns:17px minmax(0,1fr);gap:8px 6px;margin:0 5px 8px;padding:8px 3px 12px}
+#preferences .modelRail #modelFilter{grid-column:1/-1;max-width:none;width:100%;padding:6px 10px;background-color:var(--soft);border:0;border-radius:8px;font-size:12px}
+#preferences .modelPolicies{max-height:calc(100dvh - 245px);min-height:120px}
+#preferences .modelRail button.policyName{width:100%;padding:10px;font-size:13px;justify-content:space-between;gap:7px;border:0;margin:2px 0}
+#preferences .policyName[aria-pressed=true]{background:var(--tint);color:var(--accent);font-weight:550}
+.policyName svg{flex:none}
+.modelInspector{border-left:1px solid var(--soft-line);min-width:0;padding:clamp(16px,3vw,28px)}
+#preferences .modelInspector .modelListBack{display:none}
+.policyHeading strong{font:600 19px/26px var(--sans)}
+.policyInclude,.modelInspector .policyHead{display:flex;align-items:center;justify-content:space-between}
+.policyInclude{padding:20px 0 15px;font-weight:500}
+.modelInspector .policyDetail{padding:12px 0;margin:0 0 16px;border-block:1px solid var(--soft-line)}
+.modelInspector .policyDomain{min-height:37px;margin:2px 0}
+#preferences .modelInspector .policyOptions button{padding:5px 13px}
+#preferences .modelNote{display:block;resize:vertical;min-height:76px;width:100%;box-sizing:border-box;background:var(--paper);padding:11px 13px;border:1px solid var(--soft-line);border-radius:10px;font:400 13px/20px var(--sans);color:var(--ink)}
+#preferences .modelInspector .policyBlock{padding:7px 13px;background:var(--ink);color:var(--surface)}
+#preferences .modelInspector .policyHead{margin-top:7px}
+@container(max-width:625px){
+  .modelLayout{display:block;min-height:0}
+  .modelRail{border:0;position:static}.modelInspector{border:0}
+  .modelLayout:not(.inspecting) .modelInspector,.modelLayout.inspecting .modelRail{display:none}
+  #preferences .modelInspector .modelListBack{display:flex;margin-bottom:12px}
+}
+
+/* In-place results reserve one line for a clean check. */
+#auxAside .appIssues{flex:none;min-width:0;max-height:min(210px,27vh);background:color-mix(in srgb,var(--ok) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--ok) 19%,transparent);border-radius:10px;padding:4px 7px 4px 11px;color:var(--ink);scrollbar-width:thin}
+#auxAside .appIssues.hasIssues{background:var(--tint);border-color:var(--soft-line)}
+.checkHeading{display:flex;align-items:center;gap:8px;min-height:27px}
+.checkHeading>svg{color:var(--ok);flex:none}
+.hasIssues .checkHeading>svg{color:var(--accent)}
+.checkHeading strong{font:500 12.5px/19px var(--sans);margin-right:auto}
+#auxAside .checkHeading button{background:none;flex:none;white-space:nowrap;border-radius:6px}
+#auxAside .checkHeading button:hover{background:var(--surface)}
+#auxAside .checkHeading .uiIconButton{padding:4px;width:24px;height:24px}
+.appIssues ul{margin:3px 0 6px;padding-left:22px;overflow-wrap:anywhere;font:400 12px/1.6 var(--sans)}
+#auxAside .elementPicker[aria-pressed=true]{background:var(--tint);color:var(--accent);font-weight:500}
+#auxAside .appTools button[aria-expanded=true]{background:var(--soft);color:var(--ink)}
+/* Shared settings surfaces, pickers and access controls. */
+#preferences .prefsMain:not(:has(.modelEditor:not([hidden]))){padding:clamp(24px,4.5vh,56px) clamp(18px,5vw,72px) 72px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsSection:not(.modelEditor){max-width:784px}
+
+
+
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsSectionHead h2{font-size:23px;letter-spacing:0}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsSection h3{margin:22px 0 9px;font-size:13px;letter-spacing:0}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsGroup,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold{border:1px solid var(--soft-line);border-radius:15px;padding-inline:18px;box-shadow:0 1px 3px #221c1705}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow{min-height:55px;padding:11px 0;gap:12px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow>div:first-child{min-width:0}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow+.prefsRow{border-color:var(--soft-line)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow label{font-size:13.5px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow small{font-size:12px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold{margin-top:14px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold>summary,:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool>summary{display:flex;align-items:center;justify-content:start;gap:9px;min-height:51px;padding:11px 0;list-style:none;cursor:pointer;font:500 13.5px/20px var(--sans)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold>summary>svg,:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool>summary>svg{color:var(--muted);flex:none}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold>summary>svg:last-child{margin-left:auto}
+:is(#preferences,#sidePreferencesPane,#projectSettings) summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+
+
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow select,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow button:is(#projectAgent,#projectPlanner){width:208px;border:1px solid transparent;background-color:var(--soft);box-shadow:none}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow button#projectPlanner{display:block;padding-right:28px;text-align:left}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow button#projectPlanner,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow button#projectPlanner:hover{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' stroke='%2389837c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");background-position:right 10px center;background-repeat:no-repeat}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool{padding:0;border-top:1px solid var(--soft-line)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool>summary .poolCount{margin-left:auto;padding:3px 9px;font:450 12px/18px var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);background:var(--soft);border-radius:8px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool[open]>summary>svg{transform:rotate(180deg)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool[open]>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:6px;padding:1px 0 15px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool label.projectPoolMember{min-width:0;gap:10px;align-items:center;padding:11px;border-radius:10px;background:var(--paper);border:1px solid transparent;cursor:pointer}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool label:has(input:checked){border-color:var(--soft-line);background:var(--soft)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool label:has(input:disabled){cursor:default}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool label:has(input:enabled):hover{border-color:var(--line)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool .memberName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool .agentMark,:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool .agentMark img{width:17px;height:17px;object-fit:contain;flex:none}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool .memberBadge{display:flex;align-items:center;gap:3px;font-size:11px;flex:none}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input[type=checkbox]{appearance:none;display:grid;place-content:center;flex:none;margin:0;width:17px;height:17px;border:1.5px solid color-mix(in srgb,var(--muted) 55%,transparent);border-radius:5px;background:var(--surface);cursor:pointer;box-shadow:none;padding:0}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input:checked{background:var(--accent);border-color:var(--accent)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input:disabled{background:var(--muted);border-color:var(--muted);cursor:default;opacity:.72}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input:checked::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 1.8px 1.8px;transform:translateY(-1px) rotate(-45deg)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@supports (appearance:base-select){
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select,
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker(select){appearance:base-select}
+  :is(#preferences,#sidePreferencesPane,#projectSettings) select,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow select,:is(#preferences,#sidePreferencesPane,#projectSettings) .modelRail #modelFilter,
+  #summaryPanel .briefTitle select,#auxAside .appTools select{appearance:base-select;align-items:center;gap:7px;justify-content:space-between;padding-right:10px;background-image:none}
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker-icon{content:"";width:6px;height:6px;margin:0 3px 3px 5px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select:open::picker-icon{transform:rotate(225deg);margin-block:3px 0}
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker(select){background:var(--surface);color:var(--ink);border:1px solid var(--soft-line);box-shadow:0 8px 28px #16110b1c;padding:5px;border-radius:12px;margin-block:4px;min-width:anchor-size(width);max-height:min(380px,60vh);scrollbar-width:thin}
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select option{display:flex;align-items:center;gap:14px;min-height:34px;padding:7px 11px;border-radius:7px;font:400 13px/20px var(--sans);color:var(--ink);cursor:pointer}
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) option::checkmark{order:2;margin-left:auto;color:var(--accent)}
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) option:checked{background:var(--tint);color:var(--accent);font-weight:500}
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) option:is(:hover,:focus-visible){background:var(--soft);outline:0}
+}
+@media(max-width:700px){
+  #preferences .prefsMain:not(:has(.modelEditor:not([hidden]))){padding:20px 14px 54px}
+  :is(#preferences,#sidePreferencesPane,#projectSettings) .prefsGroup,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold{padding-inline:13px}
+  :is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow{min-height:48px}
+}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=reduce]) :is(#preferences,#sidePreferencesPane,#projectSettings) summary>svg:last-child{transition:transform .15s ease}
+}
+
+:is(#preferences,#sidePreferencesPane,#projectSettings) .planningAccess:not(.quotaAdvanced){border-top:1px solid var(--soft-line);padding:0}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .planningAccess:not(.quotaAdvanced)>summary{display:flex;align-items:center;justify-content:space-between;min-height:47px;list-style:none;font-size:13px}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .planningAccess:not(.quotaAdvanced)[open]>summary svg{transform:rotate(90deg)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .planningAccess:not(.quotaAdvanced)>summary:hover{color:var(--ink)}
+:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow select:open,:is(#preferences,#sidePreferencesPane,#projectSettings) .modelRail select:open{border-color:var(--line)}
+#summaryPanel .briefTitle select:disabled::picker-icon{display:none}
+
+/* Project-scoped controls use the same surfaces as global preferences. */
+#projectSettings{container:projectPrefs / inline-size;padding:14px 0 48px;font:14px/1.5 var(--sans);color:var(--ink)}
+#projectSettings #prefs-project>.prefsFold:first-child{margin-top:4px}
+#projectSettings #clearProjectRecords{color:var(--warn);background:none;border:0;padding:6px 10px}
+#projectSettings #clearProjectRecords:hover{background:color-mix(in srgb,var(--warn) 8%,transparent)}
+:is(#projectSettings,#sidePreferencesPane) .externalRules:not(:empty){padding-bottom:12px}
+:is(#projectSettings,#sidePreferencesPane) .externalRules pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#projectSettings .planningAccess{margin-top:0}
+#projectSettings .prefsFold,#projectSettings .planningAccess{scroll-margin:18px}
+#projectSettings .prefsRow label{overflow-wrap:anywhere}
+@container projectPrefs (max-width:465px){
+  #projectSettings .prefsRow{gap:8px}
+  #projectSettings :is(.prefsGroup,.prefsFold){padding-inline:12px}
+  #projectSettings .prefsRow :is(#projectPlanner,#projectAgent,select){max-width:57%;font-size:12px}
+  #projectSettings .projectPool[open]>div{grid-template-columns:minmax(0,1fr)}
+}
+:is(#projectSettings,#sidePreferencesPane,#preferences) .prefsFold>summary .plainNoteCount{margin-left:auto;font-size:12px;flex:none}
+:is(#projectSettings,#sidePreferencesPane,#preferences) .prefsFold>summary .plainNoteCount+svg{margin-left:0}
+:is(#projectSettings,#sidePreferencesPane,#preferences) .plainNoteHost{padding-top:0}
+:is(#projectSettings,#sidePreferencesPane,#preferences) .plainNoteArea{min-height:112px;max-height:40vh;field-sizing:content;resize:vertical}
+:is(#projectSettings,#sidePreferencesPane,#preferences) .plainNoteFoot{gap:6px}
+:is(#projectSettings,#sidePreferencesPane,#preferences) .plainNoteHelper{min-width:100px}
+.plainNoteActions[hidden],.plainNoteTop[hidden]{display:none!important}
+#preferences .prefsSectionHead .shortcutResetAll{margin-left:auto}
+#preferences .prefsThemes button:hover{background:none}
+#preferences .prefsThemes button:focus-visible{outline-offset:3px}
+#preferences .prefsThemes button:focus-visible[aria-pressed=true]{outline:1px dashed var(--muted)}
+#sidebar #projectList .sideProject .projectRow{padding-right:30px}
+#sidebar #projectList .sideProject:is(:hover,:focus-within) .projectRow{padding-right:54px}
+#sidebar #projectList .sideProject .projectRow:has(.projectSignals){padding-right:5px}
+#sidebar #projectList .projectMore,
+#sidebar #projectList .sideProjectAddBtn{
+ display:grid;place-items:center;background:transparent;color:var(--muted);padding:0;
+ width:24px;height:24px;min-height:0;flex:none;border:none;border-radius:7px;box-shadow:none;cursor:pointer
+}
+#sidebar #projectList .projectMore{position:absolute;top:50%;right:3px;transform:translateY(-50%);opacity:0}
+#sidebar #projectList .sideProjectAddBtn{position:absolute;top:50%;right:28px;transform:translateY(-50%);opacity:0;transition:opacity .12s ease,background .12s ease,color .12s ease}
+#sidebar #projectList .sideProject:is(:hover,:focus-within) :is(.projectMore,.sideProjectAddBtn),
+#sidebar #projectList .projectMore[aria-expanded=true]{opacity:1}
+/* Use the same trailing slot for notifications and the menu so the title stays put. */
+@media(hover:hover){
+ #sidebar #projectList .sideProject:is(:hover,:focus-within,:has(.projectMore[aria-expanded=true])) .projectSignals{opacity:0}
+}
+@media(hover:none){
+ #sidebar #projectList :is(.projectMore,.sideProjectAddBtn){opacity:1}
+ #sidebar #projectList .sideProject .projectRow:has(.projectSignals){padding-right:56px}
+}
+#sidebar #projectList :is(.projectMore,.sideProjectAddBtn):is(:hover,[aria-expanded=true]){background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+#projectMenu.projectMenu{
+ position:fixed;z-index:200;width:193px;border:1px solid var(--line);background:var(--surface);border-radius:13px;
+ padding:6px;box-shadow:var(--popup-shadow)
+}
+#projectMenu.projectMenu button{
+ display:flex;align-items:center;gap:10px;width:100%;text-align:left;color:var(--ink);
+ background:transparent;border:0;box-shadow:none;border-radius:8px;min-height:34px;
+ font:400 13px/20px var(--sans);padding:7px 10px;cursor:pointer
+}
+#projectMenu.projectMenu button:is(:hover,:focus-visible){background:var(--soft)}
+#projectMenu.projectMenu button:focus:not(:focus-visible){outline:none}
+#projectMenu.projectMenu button:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+#projectMenu.projectMenu button svg{color:var(--muted)}
+#projectMenu.projectMenu button.removeProject svg{color:inherit}
+#projectMenu.projectMenu button.removeProject{margin-top:8px;position:relative;color:var(--warn)}
+#projectMenu.projectMenu button.removeProject:is(:hover,:focus-visible){background:color-mix(in srgb,var(--warn) 10%,transparent)}
+#projectMenu .removeProject:before{position:absolute;content:"";left:9px;right:9px;top:-5px;border-top:1px solid var(--soft-line)}
+#workTabs .taskTab[data-state=settings] .workTabBtn svg{flex:none;color:var(--muted)}
+/* The new-task composer starts with an explicit project destination. */
+#sidebar #sideNew[data-active]{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+body.hubView .workArea{display:flex;flex-direction:column;min-height:100dvh}
+body.hubView .workHeader{flex:none}
+body.hubView .workArea:has(#consoleStage.startingTask) main{padding-block:0;display:flex;flex-direction:column;flex:1;margin-block:0}
+body.hubView #consoleStage.startingTask{display:flex;flex-direction:column;justify-content:center;flex:1;min-height:0;padding-block:24px calc(24px + clamp(0px, min(18dvh, 50dvh - 160px), 192px))}
+body.hubView #consoleStage.startingTask>:is(#starterTitle,#inbox,#controlHub){flex:none}
+#consoleStage.startingTask :is(.workspace,#emptyWorkspace,.pageHeading){display:none!important}
+#consoleStage.startingTask #inbox{width:100%;max-width:var(--project-composer-width,760px);margin:0 auto}
+#consoleStage.startingTask #quick{min-height:68px}
+#inbox #starterTools{padding:0 0 8px}
+#inbox #starterProject{display:inline-flex;max-width:90%;align-items:center;gap:7px;border:0;background:var(--soft);color:var(--ink);border-radius:9px;font:500 13px/20px var(--sans);padding:5px 10px;box-shadow:none}
+#inbox #starterProject svg{color:var(--muted);flex:none}
+#inbox #starterProject span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#inbox #starterProject:is(:hover,[aria-expanded=true]){background:var(--tint)}
+#starterProjects{position:fixed;inset:auto;margin:0;width:min(326px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border:1px solid var(--soft-line);border-radius:15px;box-shadow:var(--popup-shadow);padding:6px;overflow:auto;scrollbar-width:thin}
+#inbox #starterProjects button{display:flex;align-items:center;text-align:left;gap:10px;padding:8px 10px;font:400 13px/1.4 var(--sans);background:none;color:inherit;border:0;width:100%;border-radius:9px;box-shadow:none;height:auto}
+#inbox #starterProjects button:is(:hover,:focus-visible){background:var(--soft)}
+#starterProjects .starterActions{border-top:1px solid var(--soft-line);margin-top:4px;padding-top:4px}
+#starterProjects .starterRows:empty+.starterActions{border:0;margin:0;padding:0}
+#starterProjects .starterRow span{flex:1;min-width:0}
+#starterProjects .starterRow strong,#starterProjects .starterRow small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#starterProjects .starterRow strong{font-weight:500}
+#starterProjects .starterRow small{font-size:11px;color:var(--muted);margin-top:2px;direction:rtl;text-align:left}
+#starterProjects .starterRow[aria-current] svg{color:var(--accent)}
+#starterProjects input{width:100%;border:0;border-bottom:1px solid var(--soft-line);margin-bottom:4px;box-shadow:none;padding:8px 10px;font-size:13px}
+
+.workArea:has(#projectSettings:not([hidden])){height:100dvh;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
+.workArea:has(#projectSettings:not([hidden])) .workHeader{flex:none}
+.workArea:has(#projectSettings:not([hidden])) main{width:100%;max-width:none;min-height:0;flex:1;margin:0;padding:16px 20px 0;overflow-y:auto;scrollbar-gutter:stable}
+#projectSettings .prefsSection{max-width:760px}
+
+#routingLearning .learningStats{color:var(--muted);font-size:12px;line-height:1.6;padding:8px 0 12px}
+#routingLearning .habitList{max-height:clamp(190px,35vh,400px);overflow:auto;scrollbar-width:thin}
+#routingLearning .habitRow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--soft-line)}
+#routingLearning .habitRow>div{min-width:0;flex:1}
+#routingLearning .habitRow span,#routingLearning .habitRow small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:500 13px/20px var(--sans)}
+#routingLearning .habitRow small{font-size:12px;color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+#preferences #routingLearning .habitActions{flex:none;width:auto;min-width:0;max-width:42%;min-height:30px;color:var(--muted);border:0;background-color:transparent;padding:4px 8px}
+#preferences #routingLearning .habitActions:is(:hover,:focus,:open){background-color:var(--soft);color:var(--ink)}
+#routingLearning .habitList+.prefsRow{border-top:1px solid var(--soft-line)}
+
+#sideGitPane .gitTopBar .hasConflict{color:var(--warn,#b5472d)}
+#sideGitPane .sideGitWrap{gap:14px}
+#sideGitPane .summaryChanges{min-width:0;container-type:inline-size}
+#sideGitPane .summaryChangesList{margin-top:3px;scrollbar-width:thin}
+#sideGitPane :is(.gitChangedRow,.gitBranchToggle){
+  display:flex;align-items:center;gap:9px;height:33px;padding:0 9px;font:400 13px/20px var(--sans)
+}
+#sideGitPane :is(.gitChangedRow,.gitBranchToggle)>svg{width:16px;height:16px;margin:0;flex:none}
+#sideGitPane .gitFilePath{min-width:0;font:inherit;margin:0;padding:0;flex:0 1 auto}
+#sideGitPane .gitFileDir{flex:1 3 auto}
+.gitLines{display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto;white-space:nowrap;font:500 12.5px/20px var(--sans);font-variant-numeric:tabular-nums;color:var(--muted)}
+.gitLines span:first-child{color:light-dark(#12803e,#72d795)}
+.gitLines span:nth-child(2){color:light-dark(#ca3733,#ff8683)}
+#sideGitPane .gitState+.gitLines{margin-left:0}
+#sideGitPane .gitHistory{border-top:1px solid var(--soft-line);padding-top:10px;gap:3px}
+#sideGitPane .gitHistoryToggle{padding-left:9px;gap:9px;color:var(--muted)}
+#sideGitPane .gitHistoryToggle svg{width:16px;height:16px}
+#sideGitPane .gitCommitRow{padding:6px 9px;gap:9px}
+#sideGitPane .gitCommitRow .gitHashPill{font:400 11.5px/18px var(--mono);background:none;border:0;padding:0;color:var(--muted)}
+@container (max-width:295px){
+  #sideGitPane :is(.gitFileDir,.gitBranchToggle small,.gitState:has(+.gitLines)){display:none}
+  #sideGitPane .gitLines{margin-left:auto;font-size:12px;gap:4px}
+}

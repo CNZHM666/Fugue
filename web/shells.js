@@ -31,7 +31,7 @@ export function shells({el,btn,project,task,report}){
     available=ok?id:null
     isolate.hidden=!ok
   }
-  tabs.append(list,action('新建项目终端','plus',()=>start()),isolate,clear)
+  tabs.append(list,action('新建终端','plus',()=>start()),isolate,clear)
   pane.append(tabs,bodies)
   const theme=()=>getComputedStyle(document.documentElement).colorScheme==='dark'||(document.documentElement.dataset.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches)
     ?{background:'#191a1d',foreground:'#e9e7e4',cursor:'#eeeeee'}:{background:'#fffcf9',foreground:'#312e2a',cursor:'#3b3530',blue:'#2553a0',yellow:'#926019',green:'#167042',cyan:'#106478',brightWhite:'#555555',white:'#474747'}

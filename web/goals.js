@@ -2,7 +2,7 @@ import {pickPlanAttachment} from '/materials.js'
 import { icon,runAction } from '/ui.js'
 import {localDraft} from '/local-draft.mjs'
 import {readIntent,requiresReview,differentReviewer} from '/intent.mjs'
-import { describe,compareRoutes,modes,observedCost,plannedDemand,forecast,deliveryClass } from '/routing.mjs'
+import { modelExcluded,describe,compareRoutes,modes,observedCost,plannedDemand,forecast,deliveryClass } from '/routing.mjs'
 import { agentSummary, assignmentInfo, mark } from '/agents.js'
 import {
   normalizeDraftSteps,
@@ -16,6 +16,8 @@ import {
 } from '/draft-graph.js'
 
 export {explicitPlan} from '/launch.js'
+
+import { selectionSource } from '/learning.mjs'
 
 function label(token) {
   const [agent, spec] = String(token || '').slice(1).split(':')
@@ -93,7 +95,7 @@ export function goalPlanner({
   chooseLocal,
   openRun,
   clear,
-  launchAuto,planning,grant,refreshComposer, pickModel, openReference, openFile, openMention,closeMention,mentionKey,getReference,modal,
+  converse,launchAuto,planning,grant,refreshComposer, pickModel, openReference, openFile, openMention,closeMention,mentionKey,getReference,modal,
 }) {
   const desk = document.querySelector('#planDesk')
   const home=desk.parentNode,after=document.querySelector('#revisionDesk')
@@ -139,35 +141,12 @@ export function goalPlanner({
     explicit,
     fixed = false,
     files,
-    planner,
+    planner,plannerPicked,
+    discussionId,discussionThrough,
     modeKind = '',
   }) {
     const state = current(),
       { root, agents, reviewAgents } = state
-    if (explicit?.ready && !saved && !parent) {
-      await notebook.flush()
-      const local = await chooseLocal(root)
-      if (current().root !== root) return
-      const units = normalizeDraftSteps(explicit.steps)
-      units.forEach((step,i)=>{if(i)step.hint.needs=[unitId(units[i-1])]})
-      const steps = buildSubmitSteps(units, s => ({token:s.assignment}))
-      const out = await api('workflow', {
-        root, op:'goal', usageId:crypto.randomUUID(), title:explicit.title, originalRequest:title, assignment, steps,
-        reference, files:files?.id, parallel:false, smart:false, retry:modeKind!=='plan',
-        modeKind:modeKind||undefined, readOnly:modeKind==='plan'||readIntent(title)?true:undefined,
-        acceptance:['核对目标要求，列出实际结果和未验证项'], revision:current().plan.revision,
-      })
-      if (current().root === root && quick) clear()
-      try {
-        const result = await api('auto',{root,submittedAt,lines:[out.line],revision:out.revision,...local})
-        await sync()
-        if(current().root===root)await openRun(result.id)
-      } catch(error) {
-        await sync().catch(report)
-        report(Error('任务已创建。'+error.message))
-      }
-      return
-    }
     if(planning(root))return report('当前项目正在自动规划')
     if(!saved&&session?.root===root&&!session.busy?.())await open.leave()
     if (!saved && session?.root === root) {
@@ -185,12 +164,22 @@ export function goalPlanner({
       step.hint = { taskId, title, sharedTitle, markdown, needs, items, workItems, role, dependsOn, area, independent, locations, history, level, domain }
     }
     const orphaned = saved && stale(assignment)
-    if (orphaned) assignment = '@' + agents[0]
-    const provider = assignment.slice(1).split(':')[0]
+    const staleExecution=saved?.executionAccount&&!agents.includes(saved.executionAccount)
+    if(orphaned||staleExecution){
+      const cfg=state.scheduling
+      const linked=cfg.inheritAccount!==false&&cfg.planner?.split(':')[0]==='@'+cfg.plannerOwner&&cfg.plannerOwner
+      const replacement=orphaned?(linked||state.routingOwner):assignment.slice(1).split(':')[0]
+      if(!agents.includes(replacement))throw Error('原账号已移除，请在当前项目中选择可用模型。')
+      if(!confirm('草稿原账号已移除。使用「'+agentSummary(replacement)+'」重新分配自动步骤？手动指定的步骤仍需单独确认。'))return
+      if(orphaned)saved.assignment=assignment='@'+replacement
+      if(staleExecution)delete saved.executionAccount
+      for(const s of saved.steps)if(!s.assignment)clearModel(s)
+    }
+    let provider = assignment.slice(1).split(':')[0]
     let canPlan = reviewAgents.includes(provider),
       resources = []
     const parsed = parseList(title || '', agents)
-    const manual = !!explicit || !!parsed.title || /(?:^|\n)\s*[-*] \[.\]/.test(title || '')
+    const manual = !discussionId&&(!!explicit || !!parsed.title || /(?:^|\n)\s*[-*] \[.\]/.test(title || ''))
     const initialSteps = explicit ? normalizeDraftSteps(explicit.steps) : initial?.length
       ? normalizeDraftSteps(initial.map((s) => ({ title: s, depth: 0, assignment: '' })))
       : manual
@@ -199,6 +188,7 @@ export function goalPlanner({
           ? parsed.steps.slice(1)
           : normalizeDraftSteps([{ title: title || '', depth: 0, assignment: '' }])
     if(explicit) initialSteps.forEach((step,i)=>{
+      if(step.assignment)step.hint.choice='explicit'
       if(i)step.hint.needs=[unitId(initialSteps[i-1])]
     })
     if(initial&&reference)initialSteps.forEach((step,i)=>{
@@ -213,7 +203,8 @@ export function goalPlanner({
       parent,
       reference,
       files,
-      plannerChoice: planner,
+      plannerChoice: planner,plannerPicked,
+      discussionId,discussionThrough,
       modeKind: modeKind || '',
       readOnly: modeKind === 'plan' ? true : undefined,
       auto: explicit && !explicit.ready ? true : !fixed && !assignment.includes(':'),
@@ -232,10 +223,11 @@ export function goalPlanner({
     d.steps = normalizeDraftSteps(d.steps)
     if(saved&&d.steps.some(s=>!s.skip&&s.title.trim()))d.steps=runnableSteps(d.steps)
     if (saved) {
-      if (orphaned) {
-        d.assignment = assignment
-        d.auto = true
-        for (const s of d.steps) if (!s.assignment) clearModel(s)
+      const cfg=state.scheduling
+      if(d.auto&&cfg.planner&&agents.includes(cfg.plannerOwner)&&cfg.inheritAccount!==false&&cfg.planner===d.plannerChoice&&cfg.plannerOwner!==provider){
+        d.assignment=assignment='@'+cfg.plannerOwner
+        provider=cfg.plannerOwner
+        for(const s of d.steps)if(!s.assignment)clearModel(s)
       }
       if (stale(d.plannerChoice)) d.plannerChoice = ''
       if (stale(d.reviewer) || stale(d.review?.token)) {
@@ -258,14 +250,19 @@ export function goalPlanner({
 
     d.originalRequest??=title||d.title
     if(readIntent(d.originalRequest))d.readOnly=true
-    const inline=d.auto&&localDraft({...d,files:d.files?.id})
-    if(quick && !saved && !manual && !initial && !parent && !origin && d.auto &&
+    const inline=!d.discussionId&&d.auto&&localDraft({...d,files:d.files?.id})
+    if(!d.discussionId && quick && !saved && !manual && !initial && !parent && !origin && d.auto &&
        (inline||d.plannerChoice) && (state.scheduling.autoExecute || d.modeKind==='plan')){
       const local=await chooseLocal(root)
       if(current().root!==root)return
       const refine=String(title).includes('\n')?{steps:summarizeDraftForRefine(d),acceptance:d.checks.join('；')}:undefined
       return launchAuto({root,draft:d,revision:state.plan.revision,...local,refine,
         language:document.documentElement.lang},clear)
+    }
+    if(!d.parent){
+      const ok=await converse(d,{saved:!!saved,quick,manual:manual||!!initial||!!origin})
+      if(ok&&saved&&!d.pendingId)await write(root,null)
+      return
     }
     const {Editor,Markdown,StarterKit}=await import('/plan-kit.js')
     if(current().root!==root)return
@@ -335,6 +332,17 @@ export function goalPlanner({
       update()
     }
     session.persist = persist
+    session.linkDiscussion=async (id,through)=>{
+      if(!active()||busy)return
+      d.discussionId=id
+      d.discussionThrough=through
+      await persist()
+    }
+    session.refine=async (instruction,id,planner)=>{
+      if(!active()||busy||checkingAccounts)throw Error('请等待当前规划完成。')
+      if(!canPlan&&!(d.auto&&planner))throw Error('当前草稿不支持模型规划。')
+      await generate(false,instruction,{id,planner})
+    }
     let leaving, saveWhenReady=false
     function leave(commit=false){
       if(leaving)return leaving
@@ -435,7 +443,8 @@ export function goalPlanner({
           if(unit.assignment||unit.skip||!unit.hint?.token)continue
           const {exclusions}=compare(unit)
           const id=unit.hint.token.split('~')[0]
-          if(exclusions.has(id)&&!['仅作备用','优先明确型号','复杂任务优先能力匹配'].includes(exclusions.get(id)))clearModel(unit)
+          if(routeAccount()&&id.split(':')[0]!=='@'+routeAccount())clearModel(unit)
+          else if(exclusions.has(id)&&!['仅作备用','优先明确型号','复杂任务优先能力匹配'].includes(exclusions.get(id)))clearModel(unit)
         }
         reserve = result.settings.reserve || 0
         d.pool = resources.map((r) => r.agent)
@@ -515,8 +524,19 @@ export function goalPlanner({
       modal('重新规划',original,prompt,controls)
     },'planMenuBtn')
     let expandedGoal=false
+    let undoDraft
+    const undoAdjustment=btn('撤销上次调整',async()=>{
+      if(!active()||busy||!undoDraft)return
+      if(undoDraft.after!==JSON.stringify(d)&&!confirm('草稿又有更改，恢复调整前的版本会覆盖这些更改。继续吗？'))return
+      restoreDraft(undoDraft.before)
+      undoDraft=null
+      undoAdjustment.hidden=true
+      menu.open=false
+      await persist()
+    },'planMenuBtn')
+    undoAdjustment.hidden=true
     const menuItems=el('div','','planMenuItems')
-    menuItems.append(replanItem,discard)
+    menuItems.append(replanItem,undoAdjustment,discard)
     menu.append(menuItems)
     menuItems.onclick = (e) => {
       if (e.target.closest('button')) menu.open = false
@@ -633,6 +653,13 @@ export function goalPlanner({
       }
     })
 
+    function routeAccount(){
+      if(d.executionAccount)return d.executionAccount
+      return following()?provider:''
+    }
+    function following(){
+      return d.auto&&d.plannerChoice&&d.plannerChoice===state.scheduling.planner&&state.scheduling.inheritAccount!==false&&d.plannerChoice.split(':')[0]==='@'+provider
+    }
     function compare(item,review=false,prior='',units=[]){
       const title=review?'独立验收':item.hint?.suggested?item.title:[item.title,...unitWorkItems(item)].join(' ')
       const hint=review?{title,level:d.review?.level||'medium',domain:'test'}:item.hint
@@ -643,13 +670,18 @@ export function goalPlanner({
       const delivery=!units.length&&!readOnly&&deliveryClass(title,info.domain,info.level,work.length,checking,!!d.planIds?.length)
       const excludeModels=review&&differentReviewer(d.originalRequest)?['',...units.map(u=>assignmentInfo(u.token?.split(':')[1]||'').model)]:[]
       const suggested=review?d.review?.suggested:item.hint?.suggested
-      return compareRoutes({title,hint,readOnly,review,delivery,excludeModels,suggested,demand:plannedDemand(units,resources),
+      return compareRoutes({title,subject:review?d.originalRequest||d.title:undefined,hint,readOnly,review,delivery,excludeModels,suggested,demand:plannedDemand(units,resources),
         referenceModel:d.reference?.ids?.length===1?d.reference.model:undefined,vision:!!d.files?.vision},
-        resources,state.scheduling,d.mode,!review&&suggested?'':prior)
+        routeAccount()?resources.filter(r=>r.agent===routeAccount()):resources,state.scheduling,d.mode,!review&&suggested?'':prior)
     }
     function recommended(item) {
       if(!d.auto||item.assignment)return null
-      if(item.hint?.token)return item.hint
+      if(item.hint?.token){
+        const [prefix,spec]=item.hint.token.split(/:(.*)/s)
+        const resource=resources.find(r=>r.agent===prefix.slice(1))
+        if(resource&&(!routeAccount()||resource.agent===routeAccount())&&
+           !modelExcluded(state.scheduling,resource.protocol,assignmentInfo(spec).model))return item.hint
+      }
       if(!resources.length)return null
       return compare(item).ranked[0]
     }
@@ -665,7 +697,7 @@ export function goalPlanner({
           const {ranked}=compare(u,false,prior,units)
           const pick=ranked[0]
           const backup=ranked.find(c=>c!==pick&&c.model&&observedCost(resources.find(r=>r.agent===c.agent)?.stats,c.agent,c.model).cost!=='高')
-          if(pick)Object.assign(u.hint,{token:pick.token,reason:pick.reason,level:pick.level,domain:pick.domain,
+          if(pick)Object.assign(u.hint,{token:pick.token,habit:!!pick.habit,reason:pick.reason,level:pick.level,domain:pick.domain,
             recommendedEffort:pick.effort,backup:backup?.token,backupReason:backup?'本次策略的备用候选':undefined})
         }
         prior=tokenFor(u)||''
@@ -674,7 +706,7 @@ export function goalPlanner({
       if(!d.reviewChosen&&!d.readOnly&&(d.review?.token||d.reviewRequired||requiresReview(d.originalRequest))){
         const pick=compare({},true,prior,units).ranked[0]
         d.reviewRequired=true
-        d.review=pick?{token:pick.token,reason:pick.reason,level:pick.level}:undefined
+        d.review=pick?{token:pick.token,habit:!!pick.habit,reason:pick.reason,level:pick.level}:undefined
       }
       policyChanges=units.flatMap((u,i)=>u.token&&before[i]&&u.token!==before[i]?
         ['步骤 '+(i+1)+' · '+label(before[i])+' → '+label(u.token)]:[])
@@ -693,7 +725,7 @@ export function goalPlanner({
       clearModel(unit)
       Object.assign(unit.hint,info)
       const pick=recommended(unit)
-      if(pick)Object.assign(unit.hint,{token:pick.token,reason:pick.reason,recommendedEffort:pick.effort})
+      if(pick)Object.assign(unit.hint,{token:pick.token,habit:!!pick.habit,reason:pick.reason,recommendedEffort:pick.effort})
       const picker=panes.get(unit)?.picker
       if(picker)setPickerDisplay(picker,pick?.token||'','选择模型',false)
     }
@@ -724,6 +756,7 @@ export function goalPlanner({
         if(range)editor.commands.deleteRange(range)
         const tail=editor.state.selection.$from
         if(range&&(!unit.title||!unit.hint.sharedTitle&&tail.index(0)===0&&tail.parentOffset===0)){
+          unit.hint.choice='explicit'
           unit.assignment=token
           render()
           panes.get(unit)?.commands.focus('start')
@@ -736,6 +769,7 @@ export function goalPlanner({
         const extra=addUnit(d.steps,prev,{assignment:token,needs:[prev]})
         const added=extra.steps.find(x=>unitId(x)===extra.taskId)
         added.permission=unit.permission
+        added.hint.choice='explicit'
         added.hint.separate=true
         for(const s of extra.steps)if(s!==added)s.hint.needs=s.hint.needs.map(id=>id===prev?extra.taskId:id)
         d.steps=extra.steps
@@ -811,19 +845,21 @@ export function goalPlanner({
           allowedAgents:d.readOnly||inherited==='readonly'||first.permission==='readonly'?reviewAgents:null,
           onSelect:val=>{
             if(!active()||busy)return
-            const prevTok=tokenFor(first)
-            if(val&&prevTok&&val!==prevTok){
-              api('routing-override',{
-                fromToken:prevTok,
-                toToken:val,
-                title:first.title||d.title||'',
-                domain:first.hint?.domain,
-                level:first.hint?.level,
-                review:false,
-              }).catch(()=>{})
-            }
             policyChanges=[]
-            for(const u of members)u.assignment=val
+            for(const u of members){
+              u.hint.beforeChoice??=tokenFor(u)||''
+              u.hint.choice=selectionSource(u.hint.beforeChoice,val,state.profiles)
+              u.assignment=val
+            }
+            if(d.auto&&first===units[0]&&units.length>members.length){
+              const next=val?val.slice(1).split(':')[0]:''
+              const prev=routeAccount()
+              d.executionAccount=next
+              if(routeAccount()!==prev){
+                rerank(d.mode)
+                return
+              }
+            }
             setPickerDisplay(picker,tokenFor(first),'选择模型',!!val)
             changed()
           }
@@ -994,7 +1030,7 @@ export function goalPlanner({
             inspect(stage,token,unit)
             units.push({token,level:pick?.level||unit.hint?.level})
             const factors=(pick?.reason||'').split(' · ').filter(x=>x&&!x.startsWith('思考强度'))
-            const key=factors.slice(1).find(x=>/沿用|复用|优先账号|偏好模型|备用账号|每次交付|历史每次|优先消化|保护周/.test(x))
+            const key=factors.slice(1).find(x=>/同类任务|同系列|沿用|复用|优先账号|偏好模型|备用账号|每次交付|历史每次|优先消化|保护周/.test(x))
             addRoute(stage,token,effort,unit.assignment?'手动指定':[factors[0],key||factors.find(x=>x.startsWith('剩余'))].filter(Boolean).join(' · '),need)
           }
           if(review){
@@ -1064,11 +1100,22 @@ export function goalPlanner({
       changed()
     }
 
-    async function generate(first, instruction = '') {
+    function restoreDraft(snapshot){
+      for(const key of Object.keys(d))delete d[key]
+      Object.assign(d,snapshot)
+      drawRefs()
+      render()
+    }
+    async function generate(first, instruction = '', fromDiscussion=false) {
       if (busy || !active()) return
       busy = true
       pushPlanStatus(first ? (d.reference ? '正在复用历史成果并梳理需求' : '正在理解需求') : '正在调整任务结构')
       note.textContent = ''
+      const previous=first?null:structuredClone(d)
+      if(fromDiscussion){
+        d.discussionId=fromDiscussion.id
+        if(d.auto&&fromDiscussion.planner)d.plannerChoice=fromDiscussion.planner
+      }
       update()
       try {
         await notebook.flush()
@@ -1076,6 +1123,7 @@ export function goalPlanner({
         const result = await api('workflow', {
           root,
           op: 'outline-goal',originalRequest:d.originalRequest,initialDraft:first,localOnly:first&&!!inline,
+          discussionId:d.discussionId,discussionThrough:d.discussionThrough,
           usageId: d.usageId,
           language: document.documentElement.lang,
           smart: d.auto,
@@ -1083,7 +1131,7 @@ export function goalPlanner({
           modeKind: d.modeKind || undefined,
           locks: d.steps.filter((s) => s.assignment).map((s) => [s.title, s.assignment]),
           mode: d.auto ? d.mode : null,
-          pool: d.pool,
+          pool: d.pool,executionAccount:d.executionAccount,
           title: d.title,
           assignment,
           origin: d.origin,
@@ -1108,6 +1156,9 @@ export function goalPlanner({
           d.reviewRequired = result.reviewRequired===true
           policyChanges=[]
           if (!d.reviewChosen) d.reviewer = ''
+          if(first&&d.discussionId&&result.label){
+            d.title=result.label.replace(/[\r\n]+/g,' ').trim()||d.title
+          }
           d.caption = { title: d.title, label: result.label }
         }
         if (result.planId && !result.local) (d.planIds ??= []).push(result.planId)
@@ -1145,9 +1196,15 @@ export function goalPlanner({
         note.textContent = ''
         render()
         await persist()
+        if(previous&&active()){
+          undoDraft={before:previous,after:JSON.stringify(d)}
+          undoAdjustment.hidden=false
+        }
 
       } catch (e) {
+        if(previous&&active())restoreDraft(previous)
         note.textContent = e.message + ' 可直接编辑草稿。'
+        if(fromDiscussion)throw e
       } finally {
         preparing = false
         busy = false
@@ -1190,15 +1247,16 @@ export function goalPlanner({
         }) : await api('workflow', {
           root,
           op: 'goal', pendingId:d.pendingId,stamp:d.stamp,originalRequest:d.originalRequest,reviewChosen:d.reviewChosen,reviewRequired:d.reviewRequired,
+          discussionId:d.discussionId,
           smart,
           readOnly: d.readOnly,
-          review: d.review,planner:d.plannerChoice,
+          review: d.review,planner:d.plannerChoice,plannerPicked:d.plannerPicked,
           modeKind: d.modeKind || undefined,
           label: d.caption?.title === d.title ? d.caption.label : undefined,
           usageId: d.usageId,
           planIds: d.planIds,
           mode: d.auto ? d.mode : null,
-          pool: d.pool,
+          pool: d.pool,executionAccount:d.executionAccount,
           parallel: isParallelOn,
           conductor: !!d.conductor,
           autoReview: false,
@@ -1307,19 +1365,23 @@ export function goalPlanner({
   open.status = (projectRoot, text) => {
     if (session?.root === projectRoot) session.setStatus?.(text)
   }
+  open.currentDraft=()=>session?.root===current()?.root&&session?.box?.isConnected&&!session.d.parent?session:null
   open.leave = async (save=false) => { await session?.leave?.(save) }
   open.flush = async () => {
     await open.leave()
     await writing
   }
-  open.restore = async (root) => {
+  open.readDraft = async root=>{
+    await writing.catch(()=>{})
+    return api('goal-draft',{root})
+  }
+  open.restore = async (root,prepared) => {
     if (session?.root === root) return
     session?.persist?.()
     unmount()
     session = null
     if (!root || planning(root)) return
-    await writing.catch(() => {})
-    const { draft } = await api('goal-draft', { root })
+    const { draft } = prepared || await open.readDraft(root)
     if (current().root === root && !session) await resume(root, draft)
   }
   return open
