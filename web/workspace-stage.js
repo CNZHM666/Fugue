@@ -365,18 +365,18 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
   function paintButton() {
     const targets = document.querySelectorAll('.quotaRingBtn')
     if (!targets.length) return
-    const agent = activeAgent()
-    const current = resources.find((r) => r.agent === agent)
-    const pct = worstRemaining(current)
-    const state = quotaState(pct)
-    const name = agent ? agentLabel(agent) : 'CLI'
-    const email = accountIdentity(current)
-    const who = email ? `${name} (${email})` : name
-    const title =
-      pct != null
-        ? `${who} · 最低剩余 ${Math.round(pct)}%（点击查看与切换账号）`
-        : `${who} 额度（点击查看与切换账号）`
     for (const btnEl of targets) {
+      const agent = activeAgent(btnEl)
+      const current = resources.find((r) => r.agent === agent)
+      const pct = worstRemaining(current)
+      const state = quotaState(pct)
+      const name = agent ? agentLabel(agent) : 'CLI'
+      const email = accountIdentity(current)
+      const who = email ? `${name} (${email})` : name
+      const title =
+        pct != null
+          ? `${who} · 最低剩余 ${Math.round(pct)}%（点击查看与切换账号）`
+          : `${who} 额度（点击查看与切换账号）`
       btnEl.dataset.state = state
       btnEl.replaceChildren(ringSvg(pct, state))
       btnEl.title = title

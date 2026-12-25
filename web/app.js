@@ -2079,6 +2079,7 @@ const control=controlHub({$,el,btn,icon,api,sync,report,current:()=>state,
   },
   pickModel:openUnifiedModelPicker,mark,assignmentTitle,
   onCreateProject:item=>createProjectDialog(item),
+  onModelChange:()=>quotaRing?.paint(),
   enter:async (dir,id)=>{await switchTo(dir);if(root!==dir)return;if(id)await openRun(id);else if(state.planning)switchWorkTab(state.planning.id)},
   onTheme:theme=>settings.renderTheme(theme),
   active:()=>!!starter?.computer})
@@ -2118,6 +2119,8 @@ function paintStarter(){
   $('#hubTasksToggle').hidden=!computer
   if(!computer&&$('#hubTasksToggle').getAttribute('aria-expanded')==='true')sideGit.summary.close()
   control.show(computer)
+  renderRulesBadge()
+  quotaRing?.paint()
   if(open){
     renderGreeting($('#starterTitle'))
     $('#computerScope').replaceChildren(icon('monitor',15),el('span','此计算机'))
@@ -2767,7 +2770,12 @@ function quickAnalysis(text){
   return !directMode()&&!composerMode&&!taskRefs.length&&!uploads.items.length&&!uploads.refs.length&&
     !revision.active()&&!selectedLines.length&&simpleAnalysis(text)&&state?.reviewAgents?.includes(composerAgent())
 }
-const willPlan = text => (!directMode() && !!composerMode) || (!quickAnalysis(text)&&launchMode(state?.scheduling,text,directMode())==='plan')
+function effectiveScheduling() {
+  const draft = activeDraftTask();
+  if (!draft) return state?.scheduling;
+  return { ...(state?.scheduling || {}), launchMode: draft.launchMode || 'plan' };
+}
+const willPlan = text => (!directMode() && !!composerMode) || (!quickAnalysis(text)&&launchMode(effectiveScheduling(),text,directMode())==='plan')
 function requestedRange(value){
   if (starter || directMode() || revision.active())return
   const m=/^(?:请|帮我)?(?:只|仅)?(?:运行|执行)(前|第)([一二两三四五六七八九十]|\d{1,2})(?:项|个任务|步)[。！]?$/.exec(value)
@@ -2918,39 +2926,48 @@ let composerAssignment = "";
 function renderRulesBadge() {
   const badge = $("#rulesBadge");
   if (!badge) return;
+  const isHub = !!starter?.computer;
   const ov = state?.memoryOverview;
-  const rules = state?.projectRules || [];
-  const convText = state?.projectConventions?.text || "";
+  const rules = isHub ? [] : (state?.projectRules || []);
+  const convText = isHub ? "" : (state?.projectConventions?.text || "");
   const userChars = ov?.userPreferences?.usedChars || state?.userPreferences?.text?.length || 0;
-  const episodicCount = ov?.episodic?.total || 0;
+  const episodicCount = isHub ? 0 : (ov?.episodic?.total || 0);
   const activeCount = (userChars ? 1 : 0) + (convText.trim() ? 1 : 0) + rules.filter(r => r.name !== 'FUGUE.md' && r.name !== '本地项目说明').length;
   badge.hidden = !activeCount && !episodicCount;
   if (badge.hidden) return;
-  const truncated = !!(ov?.ruleBudget?.anyTruncated || ov?.projectInstructions?.truncated || ov?.userPreferences?.truncated);
-  badge.replaceChildren(icon("criteria", 12), el("span", `已生效 ${activeCount} 项说明` + (truncated ? ' · 截断' : '')));
-  badge.title = "查看本次实际生效的说明、字符预算与自动记忆索引";
+  const truncated = isHub
+    ? !!ov?.userPreferences?.truncated
+    : !!(ov?.ruleBudget?.anyTruncated || ov?.projectInstructions?.truncated || ov?.userPreferences?.truncated);
+  badge.replaceChildren(
+    icon("criteria", 12),
+    el("span", (isHub ? "已生效个人说明" : `已生效 ${activeCount} 项说明`) + (truncated ? ' · 截断' : '')),
+  );
+  badge.title = isHub ? "查看全局个人说明与字符预算" : "查看本次实际生效的说明、字符预算与自动记忆索引";
   badge.onclick = () => {
     const pop = $("#rulesPopover");
-    if (!pop) return openProjectSettings('instructions').catch(report);
+    if (!pop) return (isHub ? preferences(true, 'preferences') : openProjectSettings('instructions').catch(report));
     if (pop.matches(':popover-open')) return pop.hidePopover();
-    pop.replaceChildren(el('strong', '当前生效说明与记忆'));
+    pop.replaceChildren(el('strong', isHub ? '全局个人说明' : '当前生效说明与记忆'));
     const addRow = (title, meta, warn = false) => {
       const row = el('div', '', 'rulesPopRow');
       row.append(el('span', title), el('small', meta, warn ? 'memBudgetPill warn' : 'memBudgetPill'));
       pop.append(row);
     };
     addRow('个人说明（全局）', userChars ? `${userChars}/${ov?.userPreferences?.budget || 2000} 字` : '未设置', !!ov?.userPreferences?.truncated);
-    const storageLabel = state?.projectConventions?.storage === 'local' ? '项目说明（仅本机）' : '项目说明（FUGUE.md）';
-    addRow(storageLabel, convText.trim() ? `${convText.length}/${ov?.projectInstructions?.budget || 4000} 字` : '未设置', !!ov?.projectInstructions?.truncated);
-    for (const r of rules) {
-      if (r.name === 'FUGUE.md' || r.name === '本地项目说明') continue;
-      addRow(r.name, `${r.includedChars ?? r.preview?.length ?? 0}/${r.totalChars ?? r.size ?? 0} 字` + (r.truncated ? ' · 截断' : ''), !!r.truncated);
+    if (!isHub) {
+      const storageLabel = state?.projectConventions?.storage === 'local' ? '项目说明（仅本机）' : '项目说明（FUGUE.md）';
+      addRow(storageLabel, convText.trim() ? `${convText.length}/${ov?.projectInstructions?.budget || 4000} 字` : '未设置', !!ov?.projectInstructions?.truncated);
+      for (const r of rules) {
+        if (r.name === 'FUGUE.md' || r.name === '本地项目说明') continue;
+        addRow(r.name, `${r.includedChars ?? r.preview?.length ?? 0}/${r.totalChars ?? r.size ?? 0} 字` + (r.truncated ? ' · 截断' : ''), !!r.truncated);
+      }
+      addRow('自动记忆与交付索引', `${episodicCount} 条 · 按需召回`);
     }
-    addRow('自动记忆与交付索引', `${episodicCount} 条 · 按需召回`);
     const foot = el('div', '', 'rulesPopFoot');
-    const manageBtn = btn('管理项目说明与记忆…', () => {
+    const manageBtn = btn(isHub ? '管理个人说明…' : '管理项目说明与记忆…', () => {
       pop.hidePopover();
-      openProjectSettings('instructions').catch(report);
+      if (isHub) preferences(true, 'preferences');
+      else openProjectSettings('instructions').catch(report);
     }, 'fgSecondaryCta');
     manageBtn.type = 'button';
     const closeBtn = btn('关闭', () => pop.hidePopover(), 'fgGhostBtn');
@@ -3162,6 +3179,7 @@ function saveCurrentComposerDraft() {
   const cur = draftTaskTabs.get(activeWorkTab)
   if (cur) {
     cur.text = $("#quick").value
+    cur.composerMode = composerMode || ""
     cur.autoVerify = composerMode === "goal"
   } else if (activeWorkTab === "console" && !starter && root) {
     consoleSavedText.set(root, $("#quick").value)
@@ -3198,6 +3216,9 @@ async function openNewTaskTab(targetRoot = root, initialText = '') {
     usageId: crypto.randomUUID(),
     title: '新任务',
     text: initialText || '',
+    launchMode: 'plan',
+    manualAssignment: '',
+    composerMode: '',
     autoVerify: false,
     plan: null,
     planning: false,
@@ -3334,7 +3355,7 @@ async function submitDraftTask(draft) {
 
   // Manual model selected (not Smart Orchestration) -> execute directly in-place
   if (!willPlan(raw)) {
-    const manualTok = /^@[\w-]+(?::\S+)?(?=\s)/.exec(raw)?.[0] || composerAssignment || '@' + $("#provider").value
+    const manualTok = /^@[\w-]+(?::\S+)?(?=\s)/.exec(raw)?.[0] || draft.manualAssignment || composerAssignment || '@' + $("#provider").value
     draft.plan = {
       title: raw.replace(/^@[\w-]+(?::\S+)?\s+/, '').slice(0, 48),
       originalRequest: promptText,
@@ -3441,7 +3462,7 @@ function renderDraftTaskStage(tabId) {
     const empty = el('div', '', 'discussionEmpty')
     empty.append(
       el('strong', `新任务 · ${projectLabel(draft.root)}`),
-      el('small', '独立任务上下文 · 支持 @文件、/命令、附件与智能编排'),
+      el('small', '独立任务上下文 · 可输入 @引用文件、/命令或直接描述目标'),
     )
     host.append(empty)
     return
@@ -3718,6 +3739,7 @@ function switchWorkTab(tabId) {
     if (state?.listed && !notebook.busy()) showComposer(false);
     updateSend();
     paintWorkTabs();
+    quotaRing?.paint();
     if (!$("aside").hidden && activeSideTab === "files" && !$("aside").classList.contains("reading")) {
       docs.showFiles();
     }
@@ -3729,11 +3751,12 @@ function switchWorkTab(tabId) {
     activeWorkTab=tabId
     const draft = draftTaskTabs.get(tabId)
     $("#quick").value = draft.text || ""
-    composerMode = draft.autoVerify ? "goal" : ""
+    composerMode = draft.composerMode || (draft.autoVerify ? "goal" : "")
     renderTaskRefs()
     showSurface('console')
     updateSend()
     paintWorkTabs()
+    quotaRing?.paint()
     requestAnimationFrame(() => $("#quick").focus())
     return
   }
@@ -3835,8 +3858,12 @@ function resetAssignment() {
 
   syncComposerModel();
 }
+function activeManualAssignment() {
+  const draft = activeDraftTask();
+  return (draft?.launchMode === 'direct' && draft.manualAssignment) || composerAssignment;
+}
 function composerAgent() {
-  const picked = /^@([\w-]+)/.exec(composerAssignment)?.[1];
+  const picked = /^@([\w-]+)/.exec(activeManualAssignment())?.[1];
   const match = /^\s*@([\w-]+)/.exec($("#quick").value);
   const name = match?.[1].replace(/^agy$/, "antigravity");
   return state?.agents.includes(name) ? name : picked || $("#provider").value;
@@ -3932,7 +3959,7 @@ function syncComposerModel() {
   const raw = $("#quick").value.trim(),
     agent = composerAgent();
   const token = /^@[\w-]+:([^\s]+)/.exec(
-    raw.startsWith("@") ? raw : composerAssignment,
+    raw.startsWith("@") ? raw : activeManualAssignment(),
   );
   const info = assignmentInfo(token?.[1]);
   const model = info.model;
@@ -4015,6 +4042,20 @@ function saveModelChoice(endpoint,data){
   return write
 }
 async function saveLaunch(mode,executor,picked=false){
+  const draft = activeDraftTask()
+  if (draft) {
+    draft.launchMode = mode
+    if (executor) draft.manualAssignment = executor
+    if (mode === 'direct') {
+      composerMode = ''
+      draft.composerMode = ''
+      draft.autoVerify = false
+      renderTaskRefs()
+      if (!draft.manualAssignment) draft.manualAssignment = projectAssignment() || '@' + composerAgent()
+    } else if (directMode()) setDirect(false)
+    updateSend()
+    return true
+  }
   const project=root
   const previous=manualChoices.get(project)
   const before=previous?.before??composerAssignment
@@ -4254,11 +4295,11 @@ function positionModelMenu(menu,anchor,estimate,live){
 }
 function openLaunchPicker(){
   // The picker follows the selected launch mode, independent of the draft or thread.
-  if(state.scheduling.launchMode==='direct'||directMode()){
+  if(effectiveScheduling()?.launchMode==='direct'||directMode()){
     const popup=$('#followupModelMenu')
     plannerButton.setAttribute('aria-controls',popup.id)
     popup.addEventListener('toggle',()=>plannerButton.setAttribute('aria-expanded',String(popup.matches(':popover-open'))),{once:true})
-    return openUnifiedModelPicker({anchor:plannerButton,currentToken:composerAssignment||'@'+composerAgent(),
+    return openUnifiedModelPicker({anchor:plannerButton,currentToken:activeManualAssignment()||'@'+composerAgent(),
       controls:launchTabs('direct',popup),onSelect:token=>saveLaunch('direct',token,true).catch(report)})
   }
   plannerButton.setAttribute('aria-controls',dispatchOptions.id)
@@ -4944,7 +4985,7 @@ function refreshHistory(){
   taskPane.select(selected)
 }
 function projectIntent(text){
-  if(starter?.computer||directMode()||revision.active()||selectedLines.length)return ''
+  if(starter?.computer||activeDraftTask()||directMode()||revision.active()||selectedLines.length)return ''
   if(composerMode)return 'mode'
   if(isRoutine(text)&&!/[?？]$/.test(text.trim())&&!discussion.handoff)return 'schedule'
   if(taskRefs.some(ref=>ref.kind==='chat')||memoryRequest(text)||projectInstruction(text))return 'ask'
@@ -5297,7 +5338,18 @@ const docs = documents({
 function usesPlanner(raw) {
   return !!projectIntent(raw)||(!raw.startsWith('@')&&willPlan(raw));
 }
-function quotaAgent() {
+function quotaAgent(btnEl) {
+  const inTask = btnEl ? !!btnEl.closest("#taskStage") : (!$("#taskStage")?.hidden && !!$("#panel")?.flow);
+  if (inTask) {
+    const flow = $("#panel")?.flow;
+    const tok = flow?.draft?.assignment || "";
+    const draftAgent = /^@([\w-]+)/.exec(tok)?.[1];
+    if (draftAgent) return draftAgent;
+    if (flow?.sources?.run?.agent) return flow.sources.run.agent;
+  }
+  if (starter?.computer) {
+    return control.agent || state?.scheduling?.planner?.slice(1).split(":")[0] || composerAgent();
+  }
   const raw = $("#quick").value.trim();
   if (usesPlanner(raw) && state?.scheduling?.planner)
     return state.scheduling.planner.slice(1).split(":")[0];
@@ -5305,6 +5357,18 @@ function quotaAgent() {
 }
 async function switchQuotaAccount(id) {
   if (sending || !state.agents.includes(id)) throw Error("当前无法切换账号");
+  if (!$("#taskStage")?.hidden && $("#panel")?.flow?.setAgent) {
+    $("#panel").flow.setAgent(id);
+    quotaRing?.paint();
+    report(`已切换下一轮至 ${agentLabel(id)}`);
+    return;
+  }
+  if (starter?.computer) {
+    control.setAgent(id);
+    quotaRing?.paint();
+    report(`总览已切换至 ${agentLabel(id)}`);
+    return;
+  }
   const project = root;
   const field = $("#quick");
   const raw = field.value.trim();
@@ -5344,7 +5408,7 @@ async function switchQuotaAccount(id) {
     report(doneMsg);
     return;
   }
-  await saveLaunch("direct", retarget(composerAssignment || projectAssignment()));
+  await saveLaunch("direct", retarget(activeManualAssignment() || projectAssignment()));
   updateSend();
   quotaRing?.paint();
   report(doneMsg);
@@ -5354,7 +5418,7 @@ quotaRing = createQuotaRing({
   btn,
   api,
   report,
-  project: () => root,
+  project: () => root || state?.projects?.[0]?.root || "",
   activeAgent: quotaAgent,
   switchAccount: switchQuotaAccount,
   openUsage: async (opts = {}) => { await planGoal.leave(); usage.open(opts); },
@@ -6260,14 +6324,7 @@ async function openRun(id, anchor) {
       inspector.input(run.prompt)
     },'textButton showInput'))
     pop.showPopover();
-    const r = ctxBtn.getBoundingClientRect();
-    const top =
-      r.top - pop.offsetHeight - 8 >= 8
-        ? r.top - pop.offsetHeight - 8
-        : Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6);
-    const left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth));
-    pop.style.top = top + "px";
-    pop.style.left = left + "px";
+    anchorPopover(pop, ctxBtn, { alignEnd: true });
   }
   const send = btn("", () => submit(), "flowSend");
   send.append(icon("send", 18));
@@ -6281,7 +6338,6 @@ async function openRun(id, anchor) {
   );
   const queued = btn("撤回排队指令", () => submit("unqueue"), "flowUndo");
   toolbar.append(add, taskQuotaBtn, model, el('span','','flowSpacer'), queued, steer, ctxBtn, stop, send);
-  quotaRing?.paint();
   const sourceLink=btn('',()=>openRun(run.handoffFrom),'handoffSource')
   sourceLink.hidden=true
   const {chip,cancelHandoff,sourceTitle}=handoffChip(el,leaveHandoff)
@@ -6509,7 +6565,9 @@ async function openRun(id, anchor) {
     model.replaceChildren(
       mark(model.value.slice(1).split(":")[0]),
       el("span", assignmentTitle(model.value, model.value.slice(1).split(":")[0])),
+      icon("down", 12),
     );
+    quotaRing?.paint();
     const ctx = r.context;
     const planned=draft.assignment?.split('~')[0]
     const plannedAgent=planned?.slice(1).split(':')[0]
@@ -6803,6 +6861,7 @@ async function openRun(id, anchor) {
     latest,
     feedback,
   );
+  quotaRing?.paint();
   panel.querySelector("h2").textContent = readable(state.runs.find(r=>r.id===id)?.goalTitle || state.runs.find(r=>r.id===id)?.title || "")
   panel.querySelector("h2").onclick = (e) =>
     e.currentTarget.classList.toggle("fullTitle");
@@ -6837,6 +6896,15 @@ async function openRun(id, anchor) {
     initial: true,
     openRawLogs,
     model,
+    setAgent: (id) => {
+      if (!run) throw Error("当前任务尚未加载完成。");
+      if (["running", "starting", "needs_approval"].includes(run.status))
+        throw Error("任务执行中，请等本轮结束后再切换账号。");
+      if ((run.direct || run.interactive) && id !== run.agent)
+        throw Error("直写或终端任务请继续使用原账号。");
+      draft.assignment = "@" + id;
+      renderFollowup(run);
+    },
     anchor,
     selectTab,
     renderMetricsPane,

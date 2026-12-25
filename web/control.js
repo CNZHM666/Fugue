@@ -6,7 +6,7 @@ const labels={needs_approval:'待审批',failed:'未完成',blocked:'需处理',
 const rank=t=>t.approval?0:['blocked','failed','interrupted','needs_approval'].includes(t.status)?1:t.status==='review_ready'?2:['completed','merged'].includes(t.status)?4:3
 
 
-export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,onTheme,pickModel,mark,assignmentTitle,prose,transfer,refreshInput,historyChanged,onCreateProject}){
+export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,onTheme,pickModel,mark,assignmentTitle,prose,transfer,refreshInput,historyChanged,onCreateProject,onModelChange}){
   const name=dir=>current().projects.find(p=>p.root===dir)?.name||dir.split(/[\\/]/).at(-1)
   const hub=$('#controlHub'), response=$('#controlResponse'), area=el('div','','controlActivity'), policy=$('#controlPolicy')
   const urgentBar=el('div','','hubUrgentBar')
@@ -30,6 +30,7 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
     const title=id?assignmentTitle(assignment,id):'选择模型'
     modelButton.title=id?title+' · 仅用于此计算机问答':'选择问答模型'
     modelButton.replaceChildren(id?mark(id):icon('model',15),el('span',title),icon('down',12))
+    onModelChange?.(id)
   }
   function selectModel(){
     pickModel({anchor:modelButton,currentToken:assignment,chat:true,localFast,allowedAgents:current().reviewAgents,
@@ -536,6 +537,19 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
     refreshInput()
     historyChanged()
   }
-  return {get stopKey(){return pendingReply?.seq===generation&&active()?pendingReply.key:null},get thread(){return stream},compactContext:()=>load({},0,'compact'),resetContext:()=>load({},0,'reset'),show,load,mountTasks,unmountTasks,submit:text=>ask({op:'ask',text,assignment,chatId,ticket,fast:localFast.enabled})}
+  return {
+    get stopKey(){return pendingReply?.seq===generation&&active()?pendingReply.key:null},
+    get thread(){return stream},
+    get agent(){return assignment.slice(1).split(':')[0]},
+    setAgent(id){
+      if(!current().reviewAgents?.includes(id))throw Error('该账号不支持总览对话。')
+      assignment='@'+id
+      renderModel()
+    },
+    compactContext:()=>load({},0,'compact'),
+    resetContext:()=>load({},0,'reset'),
+    show,load,mountTasks,unmountTasks,
+    submit:text=>ask({op:'ask',text,assignment,chatId,ticket,fast:localFast.enabled}),
+  }
 
 }

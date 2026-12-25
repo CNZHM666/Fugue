@@ -2803,6 +2803,8 @@ try {
     await toggleChanges.filter({hasText:'撤销'}).waitFor({timeout:10000})
     assert.equal(await page.locator('.drawerExecution + .deliverySlot .changeReviewBtn').count(),1)
     assert.equal(await page.locator('.drawerExecution + .deliverySlot .changeIndepReviewBtn').count(),1)
+    assert.equal(await page.locator('.drawerFollowup .quotaRingBtn svg').count(),1)
+    assert.ok(await page.locator('.drawerFollowup .flowModel > svg').count()>=1)
     await page.locator('.changeReviewBtn').click()
     await page.locator('#sideReviewPane .reviewRailItem').first().waitFor()
     await page.locator('#sideReviewPane .reviewDiffFileHead').waitFor()

@@ -437,10 +437,14 @@ aside.reviewWide #panel .drawerFeedback textarea.drawerCommand {
 .flowTools .flowModel {
   min-width: 0;
 }
-.flowModel span:last-child {
+.flowModel span:last-of-type {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.flowModel > svg {
+  flex: none;
+  color: var(--muted);
 }
 .flowTools .flowAdd {
   font-size: 18px;

@@ -510,7 +510,7 @@ aside.reviewWide #panel > .meta {
 }
 .agentPicker summary .agentName,
 .modelOption > span:not(.agentMark),
-.flowModel span:last-child {
+.flowModel span:last-of-type {
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
