@@ -1,6 +1,7 @@
 import { summarize, describe, segments, compactSegments } from "/timeline.js";
 import { actionMenu, icon, copyButton, iconButton } from "/ui.js";
 import { agentLabel, formatModelName, mark } from "/agents.js";
+import {isTextBlock,textBlock} from '/text-view.js'
 import { fileIcon } from "/file-icons.js";
 
 const FILE_EXT_RE = /\.(?:[cm]?[jt]sx?|pyw?|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|rb|php|sh|bash|zsh|ps1|bat|cmd|html?|css|scss|sass|less|vue|svelte|astro|json[cl]?|jsonl|ya?ml|toml|ini|cfg|conf|env|xml|svg|sql|graphql|proto|md|mdx|txt|rst|csv|tsv|xlsx?|ods|pdf|png|jpe?g|gif|webp|avif|bmp|ico|zip|tar|gz|lock|log|wasm|exe|dll|so|dylib|deb|dmg|gitignore|npmrc|editorconfig)$/i;
@@ -685,15 +686,11 @@ export function flowView({
         wrapBtn.title = wrapped ? "切换为横向滚动" : "切换为自动换行";
       };
       actions.append(wrapBtn, copyButton("复制代码", text, report));
-      bar.append(
-        el(
-          "span",
-          pre
-            .querySelector("code")
-            ?.className.match(/language-([\w+-]+)/)?.[1] || "代码",
-        ),
-        actions,
-      );
+      const code=pre.querySelector("code")
+      const language=code?.className.match(/language-([\w+-]+)/)?.[1]||""
+      const plain=!!code&&isTextBlock(language,text)
+      bar.append(el("span",language||(plain?"TXT":"代码")),actions)
+      if(plain)textBlock(pre,actions,wrapBtn,text,report)
       pre.prepend(bar);
       if(!streaming&&pre.querySelector("code.language-mermaid")){
         import("/media.js").then(m=>m.diagram(pre,text,bar,report)).catch(report)
@@ -907,7 +904,7 @@ export function flowView({
           const endpoint=change?.[side]
           if(!endpoint)return t.failover[side]
           const name=agentLabel(endpoint.agent)
-          return endpoint.model?(change.from.agent===change.to.agent?'':name+' · ')+formatModelName(endpoint.model):name
+          return endpoint.model?(change.from.agent===change.to.agent?'':name+' · ')+formatModelName(endpoint.model)+(endpoint.effort?' · '+endpoint.effort:''):name
         }
         const message=(t.failover?'额度不足，自动接力':t.adjustment?'自动升级模型':'手动切换模型')+' · '+label('from')+' → '+label('to')
         const progress=t.failover?.progress || (t.adjustment?{current:t.adjustment.reason}:null)

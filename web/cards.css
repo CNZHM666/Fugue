@@ -477,7 +477,12 @@ button.fgPrimaryCta:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .fgSwitchCopy strong { font-size: 13px; font-weight: 500; color: var(--ink); }
 .fgSwitchCopy small { font-size: 12px; color: var(--muted); }
-.fgSecondaryCta {
+.fgSecondaryCta,
+#controlHub button.fgSecondaryCta,
+#discussion button.fgSecondaryCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 34px;
   padding: 0 13px;
   border-radius: 999px;
@@ -488,8 +493,17 @@ button.fgPrimaryCta:disabled { opacity: 0.45; cursor: not-allowed; }
   font-weight: 500;
   cursor: pointer;
 }
-.fgSecondaryCta:hover:not(:disabled) { background: var(--soft); }
-.fgGhostBtn {
+.fgSecondaryCta:hover:not(:disabled),
+#controlHub button.fgSecondaryCta:hover:not(:disabled),
+#discussion button.fgSecondaryCta:hover:not(:disabled) { background: var(--soft); color: var(--ink); }
+.fgSecondaryCta:disabled,
+#controlHub button.fgSecondaryCta:disabled { opacity: 0.45; cursor: not-allowed; }
+.fgGhostBtn,
+#controlHub button.fgGhostBtn,
+#discussion button.fgGhostBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 30px;
   padding: 0 10px;
   border-radius: 8px;
@@ -498,6 +512,7 @@ button.fgPrimaryCta:disabled { opacity: 0.45; cursor: not-allowed; }
   color: var(--muted);
   font-size: 12.5px;
   cursor: pointer;
+}
 }
 .fgGhostBtn:hover:not(:disabled) { background: var(--soft); color: var(--ink); }
 
@@ -802,30 +817,6 @@ button.fgPrimaryCta:disabled { opacity: 0.45; cursor: not-allowed; }
   height: 30px;
   min-height: 30px;
   border-radius: 8px;
-}
-
-/* Task follow-up composer quota ring matches #inbox #quotaRingBtn */
-.drawerFollowup .flowTools .quotaRingBtn {
-  display: inline-grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  flex: none;
-}
-.drawerFollowup .flowTools .quotaRingBtn:is(:hover, [aria-expanded="true"]) {
-  background: var(--soft);
-  color: var(--ink);
-}
-.drawerFollowup .flowTools .quotaRingBtn .quotaRingSvg {
-  width: 19px;
-  height: 19px;
-  display: block;
 }
 
 /* Sidebar shortcut hint badge */
@@ -1265,3 +1256,122 @@ dialog.quickSearchDialog::backdrop {
   color: #d97706;
 }
 
+/* PR Todo Cards & Delivery Banner */
+.hubUrgentHeadTools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#controlHub .hubUrgentHeadTools button {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+.hubPrList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fgPrCard {
+  margin: 0;
+  padding: 12px 14px;
+  gap: 8px;
+}
+.fgPrCard .fgPlanTitleRow {
+  min-width: 0;
+  flex: 1;
+}
+.fgPrCard .fgPlanTitleRow strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fgPrClickable { cursor: pointer; }
+.fgPrClickable:hover strong { color: var(--accent); }
+.fgPrBranchChip {
+  font-family: var(--mono);
+  font-size: 11px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fgPrDetailMeta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.fgPrExcerpt {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.fgPrExtLink {
+  align-self: flex-start;
+  padding-inline: 6px !important;
+}
+.hubPrMoreBtn {
+  align-self: flex-start;
+  font-size: 12px;
+}
+.hubPrBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+  flex: none;
+}
+.prBannerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--soft) 58%, var(--surface, var(--panel)));
+  font-size: 12.5px;
+}
+.prBannerInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.prBannerInfo code {
+  font: 11.5px/1.4 var(--mono);
+  color: var(--muted);
+  background: var(--soft);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+.prBannerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.prRemotePill {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+}
+.prRemotePill.ready, .prRemotePill.merged {
+  background: light-dark(#eaf5ed, #163a2d);
+  color: light-dark(#24724e, #85d2af);
+}
+.prRemotePill.failing {
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+}

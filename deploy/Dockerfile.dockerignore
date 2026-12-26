@@ -1,0 +1,6 @@
+**
+!package*.json
+!server.mjs
+!web/**
+!lib/**
+!desktop/fugue.ico

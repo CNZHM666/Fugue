@@ -161,6 +161,10 @@ try{
   assert.deepEqual(await tokenStyle(),resting)
   await usage.click()
   await page.locator('.metricsPane .taskModel').first().waitFor()
+  const details=await page.locator('.metricsPane').innerText()
+  assert.match(details,/本次任务全流程/)
+  assert.match(details,/缓存输入 .+ · 非缓存输入 .+ · 输出/)
+  assert.match(details,/单条计量输入峰值/)
   assert.equal(await usage.getAttribute('aria-pressed'),'true')
   assert.deepEqual(await tokenStyle(),resting)
   const capture=async (node,name)=>{

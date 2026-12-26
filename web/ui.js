@@ -67,6 +67,8 @@ const paths = {
   settings: "M3 7h4m6 0h8M3 17h9m6 0h3M7 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
 
   plus: "M5 12h14M12 5v14",
+  minus: "M5 12h14",
+  fitWidth: "M3 5v14M21 5v14M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3",
   close: "M6 6l12 12M6 18 18 6",
   back: "M20 12H4m7-7-7 7 7 7",
   left: "M15 6l-6 6 6 6",

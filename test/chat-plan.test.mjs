@@ -76,7 +76,7 @@ test('混合查询按需返回任务、额度和调度建议，不重复发送�
     assert.doesNotMatch(call.prompt,/用户本轮问题/)
   }
   assert.match(requests[2].prompt,/quotas/)
-  assert.match(requests[3].prompt,/停止查询/)
+  assert.match(requests[3].prompt,/勿重复查询/)
   assert.equal(jobs.length,0)
 })
 
@@ -103,7 +103,7 @@ test('项目续聊可复用有效额度，真正提交前仍强制刷新',async 
   assert.deepEqual(calls.at(-1),[true,false])
 })
 
-function chat(t){
+function chat(t,autoSource){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'fugue-plan-'))
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
   fs.writeFileSync(path.join(root,'PLAN.md'),'# 任务\n')
@@ -113,7 +113,7 @@ function chat(t){
     ids:()=>['codex'],resources:()=>[resource]}}
   let db,thread
   const jobs=[],requests=[],queue=[],schedules=[]
-  const service=discussionService({schedule:(_,spec)=>{schedules.push(spec);return {id:'routine',...spec}},load:()=>structuredClone(db),save:(_,data)=>db=structuredClone(data),
+  const service=discussionService({autoSource,schedule:(_,spec)=>{schedules.push(spec);return {id:'routine',...spec}},load:()=>structuredClone(db),save:(_,data)=>db=structuredClone(data),
     suggest:async(_,prompt,model,key,files,ticket)=>{
       requests.push({prompt,resume:ticket.resume})
       const action=queue.shift()
@@ -432,7 +432,7 @@ test('规划正文沿用 CLI 方案，推荐模型与理由来自实际分工',a
   assert.equal(jobs.length,0)
 })
 
-for(const native of [false,true])test('首次规划解释选型，普通问答和调整不拼接推荐（'+(native?'MCP':'兼容')+'）',async t=>{
+for(const native of [false,true])test('主 Agent 自主选型，普通问答和调整不拼接推荐（'+(native?'MCP':'兼容')+'）',async t=>{
   const {engine,send,queue,requests,jobs}=chat(t)
   if(native){
     const {ConductorBridge}=await import('../lib/mcp.mjs')
@@ -445,10 +445,10 @@ for(const native of [false,true])test('首次规划解释选型，普通问答�
   assert.equal(discussion.turns.at(-1).answer,'可以离线使用。')
   const first=await send('制作待办页面')
   assert.equal(requests[1].resume,'abc')
-  assert.match(requests[1].prompt,/为什么这个候选适合/)
+  assert.match(requests[1].prompt,/需要执行时自行判断由谁承接/)
   assert.equal(first.turns.at(-1).answer,reply.replace('{{executor}}','mini'))
   const adjusted=await send('把筛选移到顶部')
-  assert.doesNotMatch(requests[2].prompt,/为什么这个候选适合/)
+  assert.doesNotMatch(requests[2].prompt,/需要执行时自行判断由谁承接/)
   assert.equal(adjusted.turns.at(-1).answer,'筛选移到顶部。')
   assert.equal(requests.length,3)
   assert.equal(jobs.length,0)
@@ -467,7 +467,7 @@ test('真实候选、额度和同领域历史进入规划，非首选模型及�
   assert.equal(first.plan.steps[0].assignment,'')
   const second=await send('加上筛选')
   assert.match(requests[0].prompt,/扣除缓存后均值",540,5/)
-  assert.match(requests[0].prompt,/另一款可用模型/)
+  assert.match(requests[0].prompt,/executor:"self"/)
   assert.match(second.plan.steps[0].hint.reason,/与 mini 相比/)
   assert.equal(second.plan.steps[0].hint.token,executor)
   assert.doesNotMatch(requests[1].prompt,/平均Token/)
@@ -542,4 +542,44 @@ test('Markdown 正文支持真实推理状态，增量不暴露末尾调度数�
   assert.equal(readAgentAnswer(raw).reply,body)
   assert.equal(readAgentAnswer(raw).action,'update_plan')
   assert.equal(readAgentAnswer(raw.slice(0,-1)).invalid,true)
+})
+
+test('后端直接启动只创建一次，重复请求返回同一个任务，取消和换版本不会越权',async t=>{
+  const {invoke,cfg,queue,jobs}=chat(t,()=>({local:false}))
+  cfg.autoExecute=true
+  const data={op:'message',planner:cfg.planner,key:'launch-1',text:'请修改 README.md 的标题，不要委派'}
+  queue.push({action:'execute_plan',request:data.text})
+  const first=await invoke(data)
+  assert.equal(first.automatic,true)
+  assert.equal(first.link.run,'started')
+  const second=await invoke(data)
+  assert.equal(second.existing,true)
+  assert.equal(second.link.run,first.link.run)
+  assert.equal(jobs.length,1)
+  assert.equal(jobs[0].allowDelegation,false)
+  await assert.rejects(invoke({...data,text:'请删除 README.md'}),/编号/)
+  await assert.rejects(invoke({...data,autoVersion:first.link.version}),/自动运行/)
+  assert.equal(jobs.length,1)
+})
+test('带思考强度的分工只接受目录中受支持的强度，不放宽已指定步骤',async t=>{
+  const {send,queue}=chat(t)
+  queue.push({action:'prepare_plan',models:[{step:1,token:'@codex:big~invalid'}]})
+  await assert.rejects(send('请修改 README.md'),/思考强度/)
+})
+
+test('续接只发送改变的项目资料，会话失效恢复首问一次并重建资料',async t=>{
+  const {queue,send,requests,engine}=chat(t)
+  fs.mkdirSync(path.join(engine.root,'unique-repo-dir'))
+  fs.writeFileSync(path.join(engine.root,'unique-repo-dir','app.js'),'export const value=1')
+  queue.push({action:'reply'},{action:'reply'},Error('session expired'),{action:'reply'})
+  await send('这是我的首问')
+  await send('继续解释')
+  await send('举例')
+  assert.match(requests[0].prompt,/unique-repo-dir/)
+  assert.equal(requests[1].resume,'abc')
+  assert.doesNotMatch(requests[1].prompt,/unique-repo-dir/)
+  assert.match(requests[1].prompt,/继续解释/)
+  assert.equal(requests[3].resume,undefined)
+  assert.match(requests[3].prompt,/unique-repo-dir/)
+  assert.equal(requests[3].prompt.split('这是我的首问').length,2)
 })

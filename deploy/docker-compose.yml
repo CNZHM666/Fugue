@@ -1,0 +1,24 @@
+services:
+  fugue:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    user: "1000:1000"
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4317:4317"
+    environment:
+      FUGUE_REMOTE: "1"
+      FUGUE_HOST: "0.0.0.0"
+      FUGUE_PORT: "4317"
+      FUGUE_HOME: /data
+      FUGUE_ALLOWED_HOSTS: ${FUGUE_ALLOWED_HOSTS:?set public hostname}
+      FUGUE_PUBLIC_URL: https://${FUGUE_ALLOWED_HOSTS}
+      FUGUE_TRUST_PROXY: "1"
+      FUGUE_REMOTE_PASSWORD: ${FUGUE_REMOTE_PASSWORD:-}
+    volumes:
+      - ./data:/data
+      - ./project:/project
+    security_opt:
+      - no-new-privileges:true

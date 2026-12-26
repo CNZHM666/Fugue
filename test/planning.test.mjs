@@ -94,9 +94,9 @@ test('独立规划账号不加入执行池，并遵守模型能力和高消耗�
    settings.planner=token
    assert.equal(scheduler.planner('codex','balanced',['codex']),token)
    assert.deepEqual(scheduler.ids('codex'),['codex'])
-   await assert.rejects(request('@'+id+':pro'),/规划模型不可用/)
+   await assert.rejects(request('@'+id+':pro'),/主 Agent不可用/)
  }
- await assert.rejects(request('@opencode:flash'),/规划模型不可用/)
+ await assert.rejects(request('@opencode:flash'),/主 Agent不可用/)
 })
 
 test('外部规划服务商通过只读 CLI 获取任务，不改变默认执行服务商',async t=>{

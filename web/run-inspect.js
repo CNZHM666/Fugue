@@ -100,6 +100,10 @@ export function runInspector({api,modal,el,btn,report}) {
     const {visual,process,checks=[],review}=r.verification||{}
     const report=r.report||{}
     const evidence=(report.localChecks||[]).map(c=>({label:c.label,ok:c.ok}))
+    for(const item of report.unresolvedChecks||[]){
+      evidence.push({label:'第 '+item.step+' 步 · '+item.label+' · '+item.id.slice(0,8),ok:false,
+        note:[item.version,item.reason,item.next].join(' · ')})
+    }
     for(const item of visual?.results||[]){
       evidence.push({label:item.width+' px 布局',ok:item.ok,note:item.failed?.join('、'),shot:r.layoutShots?.find(s=>s.width===item.width)})
     }

@@ -518,3 +518,21 @@ export function buildSubmitSteps(steps, resolveToken) {
     }
   })
 }
+
+// Only the legacy text format uses delimiters. A structured item may contain e.g. a shell command.
+export function normalizeAcceptance(value, limit = 500) {
+  const items = Array.isArray(value) ? value :
+    typeof value === 'string' ? value.split(/[；;]/).map(s => s.trim()).filter(Boolean) : []
+  if (!items.length || items.length > 20)
+    throw Error('请填写 1 到 20 条验收标准，当前 ' + items.length + ' 条。')
+  return items.map((item, i) => {
+    if (typeof item !== 'string' || !item.trim() || item.trim().length > limit || /[\r\n]|<!--|^\s*@/.test(item))
+      throw Error('验收标准第 ' + (i+1) + ' 条应为 1 至 ' + limit + ' 字单行文本，不含执行配置。')
+    return item.trim()
+  })
+}
+
+export function draftTitle(text, limit = 48) {
+  const line = text.replace(/^@[\w-]+(?::\S+)?\s+/, '').replace(/\s+/g, ' ').trim()
+  return Array.from(line).slice(0, limit).join('')
+}

@@ -1,3 +1,4 @@
+import {drawPair} from './pair-qr.js'
 import {openPermissions,permissionItem,iconButton} from './ui.js'
 import {defaultPreferences} from '/routing.mjs'
 import {topics,roles,workflows} from '/learning.mjs'
@@ -228,6 +229,385 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }else{
      userNoteCtrl.syncValue(nextText)
    }
+ }
+ const remotePanel=el('div','remotePanel')
+ group(general,'远程与推送','Remote access & notifications').append(remotePanel)
+ let remoteData=null, remoteLang='', pairTimer=null
+ function shortDeviceLabel(ua,t){
+   const s=String(ua||'').trim()
+   if(!s)return t('浏览器设备','Browser')
+   const os=/iPhone/i.test(s)?'iPhone':/iPad/i.test(s)?'iPad':/Android/i.test(s)?'Android':/Windows/i.test(s)?'Windows':/Macintosh|Mac OS/i.test(s)?'macOS':/Linux/i.test(s)?'Linux':''
+   const browser=/Edg\//i.test(s)?'Edge':/Firefox\//i.test(s)?'Firefox':/Chrome\//i.test(s)?'Chrome':/Safari\//i.test(s)?'Safari':''
+   const short=[os,browser].filter(Boolean).join(' · ')
+   return short||s
+ }
+ const channelMeta={
+   bark:{zh:'Bark',en:'Bark',placeholder:'https://api.day.app/<key>/'},
+   ntfy:{zh:'ntfy',en:'ntfy',placeholder:'https://ntfy.sh/<topic>'},
+   telegram:{zh:'Telegram',en:'Telegram',placeholder:'https://api.telegram.org/bot<token>/sendMessage'},
+   feishu:{zh:'飞书',en:'Feishu / Lark',placeholder:'https://open.feishu.cn/open-apis/bot/v2/hook/<token>'},
+   wecom:{zh:'企业微信',en:'WeCom',placeholder:'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=<key>'},
+   dingtalk:{zh:'钉钉',en:'DingTalk',placeholder:'https://oapi.dingtalk.com/robot/send?access_token=<token>'},
+   webhook:{zh:'JSON Webhook',en:'JSON Webhook',placeholder:'https://example.com/webhook'},
+ }
+ function renderRemote(data){
+   clearTimeout(pairTimer)
+   pairTimer=null
+   remoteLang=root.lang
+   remotePanel.replaceChildren()
+   const t=(zh,english)=>en()?english:zh
+   const locked=!!(data.active&&data.remoteReadOnly)
+   const makeRow=(titleText,descText,control,cls='')=>{
+     const line=el('div','prefsRow'+(cls?' '+cls:''))
+     const left=el('div','remoteRowMeta')
+     const heading=el('label','',titleText)
+     if(control?.id)heading.htmlFor=control.id
+     left.append(heading)
+     if(descText)left.append(el('small','',descText))
+     line.append(left)
+     if(control)line.append(control)
+     remotePanel.append(line)
+     return line
+   }
+   const makeSwitch=(id,checked,disabled)=>{
+     const sw=el('button','prefsSwitch')
+     sw.id=id
+     sw.type='button'
+     sw.setAttribute('role','switch')
+     sw.setAttribute('aria-checked',String(!!checked))
+     sw.disabled=!!disabled
+     sw.onclick=()=>{
+       if(sw.disabled)return
+       sw.setAttribute('aria-checked',String(sw.getAttribute('aria-checked')!=='true'))
+     }
+     return sw
+   }
+   const makeSecretInput=(id,placeholder,disabled,autocomplete='off')=>{
+     const wrap=el('div','remoteInputWrap')
+     const input=el('input','remoteInput')
+     input.id=id
+     input.type='password'
+     input.placeholder=placeholder
+     input.disabled=!!disabled
+     input.autocomplete=autocomplete
+     const toggle=el('button','remoteEyeBtn')
+     toggle.type='button'
+     toggle.disabled=!!disabled
+     toggle.setAttribute('aria-label',t('显示或隐藏内容','Show or hide value'))
+     toggle.append(icon('eye',15))
+     toggle.onclick=()=>{
+       const visible=input.type==='text'
+       input.type=visible?'password':'text'
+       toggle.setAttribute('aria-pressed',String(!visible))
+     }
+     wrap.append(input,toggle)
+     return {wrap,input}
+   }
+
+   // 1. Status header row
+   const statusDesc=locked
+     ? t('当前为受限远程会话，修改远程配置与生成配对码请在主机操作。','Restricted remote session. Edit remote settings or pair devices on the host.')
+     : data.active
+       ? t('远程访问已运行，支持通过手机浏览器或 PWA 登录管理任务。','Remote access is active. Manage tasks from mobile browsers or PWA.')
+       : t('当前仅监听 127.0.0.1 本机访问，开启远程并重启后支持跨设备接入。','Listening on 127.0.0.1 only. Enable remote access and restart to connect other devices.')
+   const statusPill=el('span','remoteStatusPill '+(locked?'isWarn':data.active?'isOn':'isLocal'))
+   statusPill.append(el('i','remoteStatusDot'),el('span','',locked?t('远程受限','Restricted'):data.active?t('远程已启用','Remote active'):t('本机模式','Local only')))
+   makeRow(t('运行状态','Connection mode'),statusDesc,statusPill,'remoteStatusRow')
+
+   if(data.active&&location.protocol!=='https:'){
+     const warn=el('div','remoteNotice')
+     warn.append(icon('info',15),el('span','',t('当前为非 HTTPS 连接，仅支持浏览器访问，不启用 PWA 离线缓存与 Web Push。','Non-HTTPS connection: browser access works, but PWA offline cache and Web Push require HTTPS.')))
+     remotePanel.append(warn)
+   }
+
+   // 2. Core remote switches
+   const enabledSw=makeSwitch('remoteEnabledSwitch',data.enabled,locked)
+   makeRow(
+     t('启用远程访问','Enable remote access'),
+     t('保存后需重启生效；若设置了 FUGUE_REMOTE 环境变量则以环境变量为准。','Takes effect after restart. FUGUE_REMOTE environment variable takes precedence.'),
+     enabledSw,
+   )
+   const limitedSw=makeSwitch('remoteLimitedSwitch',data.remoteReadOnly,locked)
+   makeRow(
+     t('限制远程操作权限','Restrict remote actions'),
+     t('开启后远程仅允许查看、单次审批和派发 PR；恢复完整权限需在主机配置。','Limits remote sessions to read-only, single approvals, and PR dispatch. Restore on host.'),
+     limitedSw,
+   )
+
+   // 3. Password row (hidden when locked read-only)
+   let passwordInput=null
+   if(!locked){
+     const secret=makeSecretInput('remotePasswordInput',t('留空保留原口令（至少 10 位）','Leave blank to keep (min 10 chars)'),false,'new-password')
+     passwordInput=secret.input
+     makeRow(
+       t('远程登录口令','Remote passphrase'),
+       t('首次开启桌面远程访问时必填；修改口令将使现有远程设备重新登录。','Required on first desktop remote enable. Changing revokes existing sessions.'),
+       secret.wrap,
+       'remoteFieldRow',
+     )
+   }
+
+   // 4. Connected devices row + list
+   const devCount=Array.isArray(data.devices)?data.devices.length:0
+   const devCtrl=el('div','remoteInlineCtrl')
+   const countBadge=el('span','remoteCountBadge',t(devCount+' 台设备',devCount+(devCount===1?' device':' devices')))
+   devCtrl.append(countBadge)
+   if(data.active){
+     const logoutBtn=el('button','prefsMiniBtn remoteDangerBtn',t('注销全部设备','Sign out all'))
+     logoutBtn.type='button'
+     logoutBtn.onclick=async()=>{
+       if(!confirm(t('注销所有设备并使当前配对码失效？','Sign out all devices and invalidate active pairing codes?')))return
+       logoutBtn.disabled=true
+       try{
+         await api('auth/logout-all')
+         location.replace('/login')
+       }catch(e){report(e);logoutBtn.disabled=false}
+     }
+     devCtrl.append(logoutBtn)
+   }
+   makeRow(
+     t('已登录设备','Signed-in devices'),
+     devCount?t('会话有效期 14 天，可随时一键全部吊销。','Sessions expire after 14 days and can be revoked anytime.'):t('暂无已登录的远程设备。','No active remote sessions.'),
+     devCtrl,
+   )
+   if(devCount){
+     const devList=el('div','remoteDeviceList')
+     for(const s of data.devices){
+       const item=el('div','remoteDeviceItem')
+       const name=el('span','remoteDeviceName',shortDeviceLabel(s.device,t))
+       name.title=s.device||''
+       const exp=el('small','remoteDeviceExp',t('到期 ','Expires ')+new Date(s.expires).toLocaleDateString())
+       item.append(icon('monitor',14),name,exp)
+       devList.append(item)
+     }
+     remotePanel.append(devList)
+   }
+
+   if(locked)return
+
+   // 5. Pairing section (only when remote access is active)
+   let pairBaseInput=null
+   if(data.active){
+     const baseWrap=el('div','remoteInputWrap')
+     pairBaseInput=el('input','remoteInput')
+     pairBaseInput.id='remotePairBase'
+     pairBaseInput.type='url'
+     pairBaseInput.value=location.origin
+     pairBaseInput.placeholder='https://your-host.ts.net'
+     pairBaseInput.autocomplete='off'
+     baseWrap.append(pairBaseInput)
+     const isLoopback=/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(location.origin)
+     makeRow(
+       t('手机访问地址','Mobile access URL'),
+       isLoopback
+         ? t('当前为回环地址；真机扫码请替换为局域网 IP、Tailscale (*.ts.net) 或反代 HTTPS 地址。','Loopback origin detected. Replace with LAN IP, Tailscale (*.ts.net), or HTTPS proxy URL for phones.')
+         : t('用于生成扫码配对链接与通知跳转地址。','Used for QR pairing links and notification deep links.'),
+       baseWrap,
+       'remoteFieldRow',
+     )
+
+     const pairBtn=el('button','prefsMiniBtn remotePairBtn')
+     pairBtn.type='button'
+     pairBtn.append(icon('accountConnect',14),el('span','',t('生成配对码','Generate pairing code')))
+     const pairCard=el('div','remotePairCard')
+     pairCard.hidden=true
+     makeRow(
+       t('手机扫码配对','Pair a mobile device'),
+       t('一次性 6 位配对码与二维码，5 分钟有效，使用一次即自动失效。','One-time 6-digit code & QR, valid for 5 minutes.'),
+       pairBtn,
+     )
+     remotePanel.append(pairCard)
+
+     pairBtn.onclick=async()=>{
+       pairBtn.disabled=true
+       try{
+         const target=new URL('/pair',pairBaseInput.value.trim()||location.origin)
+         if(!['http:','https:'].includes(target.protocol))throw Error(t('访问地址无效，请以 http:// 或 https:// 开头','Invalid URL: must start with http:// or https://'))
+         const result=await api('remote-settings',{action:'pair'})
+         target.searchParams.set('code',result.code)
+         pairCard.replaceChildren()
+         const qrBox=el('div','remoteQrBox')
+         const canvas=el('canvas','remoteQrCanvas')
+         let qrReady=false
+         try{drawPair(canvas,target.href);qrReady=true}catch{}
+         if(qrReady){
+           qrBox.append(canvas)
+           pairCard.append(qrBox)
+         }
+         const info=el('div','remotePairInfo')
+         const formattedCode=String(result.code).replace(/^(\d{3})(\d{3})$/,'$1 $2')
+         const codeEl=el('strong','remotePairCode',formattedCode)
+         const metaEl=el('small','remotePairMeta',t('5 分钟有效 · 单次使用即失效','Valid for 5 min · One-time use'))
+         const urlEl=el('code','remotePairUrl',target.href)
+         const pairActs=el('div','remotePairActions')
+         const copyBtn=el('button','prefsMiniBtn')
+         copyBtn.type='button'
+         copyBtn.append(icon('copy',13),el('span','',t('复制链接','Copy link')))
+         copyBtn.onclick=async()=>{
+           try{
+             await navigator.clipboard.writeText(target.href)
+             report(t('配对链接已复制','Pairing link copied'))
+           }catch{report(t('复制失败，请手动选中链接','Copy failed'))}
+         }
+         pairActs.append(copyBtn)
+         if(!qrReady)pairActs.append(el('small','remotePairWarn',t('链接超过二维码容量，请直接输入 6 位配对码。','URL too long for QR; enter the 6-digit code manually.')))
+         info.append(codeEl,metaEl,urlEl,pairActs)
+         pairCard.append(info)
+         pairCard.hidden=false
+         clearTimeout(pairTimer)
+         pairTimer=setTimeout(()=>{
+           if(codeEl.isConnected){
+             pairCard.classList.add('isExpired')
+             metaEl.textContent=t('配对码已过期，请重新生成','Pairing code expired')
+             qrBox.hidden=true
+           }
+         },300000)
+       }catch(e){report(e)}
+       finally{pairBtn.disabled=false}
+     }
+   }
+
+   // 6. Push notification channel section
+   const curChan=data.channel&&channelMeta[data.channel]
+     ? (en()?channelMeta[data.channel].en:channelMeta[data.channel].zh)
+     : (data.channel||t('未配置','Not configured'))
+   const channelSel=el('select')
+   channelSel.id='remoteChannelSelect'
+   channelSel.setAttribute('aria-label',t('推送通道','Notification channel'))
+   channelSel.add(new Option(t('保持当前（'+curChan+'）','Keep current ('+curChan+')'),''))
+   channelSel.add(new Option(t('关闭推送','Disable notifications'),'off'))
+   for(const [key,meta] of Object.entries(channelMeta))channelSel.add(new Option(en()?meta.en:meta.zh,key))
+   makeRow(
+     t('外部推送通道','Push notification channel'),
+     data.channel
+       ? t('当前已配置：'+curChan+'（出于安全不回显推送密钥地址）。选择其他通道即可更换。','Active channel: '+curChan+' (endpoint hidden for security). Pick a channel to replace.')
+       : t('支持 Bark、ntfy、Telegram、飞书、企业微信、钉钉和 Webhook；仅推送脱敏任务摘要。','Supports Bark, ntfy, Telegram, Feishu, WeCom, DingTalk & Webhook with sanitized summaries.'),
+     channelSel,
+   )
+
+   // Progressive disclosure: only show channel detail fields when configuring a channel
+   const channelBox=el('div','remoteChannelFields')
+   channelBox.hidden=true
+   const makeSubField=(id,labelText,hintText,node)=>{
+     const wrap=el('div','remoteSubField')
+     const head=el('div','remoteSubLabel')
+     const lbl=el('label','',labelText)
+     lbl.htmlFor=id
+     head.append(lbl)
+     if(hintText)head.append(el('small','',hintText))
+     wrap.append(head,node)
+     channelBox.append(wrap)
+     return wrap
+   }
+   const urlSecret=makeSecretInput('remotePushUrl','https://...',false,'off')
+   const urlInput=urlSecret.input
+   makeSubField('remotePushUrl',t('完整推送地址','Webhook / Endpoint URL'),t('须为 HTTPS 地址（本机 mock 允许 127.0.0.1）','HTTPS required (127.0.0.1 allowed for local mock)'),urlSecret.wrap)
+
+   const chatInput=el('input','remoteInput')
+   chatInput.id='remoteTelegramChat'
+   chatInput.type='text'
+   chatInput.placeholder=t('如 123456789 或 -100...','e.g. 123456789 or -100...')
+   chatInput.autocomplete='off'
+   const chatField=makeSubField('remoteTelegramChat','Telegram Chat ID',t('仅 Telegram 通道必填','Required for Telegram only'),chatInput)
+
+   const quietRow=el('div','remoteSubGrid')
+   const quietInput=el('input','remoteInput')
+   quietInput.id='remoteQuietHours'
+   quietInput.type='text'
+   quietInput.placeholder='23:00-08:00'
+   quietInput.autocomplete='off'
+   const quietWrap=el('div','remoteSubField')
+   const quietHead=el('div','remoteSubLabel')
+   const quietLbl=el('label','',t('静音时段（可选）','Quiet hours (optional)'))
+   quietLbl.htmlFor='remoteQuietHours'
+   quietHead.append(quietLbl,el('small','',t('主机本地时间','Host local time')))
+   quietWrap.append(quietHead,quietInput)
+   quietRow.append(quietWrap)
+
+   const notifyBaseInput=el('input','remoteInput')
+   notifyBaseInput.id='remoteNotifyBase'
+   notifyBaseInput.type='url'
+   notifyBaseInput.value=location.protocol==='https:'?location.origin:''
+   notifyBaseInput.placeholder='https://your-host.ts.net'
+   notifyBaseInput.autocomplete='off'
+   if(!data.active){
+     const baseWrap=el('div','remoteSubField')
+     const baseHead=el('div','remoteSubLabel')
+     const baseLbl=el('label','',t('任务跳转地址（可选）','Task link base URL (optional)'))
+     baseLbl.htmlFor='remoteNotifyBase'
+     baseHead.append(baseLbl,el('small','',t('须为 HTTPS，留空不附链接','HTTPS only; leave blank to omit')))
+     baseWrap.append(baseHead,notifyBaseInput)
+     quietRow.append(baseWrap)
+   }
+   channelBox.append(quietRow)
+   remotePanel.append(channelBox)
+
+   const syncChannelFields=()=>{
+     const v=channelSel.value
+     const show=!!v&&v!=='off'
+     channelBox.hidden=!show
+     chatField.hidden=v!=='telegram'
+     if(show&&channelMeta[v])urlInput.placeholder=channelMeta[v].placeholder
+   }
+   channelSel.onchange=syncChannelFields
+   syncChannelFields()
+
+   // 7. Clean footer action bar (matching plainNoteFoot / plainNoteActions)
+   const footer=el('div','remoteFooter')
+   const footHint=el('small','remoteFootHint',t('远程开关变更将在重启 Fugue 后生效。','Remote mode toggle takes effect after restart.'))
+   const actions=el('div','remoteActions')
+   const testBtn=el('button','plainNoteCancel',t('发送测试通知','Send test'))
+   testBtn.type='button'
+   testBtn.onclick=async()=>{
+     testBtn.disabled=true
+     try{
+       const res=await api('remote-settings',{action:'test'})
+       report(res.ok?t('测试通知已发送','Test notification sent'):t('发送失败，请先保存有效推送通道','Send failed. Save a valid channel first.'))
+     }catch(e){report(e)}
+     finally{testBtn.disabled=false}
+   }
+   const saveBtn=el('button','plainNoteSave',t('保存设置','Save'))
+   saveBtn.type='button'
+   saveBtn.onclick=async()=>{
+     saveBtn.disabled=testBtn.disabled=true
+     try{
+       const type=channelSel.value
+       const enabledVal=enabledSw.getAttribute('aria-checked')==='true'
+       const limitedVal=limitedSw.getAttribute('aria-checked')==='true'
+       const pwd=passwordInput?.value||''
+       const logout=data.active&&(pwd||limitedVal)
+       const rawBase=(data.active?pairBaseInput?.value:notifyBaseInput.value)||''
+       const baseForNotify=rawBase.trim()&&(/^https:\/\//i.test(rawBase.trim())||/^http:\/\/127\.0\.0\.1(?::\d+)?(?:\/|$)/i.test(rawBase.trim()))?rawBase.trim():''
+       await api('remote-settings',{
+         action:'save',
+         enabled:enabledVal,
+         password:pwd,
+         remoteReadOnly:limitedVal,
+         channel:!type?undefined:type==='off'?null:{
+           type,
+           url:urlInput.value.trim(),
+           base:baseForNotify,
+           chat:chatInput.value.trim(),
+           quiet:quietInput.value.trim(),
+         },
+       })
+       if(logout)return location.replace('/login')
+       await refreshRemote()
+       report(t('远程与推送设置已保存。远程开关将在重启后生效。','Remote & notification settings saved. Restart to apply remote mode changes.'))
+     }catch(e){report(e)}
+     finally{saveBtn.disabled=testBtn.disabled=false}
+   }
+   actions.append(testBtn,saveBtn)
+   footer.append(footHint,actions)
+   remotePanel.append(footer)
+ }
+ copy.push(()=>{if(remoteData&&remoteLang!==root.lang)renderRemote(remoteData)})
+ async function refreshRemote(){
+   if(!remoteData){
+     remotePanel.replaceChildren(el('p','remoteLoading',en()?'Loading remote settings…':'正在加载远程与推送设置…'))
+   }
+   remoteData=await api('remote-settings')
+   renderRemote(remoteData)
  }
  const alerts=group(general,'任务完成提醒','Completion notifications')
  const notifyMode=select('notifyMode',[
@@ -488,7 +868,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      const toggle=el('button','prefsSwitch')
      toggle.setAttribute('role','switch')
      toggle.setAttribute('aria-checked',String(!blocked))
-     toggle.setAttribute('aria-label',en()?'Include in automatic routing':'参与智能编排')
+     toggle.setAttribute('aria-label',en()?'Include in automatic routing':'允许主 Agent 分配任务')
      toggle.onclick=()=>savePreferences({exclusion:{key:p.key,exclude:!blocked}})
      const include=el('div','policyInclude')
      include.append(el('span','',toggle.getAttribute('aria-label')),toggle)
@@ -783,15 +1163,15 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  const agent=el('button')
  agent.id='projectAgent'
  const projectPlanner=action('projectPlanner','选择模型','Choose model')
- row(models,'规划模型','Planner',projectPlanner)
- const linkMode=select('accountInheritance',[['follow','跟随规划账号','Follow planner'],['pool','项目授权池','Project pool']])
- row(models,'智能分工范围','Automatic routing',linkMode)
+ row(models,'主 Agent','Main agent',projectPlanner,'可查阅当前项目源码、直接回答，或为自己和其他模型安排任务。','Can inspect the current project, answer questions, and assign tasks to itself or other models.')
+ const linkMode=select('accountInheritance',[['follow','优先主 Agent 账号','Prefer main agent account'],['locked','锁定主 Agent 账号','Lock main agent account'],['pool','项目授权池','Project pool']])
+ row(models,'智能分工范围','Automatic routing',linkMode,'优先模式允许限额时换号。锁定后本项目不自动换号，手动指定的分工仍有效。','Preferred accounts can relay on quota limits. Locking disables automatic account switches for this project. Explicit assignments remain valid.')
  linkMode.onchange=async()=>{
    const state=current(),planner=state.scheduling.planner||'',id=planner.slice(1).split(':')[0]
-   const follow=linkMode.value==='follow'
-   if(follow&&id&&id!==state.routingOwner&&!state.scheduling.pool?.includes(id)&&!confirm('允许使用此规划账号执行本项目的任务？'))return refresh()
+   const follow=linkMode.value!=='pool'
+   if(follow&&id&&id!==state.routingOwner&&!state.scheduling.pool?.includes(id)&&!confirm('允许使用此主 Agent 账号执行本项目的任务？'))return refresh()
    try{
-     await api('planner-choice',{root:state.root,planner,inheritAccount:follow,owner:follow?id:''})
+     await api('planner-choice',{root:state.root,planner,inheritAccount:follow,lockAccount:linkMode.value==='locked',owner:follow?id:''})
      await sync()
    }catch(e){report(e);refresh()}
  }
@@ -970,6 +1350,18 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    ['pool-wait','授权接力，耗尽后等待','Switch, then wait'],['auto','仅授权接力','Switch only'],
    ['wait','等待原账号恢复','Wait for recovery'],['pause','暂停任务','Pause']])
  row(globalStrategyGroup,'额度不足时','On quota limit',failover)
+ const relayScope=select('settingsRelayScope',[
+   ['exact','仅同模型、同思考强度','Same model and effort only'],
+   ['effort','允许同模型调整强度','Allow another effort'],
+   ['provider','允许同平台更换模型','Allow other models on this provider'],
+   ['any','允许跨平台接力','Allow other providers']])
+ row(globalStrategyGroup,'自动接力范围','Relay scope',relayScope,'优先使用独立额度的授权账号，保持模型和强度。放宽范围后逐级查找。手动指定、自己完成和复核只换账号。','First try authorized accounts with separate quotas, keeping the model and effort. Broader options add fallbacks. Pinned models, self-only work and reviews keep both.')
+ relayScope.onchange=async()=>{
+   relayScope.disabled=true
+   try{await api('planning-policy',{relayScope:relayScope.value});await sync();updateSend()}
+   catch(e){report(e);refresh()}
+   finally{relayScope.disabled=!['auto','pool-wait'].includes(failover.value)}
+ }
  failover.onchange=async()=>{
    failover.disabled=true
    try{await api('planning-policy',{failover:failover.value});await sync();updateSend()}
@@ -1006,7 +1398,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  const compactThreshold=select('settingsCompactThreshold',[['0','跟随 CLI 默认','CLI default'],['60','60% 时自动压缩','Auto-compact at 60%'],['75','75% 时自动压缩','Auto-compact at 75%'],['85','85% 时自动压缩','Auto-compact at 85%']])
  row(globalContextGroup,'自动压缩阈值','Auto-compact threshold',compactThreshold,'全局生效。Codex / Claude 走原生阈值，Antigravity 调用原生压缩，其余支持计量的 CLI 轮后自动交接压缩。','Global. Native on Codex/Claude/Antigravity; automatic handoff compaction on other metered CLIs.')
  const maxSubtasks=select('settingsMaxSubtasks',[['0','关闭动态委派 (0)','Disabled (0)'],['2','最多 2 个子任务','Up to 2 subtasks'],['4','最多 4 个子任务','Up to 4 subtasks'],['8','最多 8 个子任务','Up to 8 subtasks']])
- row(globalAdvanced,'总控子任务上限','Max conductor subtasks',maxSubtasks,'仅在目标开启总控动态委派时生效，限制单目标额外派发数量。','Applies only when conductor delegation is enabled on a goal.')
+ row(globalAdvanced,'动态委派上限','Dynamic subtask limit',maxSubtasks,'每个目标执行中可追加的子任务数。0 表示关闭，不影响已确认的初始分工。仍受调用次数、并发和额度限制。','Extra tasks per goal during execution. Zero disables dynamic delegation. Call, quota and concurrency limits still apply.')
  const subtaskTokens=select('settingsSubtaskTokens',[['0','不设 Token 阈值','No token cap'],['50000','50k Tokens','50k tokens'],['150000','150k Tokens','150k tokens'],['300000','300k Tokens','300k tokens']])
  row(globalAdvanced,'子任务 Token 阈值','Subtask token cap',subtaskTokens,'超过已上报消耗阈值时暂停继续委派新子任务。','Pauses further subtask dispatch once reported tokens reach this cap.')
  for(const field of [strategy,reserve,policy,concurrency,compactThreshold,maxSubtasks,subtaskTokens])field.onchange=async()=>{
@@ -1211,8 +1603,8 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    const target=typeof next==='boolean'?next:!state.scheduling?.autoExecute
    if(target&&!state.scheduling?.autoExecute){
      const warning=en()
-       ? 'Enable auto-execute after planning?\n\nFugue will skip the allocation confirmation step and immediately start running tasks using your authorized agent quotas in an isolated worktree. Merging changes into your branch still requires your approval.'
-       : '开启「规划后自动运行」？\n\n开启后，模型拆解任务并分配额度后将跳过确认页，直接消耗已授权账号的额度并在隔离工作区启动执行。合并改动到项目分支前仍需你最终确认。'
+       ? 'Enable automatic execution?\n\nFugue will skip the allocation confirmation step and immediately start running tasks using your authorized agent quotas in an isolated worktree. Merging changes into your branch still requires your approval.'
+       : '开启「自主执行」？\n\n明确要求执行时，主 Agent 可跳过方案确认，在隔离工作区自行完成或分配给已授权模型，消耗相应账号的额度。合并改动到项目分支前仍需你最终确认。'
      if(!confirm(warning))return false
    }
    try{
@@ -1378,11 +1770,13 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    restorePreferenceFields(state)
    renderLearning(state)
    reserve.value=String(state?.scheduling?.reserve||0)
-   policy.value=state?.scheduling?.expensive||'complex'
+   policy.value=state?.scheduling?.expensive||'allow'
    const mode=state?.scheduling?.failover??'pool-wait'
    const waiting=mode==='pool-wait'||mode==='wait'
    failover.value=mode
-   linkMode.value=state?.scheduling?.inheritAccount===false?'pool':'follow'
+   relayScope.value=state?.scheduling?.relayScope||'exact'
+   relayScope.disabled=!['auto','pool-wait'].includes(mode)
+   linkMode.value=state?.scheduling?.lockAccount?'locked':state?.scheduling?.inheritAccount===false?'pool':'follow'
    const planner=state?.scheduling?.planner
    if(planner){
      const [id,spec]=planner.slice(1).split(':')
@@ -1416,6 +1810,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    recordingId=null
    showKeyNotice('')
    if(open){
+     refreshRemote().catch(report)
      previous=document.activeElement
      userPrefsGroup.append(userPrefsHost)
      userNoteCtrl?.placeCount()

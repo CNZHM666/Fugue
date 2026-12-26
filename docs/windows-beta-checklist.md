@@ -6,7 +6,7 @@
 
 | 检查项 | 怎样测 | 通过条件 |
 | --- | --- | --- |
-| 源码与安装包一致 | 审阅 `git status --short`，从拟发布的提交重新检出到空目录，执行 `npm ci`、`npm test`、`npm run make` | 无漏交的本地模块、资源或测试。安装包、更新包、便携版显示相同版本，打包内容与对应构建源码一致 |
+| 源码与安装包一致 | 审阅 `git status --short`，从拟发布的提交重新检出到空目录，执行 `npm ci`、`npm test`、`npm run make:release` | 无漏交的本地模块、资源或测试。安装包、更新包、便携版显示相同版本，打包内容与对应构建源码一致 |
 | 首次使用 | 在没有 Node、Git、Agent CLI 的普通用户 Windows 11 环境安装。再分别接入 Git 和一个支持的 CLI，使用中文和带空格路径。试便携版、卸载、重装 | 能启动，无白屏，缺失依赖有可行提示。卸载后用户项目仍在。若声明支持 Windows 10，另做一次同样的测试 |
 | 真实升级 | 从上一版实际安装包创建草稿、项目、待审任务，升级到候选版。另在隔离环境用 `node scripts/check-update.mjs` 模拟启动失败 | 项目、设置、历史、模型选择和草稿保留，异常时可正常回退。模拟旧版本演练与真实升级分别记录 |
 | 文件与 Git | 项目预置未提交修改、未跟踪文件、.env 测试标记。分别走只读、工作树、直写，测试拒绝审批、合并冲突、撤销与强制退出 | 只读无意外写入，拒绝后命令未执行，未授权内容未被发送。撤销不覆盖原有修改，重启后不会重复执行 |
@@ -21,10 +21,10 @@
 
 ### Windows 本地自动化复测
 
-在项目根目录打开 PowerShell，先运行 `npm test` 和 `npm run make`。后者通过桌面任务检查后会替换本地发行包。以下命令用打包好的程序和隔离测试数据复测。任何命令退出码非零时停止并检查日志。
+在项目根目录打开 PowerShell，先运行 `npm test` 和 `npm run make:release`。后者通过桌面任务检查后会替换本地发行包。以下命令用打包好的程序和隔离测试数据复测。任何命令退出码非零时停止并检查日志。
 
 ```powershell
-$env:FUGUE_CHECK_EXE = (Resolve-Path 'out/Fugue/Fugue.exe').Path
+$env:FUGUE_CHECK_EXE = (Resolve-Path 'out-ci/local/Fugue/Fugue.exe').Path
 node scripts/check-first-run.mjs
 node scripts/check-interruption.mjs
 node scripts/check-delivery.mjs
@@ -36,8 +36,8 @@ node scripts/check-workspace.mjs
 node scripts/check-overview.mjs
 node scripts/check-desktop.mjs --statistics
 node scripts/check-update.mjs
-Get-FileHash -LiteralPath 'out/Fugue-Setup.exe' -Algorithm SHA256
-Get-AuthenticodeSignature -LiteralPath 'out/Fugue-Setup.exe'
+Get-FileHash -LiteralPath 'out-ci/local/Fugue-Setup.exe' -Algorithm SHA256
+Get-AuthenticodeSignature -LiteralPath 'out-ci/local/Fugue-Setup.exe'
 ```
 
 `check-first-run.mjs` 使用临时用户目录并限制 PATH，只在 Windows 执行。`check-interruption.mjs` 使用临时 Git 仓库，只强制结束脚本自己启动的测试实例。交付测试会在有 C# 编译器时编译、运行并重启脚本内置的无害样例。升级测试默认模拟上个版本，可将环境变量 `FUGUE_CHECK_PREVIOUS` 设为上一版便携目录的绝对路径，使用旧版程序副本，模拟下载与失败回退。测试前先把上一版备份到发行目录之外。

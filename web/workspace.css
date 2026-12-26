@@ -893,15 +893,9 @@
 .composer-foot {
   flex-wrap: wrap;
 }
-.composer-foot .agentPicker,
-#chooseModel {
+.composer-foot .agentPicker {
   min-width: 0;
   max-width: 100%;
-}
-#chooseModel {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .glyph {
   display: inline-block;
@@ -1448,19 +1442,6 @@
   margin: 4px 0;
   line-height: 1.5;
 }
-#chooseModel {
-  font-size: 12px;
-  border: 0;
-  background: light-dark(#f2ece3,#2e3036);
-  color: light-dark(#66574d,#bebbb7);
-  white-space: nowrap;
-  max-width: 151px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#chooseModel:hover {
-  background: light-dark(#ebe0d1,#3a3c43);
-}
 .row button.nodeModel {
   display: grid;
   place-items: center;
@@ -1478,9 +1459,6 @@
   }
   .bar {
     gap: 5px;
-  }
-  #chooseModel {
-    max-width: 84px;
   }
 }
 .row .nodeDrag {
@@ -1637,10 +1615,6 @@
 .taskAssignment .agentMark img {
   width: 12px;
   height: 12px;
-}
-#chooseModel.modelChosen {
-  background: light-dark(#eae0d2,#3a3c43);
-  color: light-dark(#73503a,#bebbb7);
 }
 #clearComposerModel {
   width: 22px;

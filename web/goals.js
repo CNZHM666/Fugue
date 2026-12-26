@@ -12,7 +12,7 @@ import {
   validateGraph,runnableSteps,
   addUnit,
   removeUnit,
-  buildSubmitSteps,
+  buildSubmitSteps, normalizeAcceptance,
 } from '/draft-graph.js'
 
 export {explicitPlan} from '/launch.js'
@@ -211,7 +211,6 @@ export function goalPlanner({
       mode: state.scheduling?.mode || 'balanced',
       pool: [provider],
       parallel: !explicit,
-      conductor: false,
       retry: modeKind === 'plan' ? false : true,
       reviewer: '',
       steps: initialSteps,
@@ -250,12 +249,12 @@ export function goalPlanner({
 
     d.originalRequest??=title||d.title
     if(readIntent(d.originalRequest))d.readOnly=true
-    const inline=!d.discussionId&&d.auto&&localDraft({...d,files:d.files?.id})
+    const inline=(!d.plannerChoice||d.mode==='economy')&&!d.discussionId&&d.auto&&localDraft({...d,files:d.files?.id})
     if(!d.discussionId && quick && !saved && !manual && !initial && !parent && !origin && d.auto &&
        (inline||d.plannerChoice) && (state.scheduling.autoExecute || d.modeKind==='plan')){
       const local=await chooseLocal(root)
       if(current().root!==root)return
-      const refine=String(title).includes('\n')?{steps:summarizeDraftForRefine(d),acceptance:d.checks.join('；')}:undefined
+      const refine=String(title).includes('\n')?{steps:summarizeDraftForRefine(d),checks:d.checks}:undefined
       return launchAuto({root,draft:d,revision:state.plan.revision,...local,refine,
         language:document.documentElement.lang},clear)
     }
@@ -1122,6 +1121,7 @@ export function goalPlanner({
         if (!active()) return
         const result = await api('workflow', {
           root,
+          selfCheck:!!d.plannerChoice,allowDelegation:d.allowDelegation,parallel:d.parallel,
           op: 'outline-goal',originalRequest:d.originalRequest,initialDraft:first,localOnly:first&&!!inline,
           discussionId:d.discussionId,discussionThrough:d.discussionThrough,
           usageId: d.usageId,
@@ -1143,7 +1143,7 @@ export function goalPlanner({
               ? undefined
               : {
                   steps: summarizeDraftForRefine(d) + '\n调整要求：' + instruction,
-                  acceptance: d.checks.join('；'),
+                  checks: d.checks,
 
                 },
         })
@@ -1151,6 +1151,8 @@ export function goalPlanner({
         d.planner = result.planner
         d.local = result.local === true
         {
+          if(result.allowDelegation===false)d.allowDelegation=false
+          if(result.parallel===false)d.parallel=false
           d.readOnly = result.readOnly === true
           d.review = result.review
           d.reviewRequired = result.reviewRequired===true
@@ -1186,10 +1188,7 @@ export function goalPlanner({
             }
           }
           d.steps = normalizeDraftSteps(incoming)
-          if (result.acceptance) {
-            const checks = result.acceptance.split(/[；;]/).map((s) => s.trim()).filter(Boolean).slice(0, 20)
-            if (checks.length) d.checks = checks
-          }
+          if (result.checks || result.acceptance) d.checks = normalizeAcceptance(result.checks ?? result.acceptance)
         }
 
         preparing = false
@@ -1258,7 +1257,8 @@ export function goalPlanner({
           mode: d.auto ? d.mode : null,
           pool: d.pool,executionAccount:d.executionAccount,
           parallel: isParallelOn,
-          conductor: !!d.conductor,
+          selfCheck: !!d.plannerChoice,
+          allowDelegation: d.allowDelegation,
           autoReview: false,
           retry: d.retry !== false,
           title: d.title,
@@ -1321,7 +1321,7 @@ export function goalPlanner({
         d.local = true
         d.steps = normalizeDraftSteps(inline.steps.map((s,i)=>({...s,depth:0,assignment:'',
           hint:{...s.hint,dependsOn:i?[i-1]:[]}})))
-        d.checks = inline.acceptance.split(/[；;]/).map(s=>s.trim()).filter(Boolean).slice(0,20)
+        d.checks = normalizeAcceptance(inline.checks ?? inline.acceptance)
       }
       preparing = false
       render()

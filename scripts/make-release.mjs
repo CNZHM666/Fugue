@@ -3,12 +3,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildId } from '../lib/build-id.mjs'
+import { checkFile, checkApp, previousPackages } from './portable-artifacts.mjs'
 
+const args = process.argv.slice(2)
+const release = args[0] === '--release'
+if (release) args.shift()
 const root = fs.realpathSync(fileURLToPath(new URL('../', import.meta.url)))
-const out = path.join(root, 'out')
-fs.mkdirSync(out, { recursive: true })
-if (fs.realpathSync(out) !== out) throw Error('发布目录必须位于项目内')
-const stage = fs.mkdtempSync(path.join(out, '.release-'))
 const cache = path.join(root, 'node_modules', '.cache', 'fugue-electron')
 const forge = path.join(
   root,
@@ -18,6 +18,16 @@ const forge = path.join(
   'dist',
   'electron-forge.js',
 )
+if (process.platform !== 'win32') {
+  const command = release || process.env.npm_lifecycle_event === 'make' ? 'make' : 'package'
+  const result = spawnSync(process.execPath, [forge, command, ...args], { cwd: root, stdio: 'inherit' })
+  if (result.error) throw result.error
+  process.exit(result.status ?? 1)
+}
+const out = release ? path.join(root, 'out-ci', 'local') : path.join(root, 'out')
+fs.mkdirSync(out, { recursive: true })
+if (fs.realpathSync(out) !== out) throw Error('发布目录必须位于项目内')
+const stage = fs.mkdtempSync(path.join(out, '.release-'))
 const env = { ...process.env, FUGUE_BUILD_OUT: stage }
 const electron = JSON.parse(
   fs.readFileSync(path.join(root, 'node_modules/electron/package.json')),
@@ -33,26 +43,11 @@ if (
   env.FUGUE_ELECTRON_ZIP_DIR ??= cache
 const app = path.join(out, 'Fugue')
 const setup = path.join(out, 'Fugue-Setup.exe')
-function checkFile(p) {
-  if (
-    !fs.statSync(p).isFile() ||
-    !fs.statSync(p).size ||
-    fs.realpathSync(p) !== p
-  )
-    throw Error('无效发布文件 ' + p)
-}
-function checkApp(dir) {
-  checkFile(path.join(dir, 'Fugue.exe'))
-  const pkg = path.join(dir, 'resources/app/package.json')
-  checkFile(pkg)
-  if (JSON.parse(fs.readFileSync(pkg)).name !== 'fugue-outliner')
-    throw Error('不是 Fugue 程序目录')
-}
 let keep = false
 try {
   const result = spawnSync(
     process.execPath,
-    [forge, 'make', ...process.argv.slice(2)],
+    [forge, release ? 'make' : 'package', ...args],
     { cwd: root, stdio: 'inherit', env },
   )
   if (result.status !== 0) throw result.error || Error('构建失败，原版本保留')
@@ -72,10 +67,11 @@ try {
   checkFile(path.join(portable,'resources','app','desktop','FugueUpdate.exe'))
   for (const entry of fs.readdirSync(path.join(portable,'resources','app')))
     if(!['package.json','desktop','web','lib','server.mjs','node_modules'].includes(entry)) throw Error('存在未预期的发布文件 '+entry)
-  checkFile(installer)
+  const retired = release ? [] : previousPackages(out)
+  if (release) checkFile(installer)
   if (fs.existsSync(app)) checkApp(app)
-  if (fs.existsSync(setup)) checkFile(setup)
-  if (fs.existsSync(setup) !== fs.existsSync(app))
+  if (release && fs.existsSync(setup)) checkFile(setup)
+  if (release && fs.existsSync(setup) !== fs.existsSync(app))
     throw Error('原发布文件不完整，请检查 out')
   const smoke = spawnSync(
     process.execPath,
@@ -157,6 +153,7 @@ try {
   }
   if (contentOnly) verifyRuntime()
   try {
+    for (const file of retired) move(file, path.join(stage, 'old-' + path.basename(file)))
     if (contentOnly) {
       const backup = path.join(stage, 'previous')
       fs.mkdirSync(backup)
@@ -170,26 +167,27 @@ try {
         const replacement=path.join(portable,payload,name)
         if (fs.existsSync(replacement)) move(replacement, target)
       }
-      move(setup, path.join(stage, 'previous.exe'))
     } else if (fs.existsSync(app)) {
       move(app, path.join(stage, 'previous'))
-      move(setup, path.join(stage, 'previous.exe'))
     }
     if (!contentOnly) move(portable, app)
-    move(installer, setup)
-    const feed = path.join(stage,'updates')
-    fs.mkdirSync(feed)
-    for(const file of fs.readdirSync(path.dirname(installer))){
-      if (file==='RELEASES'||file.endsWith('.nupkg')) move(path.join(path.dirname(installer),file),path.join(feed,file))
+    if (release) {
+      if (fs.existsSync(setup)) move(setup, path.join(stage, 'previous.exe'))
+      move(installer, setup)
+      const feed = path.join(stage,'updates')
+      fs.mkdirSync(feed)
+      for(const file of fs.readdirSync(path.dirname(installer))){
+        if (file==='RELEASES'||file.endsWith('.nupkg')) move(path.join(path.dirname(installer),file),path.join(feed,file))
+      }
+      checkFile(path.join(feed,'RELEASES'))
+      if(!fs.readdirSync(feed).some(file=>file.endsWith('-full.nupkg')))throw Error('缺少更新包')
+      const target=path.join(out,'updates')
+      if(fs.existsSync(target)){
+        if(!fs.readdirSync(target).every(f=>f==='RELEASES'||f.endsWith('.nupkg')))throw Error('更新目录中存在其他文件')
+        move(target,path.join(stage,'previous-feed'))
+      }
+      move(feed,target)
     }
-    checkFile(path.join(feed,'RELEASES'))
-    if(!fs.readdirSync(feed).some(file=>file.endsWith('-full.nupkg')))throw Error('缺少更新包')
-    const target=path.join(out,'updates')
-    if(fs.existsSync(target)){
-      if(!fs.readdirSync(target).every(f=>f==='RELEASES'||f.endsWith('.nupkg')))throw Error('更新目录中存在其他文件')
-      move(target,path.join(stage,'previous-feed'))
-    }
-    move(feed,target)
   } catch (error) {
     keep = true
     for (const [from, to] of moved.reverse()) {
@@ -232,7 +230,7 @@ try {
       if (fs.existsSync(ie4uinit)) spawnSync(ie4uinit, ['-show'], { windowsHide: true, timeout: 5000 })
     } catch {}
   }
-  console.log('已发布', app, setup)
+  console.log('已发布', path.join(app, launcher), release ? setup : '')
 } finally {
   if (
     !keep &&

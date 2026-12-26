@@ -92,6 +92,7 @@ test('切换首个执行账号后自动步骤跟随，单步手动指定仍有�
 })
 test('已排除规划器与旧草稿拒绝调用，限额接力也只选择允许的型号',async t=>{
   const {scheduler,settings,engine,plan,request}=fixture(t)
+  settings.relayScope='provider'
   settings.planner='@other:mini'
   assert.throws(()=>scheduler.planner('other','balanced',['other']),/排除/)
   await assert.rejects(goal(engine,plan,{items:[]},{...request,planner:settings.planner},()=>assert.fail()),/排除/)

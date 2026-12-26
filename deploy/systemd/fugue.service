@@ -1,0 +1,25 @@
+[Unit]
+Description=Fugue remote workspace
+After=network-online.target
+
+[Service]
+Type=simple
+User=fugue
+Group=fugue
+WorkingDirectory=/srv/fugue/project
+Environment=FUGUE_HOME=/var/lib/fugue
+Environment=FUGUE_REMOTE=1
+Environment=FUGUE_HOST=127.0.0.1
+Environment=FUGUE_PORT=4317
+EnvironmentFile=/etc/fugue/remote.env
+ExecStart=/usr/bin/node /opt/fugue/server.mjs /srv/fugue/project
+StateDirectory=fugue
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -275,8 +275,10 @@ test('P0.1 + P0.4: 已确认分工中途撞 429 自动跨池接力并生成调�
     claude: { command: process.execPath, protocol: 'claude', args: [finishScript], models: ['sonnet'] },
   }
   const engine = new Engine(root, () => {}, commands)
-  const settings = { pool: [], relay:{claude:true}, mode: 'balanced' }
+  const settings = { pool: [], relay:{claude:true}, relayScope:'any', mode: 'balanced' }
   engine.scheduler = new Scheduler(engine, () => settings, (next) => Object.assign(settings, next), () => ({}))
+  engine.scheduler.refresh=async()=>{}
+  engine.scheduler.observe('claude',{windows:[{window:'5h',remaining:65,at:Date.now()}]})
   const saved = await goal(engine, readPlan(root), { items: [] }, {
     op: 'goal',
     title: '跨号中途接力验证',
@@ -484,7 +486,7 @@ for(const scenario of ['restore','changed','cancel','revoked','stale','busy','fo
 
 test('接力优先选择有实际余额的模型，跳过共用额度、未授权和已尝试账号',()=>{
   const pool=['codex','unknown','claude','shared']
-  const scheduler=new Scheduler({agentNames:()=>pool},()=>({mode:'balanced',pool}))
+  const scheduler=new Scheduler({agentNames:()=>pool},()=>({mode:'balanced',pool,relayScope:'any'}))
   const resource=(agent,remaining)=>({agent,protocol:agent==='claude'?'claude':'codex',available:true,models:['mini'],stats:{},windows:remaining==null?[]:[{window:'5h',remaining,at:Date.now()}]})
   scheduler.resources=()=>[resource('unknown'),resource('outside',100),{...resource('shared',100),sharedWith:['codex']},resource('claude',22)]
   const s={agent:'codex',model:'mini',node:{title:'修改页面',meta:{}},routing:{owner:'codex',pool,level:'medium',domain:'ui',mode:'balanced',confirmed:'@codex:mini',backup:'@unknown:mini'}}
@@ -492,4 +494,42 @@ test('接力优先选择有实际余额的模型，跳过共用额度、未授�
   assert.equal(s.agent,'claude')
   scheduler.select(s,'',['codex','claude'],false,{failover:true})
   assert.equal(s.agent,'unknown')
+})
+
+test('复核中途触发限额时，同模型同强度换号并在只读沙箱重查差异',async t=>{
+  const root=gitProject(t)
+  const script=path.join(root,'.agent-runs','review-relay.cjs')
+  fs.mkdirSync(path.dirname(script),{recursive:true})
+  fs.writeFileSync(script,`
+    const fs=require('node:fs'),args=process.argv.slice(2)
+    let input=''
+    process.stdin.on('data',c=>input+=c)
+    process.stdin.on('end',()=>{
+      const msg=text=>console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
+      if(args[0]==='work'){fs.writeFileSync('one.txt','confirmed');msg('已写入 one.txt');return}
+      if(!args.includes('read-only'))throw Error('review sandbox required')
+      if(args[0]==='first'){console.error('usage limit reached');process.exitCode=1;return}
+      if(!input.includes('one.txt')||fs.readFileSync('one.txt','utf8')!=='confirmed')throw Error('review context missing')
+      msg('VERDICT: PASS')
+    })`)
+  const cli=name=>({command:process.execPath,protocol:'codex',args:[script,name],transport:'exec',models:['mini','standard']})
+  const engine=new Engine(root,()=>{},{codex:cli('work'),first:cli('first'),second:cli('second')})
+  const settings={mode:'balanced',pool:['first'],relay:{second:true},reserve:5}
+  const scheduler=engine.scheduler=new Scheduler(engine,()=>settings,()=>{},()=>({}))
+  scheduler.refresh=async()=>{}
+  for(const id of ['codex','first','second'])scheduler.observe(id,{windows:[{window:'5h',remaining:70,at:Date.now()}]})
+  const plan=await goal(engine,readPlan(root),{items:[]},{
+    op:'goal',title:'写入 one.txt',assignment:'@codex:mini',reviewer:'@first:standard~medium',
+    steps:[{title:'新增 one.txt',assignment:'@codex:mini'}],acceptance:'文件内容为 confirmed'
+  })
+  const run=engine.start(null,plan.revision,{auto:true,selection:[plan.line]})
+  await waitForStatus(run,'review_ready')
+  assert.deepEqual(run.snapshots.map(s=>s.agent),['codex','first','second'])
+  const last=run.snapshots.at(-1)
+  assert.equal(last.role,'review')
+  assert.equal(last.model,'standard')
+  assert.equal(last.effort,'medium')
+  assert.equal(last.verdict.state,'PASS')
+  assert.equal(last.session,false)
+  assert.deepEqual(run.files,['one.txt'])
 })

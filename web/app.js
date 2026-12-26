@@ -1,6 +1,6 @@
 import {requestedItems,priorityItems} from '/results.mjs'
 import {localDraft} from '/local-draft.mjs'
-import {readIntent,simpleAnalysis,discussionIntent,planReply,memoryRequest,projectInstruction} from '/intent.mjs'
+import {readIntent,explicitExecution,simpleAnalysis,discussionIntent,planReply,memoryRequest,projectInstruction} from '/intent.mjs'
 import {chatFeed,installScrollRail} from './flow.js'
 import {projectTasks} from './project-tasks.js'
 import {projectDiscussion} from './discussion.js'
@@ -24,14 +24,14 @@ import {
 import { icon, decorate, copyButton, runAction, renderGreeting, placeComposerMenu, anchorPopover, permissionItem, openPermissions } from "/ui.js";
 import { createQuickSearch } from "/quick-search.js";
 import { renderQuestionCard, renderPlanConfirmCard, renderApprovalCard } from "/cards.js";
-import { normalizeDraftSteps, buildSubmitSteps } from "/draft-graph.js";
+import { normalizeDraftSteps, buildSubmitSteps, normalizeAcceptance, draftTitle } from "/draft-graph.js";
 import { flowView, enableResize, suggestions, handoffChip } from "/flow.js";
 import { assignments } from "/parse.mjs";
 import { runInspector } from "./run-inspect.js";
 import { editor } from "/editor.js";
 import {
   setProfiles,
-  agentLabel, brandOf, brandAccounts, accountControl,
+  agentLabel, brandOf, brandAccounts, accountControl, sameModelProvider, retargetAssignment,
   agentSummary,
   effortLabel,
   formatModelName,
@@ -649,6 +649,7 @@ function report(e, undo, actionLabel = "撤销") {
   clearTimeout(timer);
   timer = setTimeout(() => (t.hidden = true), 5500);
 }
+const remoteMode=document.querySelector('meta[name=remote]')?.content
 async function api(endpoint, data = {}) {
   if(endpoint==='discussion'||endpoint==='control')data={...data,continuous:true}
   let grant;
@@ -664,6 +665,7 @@ async function api(endpoint, data = {}) {
     },
     body: JSON.stringify({ root, ...data }),
   });
+  if(res.status===401&&remoteMode){expired();throw Error("请重新登录")}
   const result = await res.json();
   if(!res.ok&&data.key&&['discussion','control'].includes(endpoint)&&/^(已停止回复|已停止讨论|已停止规划|已取消规划)$/.test(result.error))return {cancelled:true}
   if (!res.ok) throw Error(result.error);
@@ -910,6 +912,40 @@ function labeledField(label, input, browse) {
   group.append(caption, row);
   return group;
 }
+function confirmPrPush(pr, defaultMessage, partialNote = "") {
+  return new Promise((resolve) => {
+    const dialog = $("dialog");
+    const isFork = !!pr?.isCrossRepository;
+    const input = el("input");
+    input.type = "text";
+    input.value = defaultMessage;
+    input.maxLength = 4000;
+    input.placeholder = "请输入提交说明";
+    const field = labeledField("提交说明", input);
+    const noteText = isFork
+      ? `此 PR 来自外部 Fork，将在本地创建新分支保留提交，不会推送到 origin。${partialNote}`
+      : `将基于 PR 基线提交新更改并推送至远端分支 ${pr.headRefName}（不修改主工作区）。${partialNote}`;
+    const note = el("p", noteText);
+    const actions = el("div", "", "modalActions");
+    const cancel = btn("取消", () => dialog.close("cancel"));
+    const submit = btn(isFork ? "导出本地分支" : `确认推回 PR #${pr.number}`, () => dialog.close("confirm"), "primary");
+    actions.append(cancel, submit);
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        dialog.close("confirm");
+      }
+    };
+    dialog.returnValue = "";
+    dialog.addEventListener(
+      "close",
+      () => resolve(dialog.returnValue === "confirm" ? { message: input.value.trim() } : null),
+      { once: true },
+    );
+    modal(isFork ? `导出 PR #${pr.number} 改动` : `推回 PR #${pr.number}`, note, field, actions);
+    input.select();
+  });
+}
 function confirmArchive(message, title = "归档任务", accept = "确认归档") {
   return new Promise((resolve) => {
     const dialog = $("dialog");
@@ -939,7 +975,7 @@ function reversiblePlan(project, plan, revision, message) {
 async function chooseLocal(project) {
   const { files,head,localVersion } = await api("local-files", { root: project });
   if (root !== project) throw Error("项目已切换，请重新运行。");
-  if (!files.length) return {local:false,sourceVersion:head};
+  if (!files.length) return {local:false,sourceVersion:head,requireClean:true};
   const dialog = $("dialog");
   const list = el("details", "", "snapshotFiles");
   list.append(el("summary", "查看 " + files.length + " 个文件"), el("pre", files.join("\n")));
@@ -1151,7 +1187,7 @@ async function switchTo(dir) {
 }
 async function openProject() {
   await notebook.flush();
-  if (window.fugueDesktop) {
+  if (!remoteMode&&window.fugueDesktop) {
     const dir = await window.fugueDesktop.chooseFolder();
     if (dir) await registerProject(dir);
     return;
@@ -1250,6 +1286,7 @@ async function projectAction(target, operation, extras = {}) {
   if (operation === "reset" && target === root) {
     starterDrafts.delete(root)
     composerDrafts.delete(root)
+    consoleSavedText.delete(root)
     restoreComposer()
     selectedLines=[]
     selected = null;
@@ -1302,7 +1339,7 @@ function showProjectMenu(project, anchor, x, y) {
     showPlanningHome()
     await discussion.resetContext()
   })
-  if(window.fugueDesktop?.openProjectFolder)
+  if(!remoteMode&&window.fugueDesktop?.openProjectFolder)
     add('打开项目文件夹','project',()=>window.fugueDesktop.openProjectFolder(target))
   add(project.pinned?'取消置顶':'置顶项目','pin',()=>projectAction(target,'pin',{pinned:!project.pinned}))
   add('从列表移除','trash',async()=>{
@@ -2077,7 +2114,7 @@ const control=controlHub({$,el,btn,icon,api,sync,report,current:()=>state,
     if(!state.projects.length)list.append(el('small','请先打开本地项目，再交接任务。'))
     modal('选择交接项目',list)
   },
-  pickModel:openUnifiedModelPicker,mark,assignmentTitle,
+  pickModel:openUnifiedModelPicker,renderComposerModel,
   onCreateProject:item=>createProjectDialog(item),
   onModelChange:()=>quotaRing?.paint(),
   enter:async (dir,id)=>{await switchTo(dir);if(root!==dir)return;if(id)await openRun(id);else if(state.planning)switchWorkTab(state.planning.id)},
@@ -2330,7 +2367,8 @@ document.onkeydown = (e) => {
       else startTask().catch(report)
       return;
     }
-    if(!e.repeat&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='t'&&state?.listed&&!starter){
+    // Respect the configured side-tab action when the dock is already open.
+    if(!e.repeat&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='t'&&state?.listed&&!starter&&$('#auxAside').hidden){
       e.preventDefault()
       openNewTaskTab(root).catch(report)
       return
@@ -2400,7 +2438,7 @@ $("#settingsToggle").onclick=async()=>{await planGoal.leave();preferences(true)}
 $("#consoleTab .folderIcon")?.replaceWith(icon("project", 15));
 
 $("#projectPlanner").onclick=()=>openUnifiedModelPicker({
-  anchor:$("#projectPlanner"),title:'选择规划模型',currentToken:state.scheduling.planner||'',
+  anchor:$("#projectPlanner"),title:'选择主 Agent',currentToken:state.scheduling.planner||'',
   allowedAgents:state.plannerAgents,plannerOnly:true,
   onSelect:async planner=>{
     const id=planner.slice(1).split(':')[0]
@@ -2767,6 +2805,7 @@ $("#enterPreference").onchange = async () => {
 };
 $("#modeSwitch").onclick = () => {if(state.folder)return report("本地文件夹使用隔离副本，无需开启直写。");preferences(false);if(!directMode()&&!confirm(translate("本次运行将直接修改项目文件，不经过隔离工作区。继续吗？")))return;setDirect(!directMode());if(compactSidebar.matches)setSidebar(false);showComposer(true)};
 function quickAnalysis(text){
+  if(effectiveScheduling()?.planner&&launchMode(effectiveScheduling(),text)==='plan')return false
   return !directMode()&&!composerMode&&!taskRefs.length&&!uploads.items.length&&!uploads.refs.length&&
     !revision.active()&&!selectedLines.length&&simpleAnalysis(text)&&state?.reviewAgents?.includes(composerAgent())
 }
@@ -3240,12 +3279,14 @@ async function openNewTaskTab(targetRoot = root, initialText = '') {
   requestAnimationFrame(() => $("#quick").focus())
 }
 
-async function commitDraftPlan(draft, saveOnly = false) {
+async function commitDraftPlan(draft, saveOnly = false, automatic = false) {
   const plan = draft?.plan
   if (!plan || draft.planning) return
-  const grantMode = settings.nextGrant(draft.root)?.mode
-  const effectivePerm = plan.taskPermission || (plan.readOnly ? 'readonly' : grantMode || state?.permission || 'default')
-  if (effectivePerm === 'full' && !confirm('允许本次任务完全访问？\n\nAgent 可直接执行命令、联网及修改工作区外文件。')) return
+  const grant = settings.nextGrant(draft.root)
+  const grantMode = grant?.mode
+  const effectivePerm = plan.readOnly ? 'readonly' : grantMode || state?.permission || 'default'
+  if (!saveOnly && plan.taskPermission && plan.taskPermission !== effectivePerm && !plan.readOnly)
+    return report('权限已变化，请重新核对任务权限后提交。')
   draft.planning = true
   draft.error = ''
   renderDraftTaskStage(draft.id)
@@ -3253,31 +3294,42 @@ async function commitDraftPlan(draft, saveOnly = false) {
   try {
     await notebook.flush()
     const fresh = await api('state', { root: draft.root })
-    const fallbackTok = '@' + (inheritedAgent(state.scheduling) || composerAgent())
+    const policy=fresh.scheduling||state.scheduling
+    if(plan.plannerChoice&&policy.planner!==plan.plannerChoice)throw Error('主 Agent 已变更，请重新生成方案。')
+    if(automatic&&(!policy.autoExecute||plan.budget?.low))throw Error('自主执行条件已变化，请核对后手动确认。')
+    const source = saveOnly ? {} : await chooseLocal(draft.root)
+    if (root !== draft.root || grant !== settings.nextGrant(draft.root) || fresh.bindingRevision !== state.bindingRevision) throw Error('项目或权限已变化，请重新核对。')
+    const fallbackTok = '@' + (inheritedAgent(policy) || composerAgent())
     const steps = buildSubmitSteps(plan.steps, s => ({
       token: s.assignment || s.hint?.token || fallbackTok,
       dynamic: !s.assignment && !!plan.auto,
     }))
-    const out = await api('workflow', {
+    const access = saveOnly || effectivePerm === 'readonly' ? {} :
+      grant ? settings.consumeGrant(draft.root) : effectivePerm === 'full' ? {fullAccess:true} : {taskPermission:effectivePerm}
+    if (!saveOnly && effectivePerm === 'full' && !grant && !confirm('允许本次任务完全访问？')) throw Error('已取消执行。')
+    if (!saveOnly && grant) settings.completeGrant(grant)
+    const started = await api('workflow', {
       root: draft.root,
-      op: 'goal',
-      selfCheck: true,
+      op: 'submit-goal',
+      ...source, ...access, automatic, saveOnly,
+      usageId: draft.usageId, version: plan.version, bindingRevision: fresh.bindingRevision,
+      planIds: plan.planIds,
       revision: fresh.plan.revision,
       title: plan.title,
       originalRequest: plan.originalRequest,
-      planner: plan.plannerChoice || state.scheduling.planner,
+      planner: plan.plannerChoice,
       smart: !!plan.auto,
-      mode: state.scheduling.mode || 'balanced',
+      mode: policy.mode || 'balanced',
       assignment: fallbackTok,
-      parallel: plan.parallel !== false && state.scheduling.concurrency !== 1,
+      allowDelegation: plan.allowDelegation,
+      parallel: plan.parallel !== false && policy.concurrency !== 1,
       steps,
-      acceptance: plan.checks,
+      checks: plan.checks,
       readOnly: effectivePerm === 'readonly' || !!plan.readOnly,
       modeKind: draft.autoVerify && effectivePerm !== 'readonly' ? 'goal' : '',
       review: plan.review,
       reviewer: plan.reviewer,
       reviewRequired: !!plan.reviewRequired,
-      retry: effectivePerm !== 'readonly',
       files: plan.files,
     })
     if (saveOnly) {
@@ -3287,20 +3339,6 @@ async function commitDraftPlan(draft, saveOnly = false) {
       report('已保存为项目待办。')
       return
     }
-    const grant = settings.nextGrant(draft.root)
-    const consumed = grant ? settings.consumeGrant(draft.root) : {}
-    if (grant) settings.completeGrant(grant)
-    const access = effectivePerm === 'readonly'
-      ? { readOnly: true }
-      : effectivePerm === 'full'
-        ? { fullAccess: true }
-        : { taskPermission: effectivePerm, ...consumed }
-    const started = await api('auto', {
-      root: draft.root,
-      revision: out.revision,
-      selection: [out.line],
-      ...access,
-    })
     if (started.error) throw Error(started.error)
     draftTaskTabs.delete(draft.id)
     const idx = openTaskTabs.indexOf(draft.id)
@@ -3320,7 +3358,7 @@ async function submitDraftTask(draft) {
   const raw = field.value.trim()
   if (!raw || draft.planning) return
   const direct = directMode()
-  const readOnlyPerm = (settings.nextGrant(draft.root)?.mode || state?.permission) === 'readonly' || composerMode === 'plan'
+  const readOnlyPerm = (settings.nextGrant(draft.root)?.mode || state?.permission) === 'readonly' || composerMode === 'plan' || readIntent(raw)
   if (direct && readOnlyPerm) return report('只读分析不能直写，请关闭本次直写。')
   draft.text = raw
   draft.title = draft.plan?.title || raw.slice(0, 24)
@@ -3357,15 +3395,15 @@ async function submitDraftTask(draft) {
   if (!willPlan(raw)) {
     const manualTok = /^@[\w-]+(?::\S+)?(?=\s)/.exec(raw)?.[0] || draft.manualAssignment || composerAssignment || '@' + $("#provider").value
     draft.plan = {
-      title: raw.replace(/^@[\w-]+(?::\S+)?\s+/, '').slice(0, 48),
-      originalRequest: promptText,
+      title: draftTitle(raw),
+      originalRequest: promptText.replace(/^@[\w-]+(?::\S+)?\s+/, ''),
       auto: false,
       parallel: false,
       readOnly: readOnlyPerm,
-      taskPermission: settings.nextGrant(draft.root)?.mode || state?.permission || 'default',
+      taskPermission: readOnlyPerm ? 'readonly' : settings.nextGrant(draft.root)?.mode || state?.permission || 'default',
       modeKind: draft.autoVerify ? 'goal' : '',
       files: uploaded?.id,
-      steps: normalizeDraftSteps([{ title: raw.replace(/^@[\w-]+(?::\S+)?\s+/, ''), assignment: manualTok }]),
+      steps: normalizeDraftSteps([{ title: draftTitle(raw, 220), assignment: manualTok }]),
       checks: ['核对目标要求并验证实际结果'],
       version: crypto.randomUUID(),
     }
@@ -3378,7 +3416,7 @@ async function submitDraftTask(draft) {
   const planner = state?.scheduling?.planner
   if (!planner) {
     openLaunchPicker()
-    return report('请先选择规划模型，或切换为指定模型执行。')
+    return report('请先选择主 Agent，或切换为指定模型执行。')
   }
   draft.planning = true
   renderDraftTaskStage(draft.id)
@@ -3388,13 +3426,16 @@ async function submitDraftTask(draft) {
     const refine = draft.plan
       ? {
           steps: draft.plan.steps.map((s, i) => `${i + 1}. ${s.title} ${s.assignment || s.hint?.token || ''}`).join('\n') + '\n调整要求：' + promptText,
-          acceptance: (draft.plan.checks || []).join('；'),
+          checks: draft.plan.checks,
         }
       : undefined
     const res = await api('workflow', {
       root: draft.root,
       op: 'outline-goal',
-      modelDriven: true,
+      modelDriven: true, independent: true,
+      pool: fresh.scheduling?.pool || [],
+      allowDelegation: draft.plan?.allowDelegation,
+      parallel: draft.plan?.parallel,
       smart: true,
       selfCheck: true,
       revision: fresh.plan.revision,
@@ -3402,7 +3443,7 @@ async function submitDraftTask(draft) {
       planner,
       mode: state.scheduling.mode || 'balanced',
       assignment: '@' + (inheritedAgent(state.scheduling) || composerAgent()),
-      title: draft.plan?.title || raw.slice(0, 80),
+      title: draft.plan?.title || draftTitle(raw),
       originalRequest: draft.plan?.originalRequest || promptText,
       readOnly: readOnlyPerm,
       modeKind: draft.autoVerify ? 'goal' : '',
@@ -3417,11 +3458,13 @@ async function submitDraftTask(draft) {
     })))
     const isReadOnly = readOnlyPerm || res.readOnly === true
     draft.plan = {
-      title: res.label || draft.plan?.title || raw.slice(0, 48),
+      title: draftTitle(res.label || draft.plan?.title || raw),
+      planIds: [...new Set([...(draft.plan?.planIds || []), res.planId].filter(Boolean))],
       originalRequest: draft.plan?.originalRequest || promptText,
       explanation: res.explanation || '',
       auto: true,
-      parallel: true,
+      parallel: res.parallel !== false,
+      allowDelegation: res.allowDelegation,
       plannerChoice: planner,
       readOnly: isReadOnly,
       taskPermission: isReadOnly ? 'readonly' : (settings.nextGrant(draft.root)?.mode || state?.permission || 'default'),
@@ -3430,7 +3473,8 @@ async function submitDraftTask(draft) {
       steps,
       review: res.review,
       reviewRequired: !!res.reviewRequired,
-      checks: (res.acceptance || '按确认的要求验证结果').split(/[；;]/).map(s => s.trim()).filter(Boolean),
+      budget: res.budget,
+      checks: normalizeAcceptance(res.checks ?? res.acceptance),
       version: crypto.randomUUID(),
       awaiting: true,
     }
@@ -3438,8 +3482,9 @@ async function submitDraftTask(draft) {
     draft.planning = false
     clearComposerInput()
     paintWorkTabs()
-    if (state.scheduling.autoExecute && !refine && !isReadOnly) {
-      await commitDraftPlan(draft, false)
+    if (state.scheduling.autoExecute && !refine && !isReadOnly && !res.budget?.low &&
+        !draft.plan.files && explicitExecution(raw)) {
+      await commitDraftPlan(draft, false, true)
       return
     }
     renderDraftTaskStage(draft.id)
@@ -3473,7 +3518,7 @@ function renderDraftTaskStage(tabId) {
   }
   if (draft.planning) {
     const spin = el('div', '', 'planLiveHead')
-    spin.append(el('i', '', 'planLiveSpinner'), el('span', '规划模型正在结合实时额度与可用模型自主判断分工…', 'planLivePhase'))
+    spin.append(el('i', '', 'planLiveSpinner'), el('span', '主 Agent正在结合实时额度与可用模型自主判断分工…', 'planLivePhase'))
     host.append(spin)
   }
   if (draft.plan && !draft.planning) {
@@ -3936,7 +3981,7 @@ function buildFastToggleBar(project, local) {
   sw.onclick = async (e) => {
     e.stopPropagation();
     if (sw.disabled) return;
-    if(local){local.enabled=!local.enabled;syncVisual();return}
+    if(local){local.enabled=!local.enabled;syncVisual();local.changed?.();return}
     const next = !state?.scheduling?.fastMode;
     sw.disabled = true;
     try {
@@ -3955,69 +4000,33 @@ function buildFastToggleBar(project, local) {
   };
   return { bar, syncVisual };
 }
-function syncComposerModel() {
-  const raw = $("#quick").value.trim(),
-    agent = composerAgent();
-  const token = /^@[\w-]+:([^\s]+)/.exec(
-    raw.startsWith("@") ? raw : activeManualAssignment(),
+function renderComposerModel(button, token, action, fast = false) {
+  const [prefix, spec] = (token || "").split(/:(.*)/s);
+  const agent = prefix.slice(1);
+  const { model, effort } = assignmentInfo(spec);
+  const label = model && formatModelName(attachMentions.modelLabel(agent, model) || model);
+  const caption = agent ? label || "默认模型" : "选择模型";
+  const warning = agent && modelAccountBlocked(agent) ? "尚未登录"
+    : model && modelExcluded(state.scheduling, brandOf(agent), model) ? "已排除" : "";
+  const details = [agent && agentLabel(agent), caption, effort && "思考强度 " + effortLabel(effort),
+    fast && supportsFastMode(agent) && "Fast 已开启", warning, action];
+  button.title = details.filter(Boolean).join(" · ");
+  button.setAttribute("aria-label", button.title);
+  button.toggleAttribute("data-warning", !!warning);
+  button.replaceChildren(
+    agent ? mark(agent) : icon("model", 18),
+    el("span", caption, "composerModelLabel"),
+    icon("down", 14),
   );
-  const info = assignmentInfo(token?.[1]);
-  const model = info.model;
-  const label =
-    attachMentions.modelLabel(agent, model) ||
-    state?.modelOptions[agent]?.models.find((m) => m.id === model)?.label;
+}
+function syncComposerModel() {
+  const raw = $("#quick").value.trim();
+  const planning = usesPlanner(raw);
   const control = $("#chooseModel");
-  const text = agentLabel(agent) + " · " + (formatModelName(label || model) || "默认") + info.suffix;
-  const planning=usesPlanner(raw)
-  const fastOn = !!state?.scheduling?.fastMode;
-  const renderModel = (provider, label, fastTag) => {
-    const caption = el("span", "", "composerModelLabel");
-    label.split(" · ").forEach((part, index) => {
-      if (index) caption.append(el("span", " · ", "modelSeparator"));
-      caption.append(part);
-    });
-    control.replaceChildren(...(provider ? [mark(provider)] : []),
-      caption, ...(fastTag ? [fastTag] : []), icon("down", 14));
-  };
-  control.dataset.automatic=String(planning)
-  if(planning){
-    const choice=state?.scheduling?.planner
-    let name='选择规划模型'
-    let plannerAgent=''
-    if(choice&&!modelAccountBlocked(choice.slice(1).split(':')[0])){
-      const [prefix,spec='']=choice.split(/:(.*)/s)
-      const info=assignmentInfo(spec)
-      plannerAgent=prefix.slice(1)
-      const rawPretty=info.model?(state?.modelOptions?.[plannerAgent]?.models?.find(m=>m.id===info.model)?.label||info.model):''
-      const pretty=rawPretty?formatModelName(rawPretty):agentLabel(plannerAgent)
-      name=pretty+(info.effort?' · '+effortLabel(info.effort):'')+(modelExcluded(state.scheduling,brandOf(plannerAgent),info.model)?' · 已排除':'')
-    }
-    const showFast = fastOn && (!plannerAgent || supportsFastMode(plannerAgent));
-    const fastTag = showFast ? el('span', '', 'fastChip') : null;
-    if (fastTag) {
-      fastTag.title = 'Fast 模式已开启';
-      fastTag.append(icon('zap', 11));
-    }
-    renderModel(plannerAgent, name, fastTag)
-    control.title="选择项目规划模型" + (showFast ? " · Fast 已开启" : "")
-    control.setAttribute("aria-label",control.title)
-    quotaRing?.paint()
-    return
-  }
-  control.setAttribute("aria-label","选择执行模型")
-  if(modelAccountBlocked(agent)){
-    renderModel(agent,agentLabel(agent)+' · 尚未登录')
-    control.title='选择已登录的账号'
-    quotaRing?.paint()
-    return
-  }
-  const fastTag = fastOn && supportsFastMode(agent) ? el("span", "", "fastChip") : null;
-  if (fastTag) {
-    fastTag.title = "Fast 模式已开启";
-    fastTag.append(icon("zap", 11));
-  }
-  renderModel(agent, text, fastTag);
-  control.title = text + " · 选择账号、模型与思考强度" + (fastTag ? " · Fast 已开启" : "");
+  const manual = raw.startsWith("@") ? raw : activeManualAssignment();
+  const spec = /^@[\w-]+(:[^\s]+)/.exec(manual)?.[1] || "";
+  const token = planning ? state?.scheduling?.planner : "@" + composerAgent() + spec;
+  renderComposerModel(control, token, planning ? "选择项目主 Agent" : "选择执行模型", state?.scheduling?.fastMode);
   quotaRing?.paint();
 }
 $("#provider").onchange = () => {
@@ -4075,27 +4084,20 @@ async function saveLaunch(mode,executor,picked=false){
   updateSend()
   return true
 }
-function launchTabs(mode,popup,strategies){
+function launchHeader(mode,popup,strategies){
   const header=el('div','','launchHeader')
-  const tabs=el('div','','launchTabs')
-  for(const [key,label] of [['plan','智能编排'],['direct','手动编排']]){
-    const tab=btn(key==='plan'?'智能':'手动',async()=>{
-      if(key===mode){popup.hidePopover();return}
-      if(await saveLaunch(key)){
-        popup.hidePopover()
-        plannerButton.click()
-      }
-    })
-    tab.type='button'
-    tab.title=label
-    tab.setAttribute('aria-label',label)
-    tab.prepend(icon(key==='plan'?'sparkle':'sliders',15))
-    tab.dataset.launch=key
-    tab.setAttribute('aria-pressed',String(key===mode))
-    tabs.append(tab)
-  }
-  header.append(tabs)
   if(strategies)header.append(strategies)
+  const manual=mode==='direct'
+  const option=btn(manual?'返回主 Agent':'指定分工',async()=>{
+    if(manual&&(effectiveScheduling()?.launchMode==='direct'||directMode())&&!await saveLaunch('plan'))return
+    popup.hidePopover()
+    openLaunchPicker(!manual)
+  })
+  option.type='button'
+  option.title=manual?'由主 Agent 自主决定执行和委派':'为下一项任务指定执行模型，选择后生效'
+  option.prepend(icon(manual?'sparkle':'sliders',15))
+  option.dataset.launch=manual?'plan':'direct'
+  header.append(option)
   return header
 }
 function plannerControls(project){
@@ -4113,7 +4115,7 @@ function plannerControls(project){
     item.setAttribute('aria-pressed',String(mode===(state.scheduling.mode||'balanced')))
     bar.append(item)
   }
-  const {bar:auto,sw}=buildModelSwitch('规划后自动运行','launch')
+  const {bar:auto,sw}=buildModelSwitch('自主执行','launch')
   sw.classList.add('launchAuto')
   sw.setAttribute('aria-checked',String(!!state.scheduling.autoExecute))
   sw.onclick=async()=>{
@@ -4293,14 +4295,14 @@ function positionModelMenu(menu,anchor,estimate,live){
     menu.style.bottom=menu.style.top=menu.style.maxHeight=''
   },{once:true})
 }
-function openLaunchPicker(){
+function openLaunchPicker(manual=false){
   // The picker follows the selected launch mode, independent of the draft or thread.
-  if(effectiveScheduling()?.launchMode==='direct'||directMode()){
+  if(manual===true||effectiveScheduling()?.launchMode==='direct'||directMode()){
     const popup=$('#followupModelMenu')
     plannerButton.setAttribute('aria-controls',popup.id)
     popup.addEventListener('toggle',()=>plannerButton.setAttribute('aria-expanded',String(popup.matches(':popover-open'))),{once:true})
     return openUnifiedModelPicker({anchor:plannerButton,currentToken:activeManualAssignment()||'@'+composerAgent(),
-      controls:launchTabs('direct',popup),onSelect:token=>saveLaunch('direct',token,true).catch(report)})
+      controls:launchHeader('direct',popup),onSelect:token=>saveLaunch('direct',token,true).catch(report)})
   }
   plannerButton.setAttribute('aria-controls',dispatchOptions.id)
   const project=root
@@ -4569,7 +4571,7 @@ function openLaunchPicker(){
     if(scroll)body.querySelector('.modelList').scrollTop=scroll
   }
   const {bar,auto}=plannerControls(project)
-  dispatchOptions.replaceChildren(launchTabs('plan',dispatchOptions,bar),grid,effortBar,auto,fastCtrl.bar)
+  dispatchOptions.replaceChildren(launchHeader('plan',dispatchOptions,bar),grid,effortBar,auto,fastCtrl.bar)
   dispatchOptions.style.visibility='hidden'
   dispatchOptions.showPopover()
   positionModelMenu(dispatchOptions,plannerButton,380,live)
@@ -5005,11 +5007,11 @@ async function handleDiscussion(intent,raw,submittedAt){
   if(schedule&&discussion.handoff)throw Error('请先取消交接，再创建定时任务。')
   if(schedule&&(uploads.items.length||uploads.refs.length||taskRefs.length))throw Error('定时任务不能附加文件或任务引用。')
   const reply=!mode&&planReply(raw,discussion.thread?.plan)
-  if(!planner&&!reply&&!memoryRequest(raw)&&!projectInstruction(raw)&&!schedule){openLaunchPicker();return report('请先选择规划模型')}
+  if(!planner&&!reply&&!memoryRequest(raw)&&!projectInstruction(raw)&&!schedule){openLaunchPicker();return report('请先选择主 Agent')}
   if(reply&&(uploads.items.length||uploads.refs.length||taskRefs.length))throw Error('请先说明新增资料的用途。')
   const launching=reply==='confirm'&&!schedule&&!discussion.thread?.plan?.operation
   const local=launching?await chooseLocal(root):{}
-  if(reply)await notebook.flush()
+  if(reply||state.scheduling.autoExecute)await notebook.flush()
   const reference=await buildTaskRefContext()
   const files=await uploads.upload()
   if(project!==root)return
@@ -5042,11 +5044,11 @@ async function planQuick(explicit,submittedAt,discussionId,discussionThrough) {
   const inline=!explicit&&!uploads.items.length&&!uploads.refs.length&&localDraft({title:text,reference,modeKind:composerMode})
   if(!inline&&!initial.length&&!explicit&&!state.scheduling.planner&&!/^#.+\n[-*] \[ \]/.test(raw)){
     openLaunchPicker()
-    return report('请先选择规划模型')
+    return report('请先选择主 Agent')
   }
   const fixed=!!explicit || !discussionId&&raw.startsWith('@');
   const linked=!fixed&&inheritedAgent(state.scheduling)
-  if(linked&&!state.agents.includes(linked))throw Error('规划账号不可用，请重新选择。')
+  if(linked&&!state.agents.includes(linked))throw Error('主 Agent 账号不可用，请重新选择。')
   if(linked&&state.scheduling.plannerOwner!==linked){
     if(!await authorizeOwner(linked,state.scheduling.planner))return
     if(project!==root)return
@@ -5372,22 +5374,13 @@ async function switchQuotaAccount(id) {
   const project = root;
   const field = $("#quick");
   const raw = field.value.trim();
-  const protocol = agent => state.profiles?.[agent]?.protocol || agent;
-  const current = quotaAgent();
-  const sameProto = protocol(current) === protocol(id) &&
-    (protocol(id) !== 'codebuddy' || (state.profiles?.[current]?.region || 'cn') === (state.profiles?.[id]?.region || 'cn'));
-  // Model and effort suffixes belong to the provider, not the profile.
-  function retarget(token) {
-    const match = /^@([\w-]+)(:\S+)?$/.exec(token || "");
-    const from = match?.[1] === "agy" ? "antigravity" : match?.[1];
-    return "@" + id + (protocol(from) === protocol(id) && sameProto ? match?.[2] || "" : "");
-  }
+  const sameProto = sameModelProvider(quotaAgent(), id);
   const targetLabel = agentLabel(id);
   const doneMsg = sameProto
     ? `已切换至 ${targetLabel}`
     : `已切换至 ${targetLabel}（已使用该平台默认模型）`;
-  if (usesPlanner(raw) && ["codex", "claude", "antigravity"].includes(protocol(id))) {
-    const planner = retarget(state.scheduling.planner);
+  if (usesPlanner(raw) && ["codex", "claude", "antigravity"].includes(brandOf(id))) {
+    const planner = retargetAssignment(state.scheduling.planner, id);
     if(!await authorizeOwner(id))return
     await saveModelChoice("planner-choice", { root: project, planner,owner:state.scheduling.inheritAccount===false?'':id });
     if (project !== root) return;
@@ -5408,12 +5401,12 @@ async function switchQuotaAccount(id) {
     report(doneMsg);
     return;
   }
-  await saveLaunch("direct", retarget(activeManualAssignment() || projectAssignment()));
+  await saveLaunch("direct", retargetAssignment(activeManualAssignment() || projectAssignment(), id));
   updateSend();
   quotaRing?.paint();
   report(doneMsg);
 }
-quotaRing = createQuotaRing({
+if(remoteMode!=='readonly')quotaRing = createQuotaRing({
   el,
   btn,
   api,
@@ -5810,6 +5803,7 @@ function setSideTabVisual(tab, readingFile = false,entry,existing) {
   }
 }
 function switchSideTab(tab, forceTree = false, entry, existing) {
+  if(remoteMode&&['preview','terminal'].includes(tab))return report('请在本机使用预览或终端。')
   if(starter&&!['new','terminal'].includes(tab))return
   const aside = $("aside");
   if (compactSidebar.matches) setSidebar(false);
@@ -5906,6 +5900,8 @@ new MutationObserver(()=>{
 }).observe($('#auxAside'),{attributes:true,attributeFilter:['hidden']})
 async function openRun(id, anchor) {
   if(starter&&!sending)leaveStarter()
+  // The task pane opens a run directly, without going through switchWorkTab.
+  saveCurrentComposerDraft()
   if(selected!==id){
     sidePreview?.reset()
     if(activeSideTab==="preview"||activeSideTab==="review")setSideTabVisual("new")
@@ -6004,7 +6000,7 @@ async function openRun(id, anchor) {
   field.maxLength = 12000;
   field.rows = 1;
   field.value = draft.text;
-  const toolbar = el("div", "", "flowTools");
+  const toolbar = el("div", "", "flowTools composerTools");
   let run,
     busy = false;
   function insert(text) {
@@ -6019,7 +6015,7 @@ async function openRun(id, anchor) {
     field.oninput();
     field.focus();
   }
-  const add = btn("",()=>{}, "flowAdd","添加附件或引用");
+  const add = btn("",()=>{}, "flowAdd composerAdd","添加附件或引用");
   const attached=materials({
     field,button:add,host:followup,api,report,project:()=>targetRoot,locked:()=>busy,
     openMenu:true,
@@ -6059,7 +6055,7 @@ async function openRun(id, anchor) {
           renderFollowup(run);
         },
       }),
-    "flowModel",
+    "flowModel composerModel",
     "调整下一轮模型与思考强度",
   );
 
@@ -6552,7 +6548,6 @@ async function openRun(id, anchor) {
     send.setAttribute("aria-label", send.title);
     model.hidden = !draft.handoff && r.steps !== 1 && !r.canFollowUp;
     model.disabled = live;
-    model.title = live ? "当前执行模型" : "调整下一轮模型与思考强度";
     model.value =
       draft.assignment ||
       "@" +
@@ -6562,11 +6557,7 @@ async function openRun(id, anchor) {
             encodeURIComponent(r.model || "") +
             (r.effort ? "~" + r.effort : "")
           : "");
-    model.replaceChildren(
-      mark(model.value.slice(1).split(":")[0]),
-      el("span", assignmentTitle(model.value, model.value.slice(1).split(":")[0])),
-      icon("down", 12),
-    );
+    renderComposerModel(model, model.value, live ? "当前执行模型" : "调整下一轮模型与思考强度");
     quotaRing?.paint();
     const ctx = r.context;
     const planned=draft.assignment?.split('~')[0]
@@ -6816,6 +6807,26 @@ async function openRun(id, anchor) {
       row.prepend(left, right);
       stepList.append(row);
     }
+    const loop=r.report?.loopUsage
+    if(loop?.calls){
+      const info=el('section','','metricsStepList usageDetail')
+      const value=n=>n==null?'未知':fmtTokens(n)
+      const names={discussion:'主 Agent 对话',planning:'方案',work:'执行',review:'复核',subtask:'动态子任务'}
+      info.append(el('div','本次任务全流程'+(loop.partial?'（部分计量）':''),'metricsSectionTitle'))
+      for(const [key,m] of [['total',loop],...Object.entries(loop.stages)]){
+        const row=el('div','','usageReading')
+        row.append(el('span',names[key]||'已计量合计'),el('span',m.calls+' 次调用'),
+          el('span',m.rounds+' 条计量'),el('strong',value(m.total)+(m.total==null?'':' Token')))
+        row.title='缓存输入 '+value(m.cached)+' · 非缓存输入 '+value(m.fresh)+' · 输出 '+value(m.output)
+        info.append(row)
+      }
+      info.append(el('p','缓存输入 '+value(loop.cached)+' · 非缓存输入 '+value(loop.fresh)+' · 输出 '+value(loop.output)))
+      info.append(el('p','单条计量输入峰值 '+value(loop.peakInput)+' · 缓存输入已计入累计值，额度变化以实际观测为准。'))
+      if(loop.partial)info.append(el('p','部分调用缺少用量记录，合计仅包含已上报的部分。'))
+      const reads=loop.sourceStats
+      if(reads?.queries)info.append(el('p','项目查询 '+reads.queries+' 次 · 读取文件 '+reads.reads+' 次 · 复用 '+reads.hits+' 次 · 省略重复片段 '+reads.repeated+' 行'))
+      wrap.append(info)
+    }
     const usage=r.report?.phaseUsage||r.report?.observedUsage||[]
     if(usage.length||r.report?.avoidedPromptTokens||r.report?.adjustments?.length){
       const info=el('section','','metricsStepList usageDetail')
@@ -6902,7 +6913,7 @@ async function openRun(id, anchor) {
         throw Error("任务执行中，请等本轮结束后再切换账号。");
       if ((run.direct || run.interactive) && id !== run.agent)
         throw Error("直写或终端任务请继续使用原账号。");
-      draft.assignment = "@" + id;
+      draft.assignment = retargetAssignment(model.value, id);
       renderFollowup(run);
     },
     anchor,
@@ -6959,20 +6970,7 @@ async function openRun(id, anchor) {
       if (selected === id && drawerRoot === targetRoot) await detail();
       report(`已丢弃 ${filePath} 的改动`);
     },
-    onSelectionChange: (selectedPaths, totalCount) => {
-      const mergeBtn = $("#sideReviewPane .mergeSlot button.primary");
-      if (mergeBtn && mergeBtn.dataset.mergeBaseLabel) {
-        mergeBtn.disabled = !selectedPaths.length;
-        const labelText = !selectedPaths.length
-          ? "请先勾选文件"
-          : selectedPaths.length < totalCount
-            ? `合并所选 ${selectedPaths.length}/${totalCount} 个文件`
-            : mergeBtn.dataset.mergeBaseLabel;
-        const span = mergeBtn.querySelector("span.mergeLabelText");
-        if (span) span.textContent = labelText;
-        else mergeBtn.lastChild.textContent = labelText;
-      }
-    },
+    onSelectionChange: syncMergeSelection,
   });
   const opening = panel.flow
   try { await detail(true) } finally {
@@ -7123,6 +7121,19 @@ function recoveryHint(r) {
   );
 }
 const recentDetails = new Map();
+function syncMergeSelection() {
+  const count = review.getSelectedFiles().length;
+  const total = review.getTotals().files;
+  for (const button of document.querySelectorAll("#panel [data-merge-base-label], #sideReviewPane [data-merge-base-label]")) {
+    const selectable = button.hasAttribute("data-selectable");
+    button.disabled = !!$("#panel").flow?.merging || (selectable && !count);
+    const prefix = button.dataset.partialPrefix || "合并所选";
+    const label = !selectable || count === total ? button.dataset.mergeBaseLabel
+      : count ? `${prefix} ${count}/${total} 个文件` : "请先勾选文件";
+    button.querySelector(".mergeLabelText").textContent = label;
+    button.setAttribute("aria-label", label === button.dataset.mergeBaseLabel ? button.dataset.actionLabel : label);
+  }
+}
 async function detail(initialData, fresh) {
   const seq = ++detailSeq,
     id = selected,
@@ -7318,6 +7329,7 @@ async function detail(initialData, fresh) {
       b.title = r.verificationIssue || r.localEvidence.issues.join("；");
       return b;
     }
+    if (r.deliveryResult?.verification==="unverified") return el("span","交付版本未验证","verifBadge stale");
     const passedChecks = (r.turns || []).some((t) => (t.handoff?.checks || []).some(([, s]) => s === "done"));
     if (passedChecks && ["review_ready", "completed", "merged"].includes(r.status)) {
       return el("span", "已验证通过", "verifBadge passed");
@@ -7361,7 +7373,7 @@ async function detail(initialData, fresh) {
     const webWork=webChanged||activeSideTab==='preview'||/网页|前端|页面|\bweb\b|网站|浏览器|应用|界面|接口/i.test(r.goalTitle||r.title)
     if(outputFile&&!webChanged)
       previewChipSlot.append(btn('查看成果',()=>{switchSideTab('files');return docs.open(outputFile,id,project)},'inlinePreviewChip',outputFile))
-    if(webWork)sidePreview.inspect([id,r.status,r.turnCount,files.join('|')].join(':')).then(info=>{
+    if(webWork&&!remoteMode)sidePreview.inspect([id,r.status,r.turnCount,files.join('|')].join(':')).then(info=>{
       if(!previewChipSlot.isConnected||selected!==id||project!==root||!info?.isWeb||(!info.htmlEntries.length&&!info.scripts.length))return
       const entry=info.scripts.length?undefined:info.htmlEntries[0]
       previewChipSlot.prepend(btn('打开应用',()=>switchSideTab("preview",false,entry),'inlinePreviewChip','在工作台打开当前任务的应用'))
@@ -7444,7 +7456,7 @@ async function detail(initialData, fresh) {
     const row=el("div","","artifactRow");
     let name=file.outputName||file.name;
     const saved=file.state==="saved",conflict=file.state==="conflict"
-    const label=saved?"打开所在位置":conflict?"保留两个版本":"导出到 out"
+    const label=saved?(remoteMode?"查看保存路径":"打开所在位置"):conflict?"保留两个版本":"导出到 out"
     async function reveal(){
       if(!saved){
         const result=await api("save-artifact",{root:project,id,sha:file.sha,alternate:conflict})
@@ -7469,7 +7481,7 @@ async function detail(initialData, fresh) {
       const box=el('div','','artifactMenu')
       box.popover='auto'
       const add=(text,fn,cls)=>box.append(btn(text,()=>{box.hidePopover();return fn()},cls))
-      add('打开所在位置',reveal)
+      add(remoteMode?'查看保存路径':'打开所在位置',reveal)
       if(/\.exe$/i.test(name)&&window.fugueDesktop?.runOutput)
         add('运行程序',()=>window.fugueDesktop.runOutput(project,name,file.sha),'launchArtifact')
       if(window.fugueDesktop?.copyOutput)add('另存为…',()=>window.fugueDesktop.copyOutput(project,name,file.sha))
@@ -7499,14 +7511,136 @@ async function detail(initialData, fresh) {
       deliverySlot.append(row)
     }
   }
+  if (r.pr?.number) {
+    const pr = r.pr;
+    const banner = el("div", "", "prBannerBar");
+    const bInfo = el("div", "", "prBannerInfo");
+    bInfo.append(
+      icon("pullRequest", 15),
+      el("strong", `PR #${pr.number}`),
+      el("code", `${pr.headRefName || r.branch} → ${pr.baseRefName || "main"}`),
+    );
+    if (pr.isCrossRepository) bInfo.append(el("span", "Fork", "fgMetaChip warn"));
+    if (pr.pushedSha) {
+      const stateCls = ["ready", "merged", "failing"].includes(pr.remoteState) ? " " + pr.remoteState : "";
+      bInfo.append(
+        el("span", pr.remoteSummary || `已推回 ${pr.pushedSha.slice(0, 7)}`, "prRemotePill" + stateCls),
+      );
+    } else if (pr.exportedBranch) {
+      bInfo.append(el("span", `已导出分支 ${pr.exportedBranch}`, "prRemotePill ready"));
+    }
+    const bActs = el("div", "", "prBannerActions");
+    if (pr.pushedSha && !["merged", "closed"].includes(pr.remoteState)) {
+      const checkBtn = btn("刷新状态", async () => {
+        checkBtn.disabled = true;
+        try {
+          await api("pr-refresh-state", { root: project, id });
+          await sync();
+          if (selected === id && drawerRoot === project) await detail();
+        } finally {
+          checkBtn.disabled = false;
+        }
+      }, "changeReviewBtn", "向 GitHub 查询该 PR 的最新 CI、Review 与合并状态");
+      checkBtn.prepend(icon("refresh", 13));
+      bActs.append(checkBtn);
+    }
+    if (pr.url) {
+      const ext = btn("在 GitHub 查看", () => {
+        if (window.fugueDesktop?.openLink) window.fugueDesktop.openLink(pr.url).catch(report);
+        else window.open(pr.url, "_blank", "noopener,noreferrer");
+      }, "changeReviewBtn");
+      ext.prepend(icon("external", 13));
+      bActs.append(ext);
+    }
+    banner.append(bInfo, bActs);
+    deliverySlot.append(banner);
+  }
   const redo = !active && !change && !!r.redoRevision && ["merged", "review_ready"].includes(r.status);
+  const canMerge = !redo && !change && r.status === "review_ready" && r.reviewTree && !noFiles;
+  function mergeButton(inChat) {
+    const isPr = !!r.pr?.number;
+    const isForkPr = isPr && !!r.pr.isCrossRepository;
+    const label = isPr
+      ? isForkPr
+        ? `导出 PR #${r.pr.number} 为本地分支`
+        : `提交并推回 PR #${r.pr.number}`
+      : r.folder ? "应用并完成" : r.direct ? "提交并完成" : "合并到 " + r.branch + " 并完成";
+    const selectable = !r.folder && !r.direct && !r.readOnlyDirect;
+    const button = btn("", async () => {
+      if (flow.merging || selected !== id || drawerRoot !== project || !button.isConnected) return;
+      const files = selectable ? review.getSelectedFiles() : undefined;
+      if (files && !files.length) return;
+      flow.merging = true;
+      syncMergeSelection();
+      try {
+        if (isPr) {
+          const partialNote = files && files.length < r.files.length
+            ? `（仅包含已勾选的 ${files.length}/${r.files.length} 个文件，未选改动存为本地补丁，组合后的版本未经验证）`
+            : "";
+          const defaultMsg = `PR #${r.pr.number}: ${String(r.pr.title || r.title || "更新").replace(/\s+/g, " ").slice(0, 120)}`;
+          const confirmed = await confirmPrPush(r.pr, defaultMsg, partialNote);
+          if (!confirmed) return;
+          if (selected !== id || drawerRoot !== project || flow !== $("#panel").flow ||
+              selectedChange !== change || (files && JSON.stringify(files) !== JSON.stringify(review.getSelectedFiles())))
+            return report("审阅内容已变化，请重新确认。");
+          const outcome = await api("pr-push", {
+            root: project,
+            id,
+            revision: r.reviewTree,
+            change,
+            files,
+            message: confirmed.message,
+            exportOnly: isForkPr,
+          });
+          if (outcome.pushResult?.exported) {
+            report(`已导出本地分支 ${outcome.pushResult.branch} · ${outcome.commit.slice(0, 8)}`);
+          } else if (outcome.status === "merged") {
+            report(outcome.error || `已推回 PR #${r.pr.number} · 提交 ${outcome.commit.slice(0, 8)}`);
+          }
+          await sync();
+          if (selected === id && drawerRoot === project) await detail();
+          return;
+        }
+        if (files && files.length < r.files.length) {
+          const message = `仅合并勾选的 ${files.length}/${r.files.length} 个文件到 ${r.branch}。未选改动将保存为本地补丁。组合后的版本未经验证，需要复核的版本不能直接部分交付。`;
+          if (!await confirmArchive(message, "仅合并所选文件？", "合并所选并完成")) return;
+          if (selected !== id || drawerRoot !== project || flow !== $("#panel").flow ||
+              selectedChange !== change || JSON.stringify(files) !== JSON.stringify(review.getSelectedFiles()))
+            return report("审阅内容已变化，请重新确认。");
+        }
+        const outcome = await api("action", {root:project, id, action:"merge", revision:r.reviewTree, change, files});
+        if (outcome.status === "merged")
+          report(outcome.error || ("任务已完成" + (outcome.commit ? " · 提交 " + outcome.commit.slice(0,8) : " · 已应用改动")));
+        await sync();
+        if (selected === id && drawerRoot === project) await detail();
+      } catch (error) {
+        await sync();
+        throw error;
+      } finally {
+        flow.merging = false;
+        if (flow === $("#panel").flow) syncMergeSelection();
+      }
+    }, inChat ? "changeMergeBtn" : "primary");
+    button.dataset.mergeBaseLabel = label;
+    button.dataset.partialPrefix = isPr ? (isForkPr ? "导出所选" : "推回所选") : "合并所选";
+    button.dataset.actionLabel = isPr ? label : r.folder ? "应用到本地文件夹" : r.direct ? "提交改动" : "确认合并";
+    button.toggleAttribute("data-selectable", selectable);
+    button.append(icon(isPr ? "pullRequest" : "merge", inChat ? 13 : 15), el("span", label, "mergeLabelText"));
+    return button;
+  }
   if (redo || (hasReviewDiff && changedCount > 0 && (!r.restored || change))) {
     const totals = review.getTotals?.() || { files: changedCount, adds: 0, removes: 0 };
     const bar = el("div", "", "changeSummaryBar");
     const info = el("div", "", "changeSummaryInfo");
+    const doneLabel = r.pr?.pushedSha
+      ? `已推回 PR #${r.pr.number} · ${totals.files || changedCount} 个文件`
+      : r.pr?.exportedBranch
+        ? `已导出 ${r.pr.exportedBranch} · ${totals.files || changedCount} 个文件`
+        : `已完成 · ${totals.files || changedCount} 个文件`;
     info.append(
       icon("file", 14),
-      el("strong", redo ? `已撤销 ${r.redoCount} 个文件的改动` : `改动 ${totals.files || changedCount} 个文件`),
+      el("strong", redo ? `已撤销 ${r.redoCount} 个文件的改动` :
+        !change && r.status === "merged" ? doneLabel : `改动 ${totals.files || changedCount} 个文件`),
     );
     if (!redo && totals.adds) info.append(el("span", "+" + totals.adds, "reviewAdded"));
     if (!redo && totals.removes) info.append(el("span", "−" + totals.removes, "reviewRemoved"));
@@ -7520,7 +7654,7 @@ async function detail(initialData, fresh) {
       "在右侧分屏逐文件审阅代码差异",
     );
     openSideReview.prepend(icon("eye", 13));
-    if (redo || (!change && !r.restored && (r.status === "review_ready" || (r.status === "merged" && (r.commit || r.restorable))))) {
+    if (redo || (!change && !r.restored && (r.status === "review_ready" || (r.status === "merged" && !r.pr && (r.commit || r.restorable))))) {
       const undo = btn(redo ? "恢复" : "撤销", async () => {
         if (selected !== id || project !== drawerRoot) return;
         undo.disabled = true;
@@ -7590,42 +7724,7 @@ async function detail(initialData, fresh) {
       reqReviewBtn.prepend(icon("shield", 13));
       btns.append(reqReviewBtn);
     }
-    if (!redo && r.status === "review_ready" && !change && r.reviewTree && !noFiles) {
-      const mergeLabel = r.folder ? "应用变更" : r.direct ? "提交改动" : "合并到 " + r.branch;
-      const quickMerge = btn(
-        mergeLabel,
-        async () => {
-          quickMerge.disabled = true;
-          try {
-            const outcome = await api("action", {
-              root: project,
-              id,
-              action: "merge",
-              revision: r.reviewTree,
-              change,
-            });
-            if (["merged", "completed"].includes(outcome.status))
-              report(
-                outcome.error ||
-                  (outcome.commit
-                    ? "已提交 " + outcome.commit.slice(0, 8)
-                    : "已应用改动"),
-              );
-            await sync();
-            if (selected === id && drawerRoot === project && !outcome?.error) await detail();
-          } catch (err) {
-            await sync();
-            throw err;
-          } finally {
-            quickMerge.disabled = false;
-          }
-        },
-        "changeMergeBtn",
-      );
-      quickMerge.setAttribute("aria-label", r.folder ? "应用到本地文件夹" : r.direct ? "提交改动" : "确认合并");
-      quickMerge.prepend(icon("merge", 13));
-      btns.append(quickMerge);
-    }
+    if (canMerge) btns.append(mergeButton(true));
     bar.append(info, btns);
     deliverySlot.append(bar);
   }
@@ -7776,6 +7875,8 @@ async function detail(initialData, fresh) {
   const signature = [
     change,
     r.reviewTree,
+    noFiles,
+    redo,
     r.status,
     r.interactive,
     r.conflict,
@@ -7793,7 +7894,10 @@ async function detail(initialData, fresh) {
     r.index,
     r.parallel,
   ].join("|");
-  if (controls.dataset.signature === signature) return;
+  if (controls.dataset.signature === signature) {
+    if (canMerge) syncMergeSelection();
+    return;
+  }
   controls.dataset.signature = signature;
   const mergeSlot = $("#sideReviewPane .mergeSlot") || p.querySelector(".mergeSlot");
   mergeSlot?.replaceChildren();
@@ -7866,17 +7970,12 @@ async function detail(initialData, fresh) {
           return;
         control.disabled = true;
         try {
-          const pickedFiles =
-            key === "merge" && !change && !r.direct && !r.folder && review?.getSelectedFiles
-              ? review.getSelectedFiles()
-              : undefined;
           const outcome = await api("action", {
             root: project,
             id,
             action: key,
             revision: r.reviewTree,
             change,
-            ...(pickedFiles ? { files: pickedFiles } : {}),
           });
           if(key==="restoreFolder")report("已恢复修改前的文件");
           if (["merged", "completed"].includes(outcome.status))
@@ -7896,14 +7995,13 @@ async function detail(initialData, fresh) {
             await detail();
           }
         } catch (error) {
-          if (["merge", "complete"].includes(key)) await sync();
+          if (key === "complete") await sync();
           throw error;
         } finally {
           control.disabled = false;
         }
       },
       [
-        "merge",
         "complete",
         "retry",
         "resume",
@@ -7919,13 +8017,7 @@ async function detail(initialData, fresh) {
     if (taskIcon) decorate(control, taskIcon, label);
     if (key === "pauseAfter") control.setAttribute("aria-pressed",String(!!r.pauseAfter));
     if (key === "complete") control.setAttribute("aria-label", "确认完成");
-    if (key === "merge")
-      control.setAttribute("aria-label", r.folder ? "应用到本地文件夹" : r.direct ? "提交改动" : "确认合并");
-    if (key === "merge") {
-      control.dataset.mergeBaseLabel = label;
-      control.replaceChildren(icon("merge", 15), el("span", label, "mergeLabelText"));
-      mergeSlot.append(control);
-    } else target.append(control);
+    target.append(control);
   }
   if (active) {
     if (r.auto && r.index + 1 < r.steps)
@@ -7951,10 +8043,10 @@ async function detail(initialData, fresh) {
           controls.append(
             el("span", "仅保存结果，不创建提交", "deliveryScope"),
           );
-          action(nextReview(id) ? "确认并查看下一项" : "确认完成", "complete");
-        } else {
-          const delivery = r.folder ? "应用到本地文件夹" : r.direct ? "提交改动" : "合并到 " + r.branch;
-          action(delivery, "merge");
+          action("保存结果并完成", "complete");
+        } else if (canMerge) {
+          mergeSlot.append(mergeButton(false));
+          syncMergeSelection();
         }
       }
     }
@@ -8016,52 +8108,12 @@ async function detail(initialData, fresh) {
   p.removeAttribute("aria-busy")
   $(".taskStageActions")?.replaceChildren(taskActions);
 }
-const stream = new EventSource("/events");
-stream.onmessage = () => sync().catch(report);
 function warmAgents(){
-  if(state?.root&&!document.hidden)api('usage-warm',{root}).catch(()=>{})
+  if(remoteMode!=='readonly'&&state?.root&&!document.hidden)api('usage-warm',{root}).catch(()=>{})
 }
 document.addEventListener('visibilitychange',warmAgents)
 window.addEventListener('focus',warmAgents)
 setInterval(warmAgents,90000)
-stream.addEventListener("quota",()=>{
-  quotaRing?.refreshCache()
-  usage.refreshReadings()
-})
-let catalogVersion=0
-stream.addEventListener('models',async event=>{
-  const version=++catalogVersion, project=root
-  if(!project||!state)return
-  try{
-    const options=await api('model-catalog',{root:project})
-    if(project!==root||version!==catalogVersion)return
-    const changed=Object.keys(options).filter(id=>JSON.stringify(state.modelOptions[id])!==JSON.stringify(options[id]))
-    state.modelOptions=options
-    settings.refreshModels()
-    updateSend()
-    for(const id of new Set([...changed,JSON.parse(event.data)])){
-      attachMentions.updateModels(id,options[id]?.models||[])
-      for(const popup of document.querySelectorAll(':popover-open'))await popup.updateModels?.(id)
-    }
-  }catch(e){if(project===root)report(e)}
-});
-stream.addEventListener("plan-status", (e) => {
-  try {
-    const { root: projectRoot, text } = JSON.parse(e.data);
-    const job=planningJobs.get(projectRoot)
-    if(job&&text){job.phase=text;job.statusText.textContent=text}
-    planGoal.status?.(projectRoot, text);
-  } catch {}
-});
-stream.addEventListener("notify", (e) => {
-  if (window.fugueDesktop) return;
-  try {
-    const data = JSON.parse(e.data);
-    if (data.mode === "off") return;
-    if (data.mode !== "always" && !document.hidden) return;
-    if (data.sound) playCompletionChime();
-  } catch {}
-});
 if (window.fugueDesktop?.onNotifySound) {
   window.fugueDesktop.onNotifySound(() => playCompletionChime());
 }
@@ -8076,23 +8128,102 @@ if (window.fugueDesktop?.onFocusRun) {
 }
 let polling = false,
   again = false;
-stream.addEventListener("progress", async (e) => {
-  const id = JSON.parse(e.data);
-  if (!selected || selected !== id || drawerRoot !== root) return;
-  again = true;
-  if (polling) return;
-  polling = true;
-  try {
-    while (again && selected === id && drawerRoot === root) {
-      again = false;
-      await detail();
-    }
-  } catch (error) {
-    report(error);
-  } finally {
-    polling = false;
+let catalogVersion=0
+let stream,lastPing=0,redirecting=false
+function expired(){
+  if(redirecting)return
+  redirecting=true
+  stream?.close()
+  location.replace('/login'+(selected?'#run='+encodeURIComponent(selected):location.hash))
+}
+function connectEvents(){
+  if(redirecting)return
+  stream?.close()
+  lastPing=Date.now()
+  const source=stream=new EventSource("/events")
+  source.addEventListener('heartbeat',()=>{lastPing=Date.now()})
+  source.onmessage=()=>sync().catch(report)
+  source.onerror=async()=>{
+    $("#online").hidden=false
+    $("#online").textContent="重新连接中"
+    if(remoteMode)try{
+      const response=await fetch('/auth/session',{cache:'no-store'})
+      if(response.status===401&&source===stream)expired()
+    }catch{}
   }
-});
+  let opened=false
+  source.onopen=()=>{
+    lastPing=Date.now()
+    $("#online").hidden=true
+    $("#online").textContent=remoteMode?'远程连接':'本地连接'
+    if(opened)sync().catch(report)
+    opened=true
+  }
+  bindEvents(source)
+}
+function resumeEvents(){
+  if(!redirecting&&!document.hidden&&(stream?.readyState!==EventSource.OPEN||Date.now()-lastPing>45000)){
+    connectEvents()
+    sync().catch(report)
+  }
+}
+function bindEvents(stream){
+  stream.addEventListener("quota",()=>{
+    quotaRing?.refreshCache()
+    usage.refreshReadings()
+  })
+
+  stream.addEventListener('models',async event=>{
+    const version=++catalogVersion, project=root
+    if(!project||!state)return
+    try{
+      const options=await api('model-catalog',{root:project})
+      if(project!==root||version!==catalogVersion)return
+      const changed=Object.keys(options).filter(id=>JSON.stringify(state.modelOptions[id])!==JSON.stringify(options[id]))
+      state.modelOptions=options
+      settings.refreshModels()
+      updateSend()
+      for(const id of new Set([...changed,JSON.parse(event.data)])){
+        attachMentions.updateModels(id,options[id]?.models||[])
+        for(const popup of document.querySelectorAll(':popover-open'))await popup.updateModels?.(id)
+      }
+    }catch(e){if(project===root)report(e)}
+  });
+  stream.addEventListener("plan-status", (e) => {
+    try {
+      const { root: projectRoot, text } = JSON.parse(e.data);
+      const job=planningJobs.get(projectRoot)
+      if(job&&text){job.phase=text;job.statusText.textContent=text}
+      planGoal.status?.(projectRoot, text);
+    } catch {}
+  });
+  stream.addEventListener("notify", (e) => {
+    if (window.fugueDesktop) return;
+    try {
+      const data = JSON.parse(e.data);
+      if (data.mode === "off") return;
+      if (data.mode !== "always" && !document.hidden) return;
+      if (data.sound) playCompletionChime();
+    } catch {}
+  });
+  stream.addEventListener("progress", async (e) => {
+    const id = JSON.parse(e.data);
+    if (!selected || selected !== id || drawerRoot !== root) return;
+    again = true;
+    if (polling) return;
+    polling = true;
+    try {
+      while (again && selected === id && drawerRoot === root) {
+        again = false;
+        await detail();
+      }
+    } catch (error) {
+      report(error);
+    } finally {
+      polling = false;
+    }
+  });
+}
 const usage=usageView({openRun,api,el,btn,root:()=>root,accounts:accountActions,report,
  hideSidebar:()=>{if(compactSidebar.matches)setSidebar(false)}});
 const toolsToggle = $("#toolsToggle");
@@ -8129,12 +8260,23 @@ document.addEventListener("keydown", e => {
   }
 },true);
 $("dialog").addEventListener("close",()=>usage.refresh());
-stream.onerror = () => {$("#online").hidden=false;$("#online").textContent="重新连接中"};
-stream.onopen = () => {
-  $("#online").hidden=true;$("#online").textContent = "本地连接";
-  sync().catch(report);
-};
-await sync().catch(report);
+if(remoteMode&&location.protocol==='https:'&&'serviceWorker' in navigator)
+  navigator.serviceWorker.register('/sw.js').catch(report)
+document.addEventListener('visibilitychange',resumeEvents)
+window.addEventListener('pageshow',e=>{if(e.persisted||stream?.readyState===EventSource.CLOSED||Date.now()-lastPing>45000)resumeEvents()})
+window.addEventListener('online',resumeEvents)
+setInterval(()=>{if(Date.now()-lastPing>45000)resumeEvents()},15000)
+connectEvents()
+await sync().catch(report)
+if(location.hash.startsWith('#run=')){
+  const id=new URLSearchParams(location.hash.slice(1)).get('run')
+  try{
+    const target=await api('remote-task',{id})
+    if(target.root&&target.root!==root)await switchTo(target.root)
+    if(target.root)await openRun(id)
+    history.replaceState(null,'','/')
+  }catch(e){report(e)}
+}
 
 // Advanced controls stay off the ordinary dispatch path.
 async function workTools(

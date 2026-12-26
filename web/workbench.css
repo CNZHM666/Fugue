@@ -162,20 +162,29 @@
 
 .launchHeader{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 :is(#dispatchOptions,#followupModelMenu) .launchHeader .launchTabs{margin:0;padding:2px;gap:2px}
-:is(#dispatchOptions,#followupModelMenu) .launchHeader .launchTabs:not(.planStrategies){flex:0 0 136px}
+.launchHeader>[data-launch]{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;font-size:12.5px;white-space:nowrap;margin-left:auto}
 #inbox #dispatchOptions .launchHeader .planStrategies{flex:1 0 204px;padding:0}
 :is(#inbox #dispatchOptions,#followupModelMenu) .launchHeader .launchTabs button{
   gap:5px;padding:2px 3px;min-height:28px;white-space:nowrap;font-size:12.5px
 }
-:lang(en) .launchHeader .launchTabs:not(.planStrategies) button svg{display:none}
 #inbox #dispatchOptions:lang(en) .planStrategies button{font-size:11px;flex:auto}
-#dispatchOptions .modelList:has(>.modelUnavailable,>.favEmptyState){
-  display:grid;grid-template-rows:minmax(min-content,1fr)
+:is(#inbox #dispatchOptions,#followupModelMenu) .plannerGrid:has(.modelUnavailable,.favEmptyState,.modelEmpty){
+  min-height:clamp(180px,26dvh,208px)
 }
-#followupModelMenu .plannerModels:has(>.modelUnavailable,>.favEmptyState){
-  grid-template-rows:auto minmax(min-content,1fr)
+:is(#dispatchOptions,#followupModelMenu) .compactModels:has(.modelUnavailable,.favEmptyState,.modelEmpty) .providerRail{
+  contain:layout style;max-height:clamp(180px,32dvh,260px)
 }
-.plannerModels :is(.modelUnavailable,.favEmptyState){min-height:0;align-content:center;padding:10px}
+#dispatchOptions .modelList:has(>.modelUnavailable,>.favEmptyState,>.modelEmpty){
+  display:grid;grid-template-rows:minmax(min-content,1fr);align-content:stretch
+}
+#followupModelMenu .plannerModels:has(>.modelUnavailable,>.favEmptyState,>.modelEmpty){
+  grid-template-rows:auto minmax(min-content,1fr);align-content:stretch
+}
+#followupModelMenu .plannerModels:has(>.modelEmpty:only-child){
+  grid-template-rows:minmax(min-content,1fr)
+}
+.plannerModels :is(.modelUnavailable,.favEmptyState){min-height:132px;align-content:center;padding:10px}
+.plannerModels .modelEmpty{display:flex;align-items:center;justify-content:center;margin:0;padding:12px;color:var(--muted);font:400 13px/19px var(--sans)}
 :is(#inbox #dispatchOptions .modelList,#followupModelMenu) .modelRow{gap:0;padding-right:3px}
 :is(#inbox #dispatchOptions .modelList,#followupModelMenu) .modelRow :is(.modelExclude,.modelFavBtn,.modelSelection){
   display:flex;align-items:center;justify-content:center;flex:0 0 26px;width:26px;height:26px;min-height:26px;

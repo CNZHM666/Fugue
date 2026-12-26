@@ -159,6 +159,9 @@ export function renderStageContextAndHandoff({ stage, stageIdx, stages, r, el, b
       const v=report.verification
       block.append(el('p',['执行 '+v.execution,'自测 '+v.test,'独立复核 '+v.review,...v.observations].join(' · ')))
     }
+    for(const check of report.unresolvedChecks||[]){
+      block.append(el('p',['待核 · 第 '+check.step+' 步',check.label,check.version,check.reason,check.next].join(' · ')))
+    }
     for(const entry of report.observedUsage||[]){
       const points=Object.entries(entry.windows).map(([key,w])=>(key==='weekly'?'每周':'5H')+' '+Number(w.points.toFixed(4))+' 个百分点')
       block.append(el('p',[entry.agent,entry.group,...points].filter(Boolean).join(' · ')))
@@ -283,10 +286,14 @@ export function renderStageContextAndHandoff({ stage, stageIdx, stages, r, el, b
     for (const [si, st] of subtasks.entries()) {
       const row = el('div', '', 'subtaskRow')
       const tok = Array.isArray(st.meter) ? st.meter.reduce((n, m) => n + (Number.isFinite(m?.total) ? m.total : 0), 0) : null
+      const kind=({files:'文件交付',research:'查证',draft:'草稿'})[st.delivery]
+      const status=({ok:'完成',partial:'未完成',blocked:'受阻',failed:'失败',conflict:'冲突',limited:'额度接力'})[st.status]
       row.append(
         el('strong', st.title || `子任务 ${si + 1}`),
-        el('small', [st.model || st.agent, st.elapsed ? formatDuration(st.elapsed) : '', tok ? formatTok(tok) + ' tok' : ''].filter(Boolean).join(' · ')),
+        el('small', [st.model || st.agent, kind, status, st.elapsed ? formatDuration(st.elapsed) : '', tok ? formatTok(tok) + ' tok' : ''].filter(Boolean).join(' · ')),
       )
+      if(st.mergedFiles?.length)row.append(el('small','已合入 '+st.mergedFiles.join('、')))
+      if(st.missingFiles?.length)row.append(el('small','缺少 '+st.missingFiles.join('、')))
       list.append(row)
     }
     sec.append(list)

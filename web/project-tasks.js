@@ -97,15 +97,16 @@ export function projectTasks({$,el,btn,icon,open,manage,source,label,readable}){
       const badge=link.querySelector('small')
       if(!run){
         badge.removeAttribute('data-running')
-        if(link.dataset.run)badge.textContent='暂不可用'
+        if(link.dataset.run&&!badge.textContent)badge.textContent='暂不可用'
         continue
       }
       if(!link.dataset.run){
         link.title='查看任务'
         link.onclick=()=>open(null,run)
       }
+      if(run.loop)badge.title=[run.loop.summary,run.loop.issue,run.loop.next].filter(Boolean).join(' · ')
       badge.toggleAttribute('data-running',entry.group!=='archived'&&!run.pauseAfter&&run.status==='running')
-      badge.textContent=entry.group==='archived'?'已归档':run.pauseAfter?'即将暂停':(label(run)||'')+
+      badge.textContent=entry.group==='archived'?'已归档':run.pauseAfter?'即将暂停':(run.loop?.summary||label(run)||'')+
         (run.status==='running'&&run.steps>1?' · '+Math.min(run.index+1,run.steps)+'/'+run.steps:'')
     }
   }

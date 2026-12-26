@@ -25,9 +25,9 @@ fs.writeFileSync(agent,[
   "const result=({'account/read':{account:{type:'chatgpt'}},'account/rateLimits/read':{rateLimits:{primary:{usedPercent:17,resetsAt:Math.floor(Date.now()/1000)+3600}}},'model/list':{data:['mini','standard'].map(model=>({model,displayName:model,supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]}))}})[method]||{}",
   "console.log(JSON.stringify({id,result}))})}else{",
   "let text='';process.stdin.on('data',b=>text+=b);process.stdin.on('end',async()=>{",
-  "if(text.includes('只读规划助手')){",
+  "if(text.includes('当前项目的主 Agent')){",
   "const question=text.split('用户本轮问题：').at(-1).trim()",
-  "const value=question.includes('待办的html')?{action:'execute_plan',request:question,reply:'建议用简洁的任务列表和柔和的蓝色强调色，手机上采用单栏布局。',work:'实现待办任务列表和移动布局',items:['蓝色强调色','窄屏单栏布局'],checks:['核对任务列表']}:{action:'reply',reply:'先讨论页面布局'}",
+  "const value=question.includes('待办的html')?{action:'execute_plan',single:true,executor:'self',request:question,reply:'建议用简洁的任务列表和柔和的蓝色强调色，手机上采用单栏布局。',work:'实现待办任务列表和移动布局',items:['蓝色强调色','窄屏单栏布局'],checks:['核对任务列表']}:{action:'reply',reply:'先讨论页面布局'}",
   "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(value)}}));console.log(JSON.stringify({type:'turn.completed'}));return}",
   "if(!text.includes('待办'))return",
   "fs.appendFileSync("+JSON.stringify(path.join(tmp,'calls'))+",JSON.stringify({profile:process.env.CODEX_HOME,args:process.argv.slice(2)})+'\\n')",
@@ -57,10 +57,46 @@ try{
   const crop=async (locator,key)=>{
     if(process.env.FUGUE_JOURNEY_DIR)await locator.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'delivery-'+key+'.png')})
   }
+  const checkComposer=async (key,selector)=>{
+    const box=page.locator(selector)
+    await box.locator('.composerModel:visible .agentMark img').waitFor()
+    await box.locator('.quotaSvg').waitFor()
+    const layout=await box.evaluate(node=>{
+      const rect=node.getBoundingClientRect()
+      const model=node.querySelector('.composerModel:not([hidden])')
+      const metrics=item=>{
+        const b=item.getBoundingClientRect()
+        return [b.x+b.width/2-rect.x,rect.bottom-(b.y+b.height/2),b.width,b.height].map(Math.round)
+      }
+      const add=node.querySelector('.composerAdd'),quota=node.querySelector('.quotaRingBtn')
+      const items=[add,quota,model,add.querySelector('svg'),quota.querySelector('svg'),model.querySelector('.agentMark img'),model.querySelector('.composerModelLabel'),model.querySelector('.ui-down')]
+      return {positions:items.map(metrics),name:model.innerText,icon:items[5].getAttribute('src'),title:model.title}
+    })
+    const {positions}=layout
+    assert(positions.every(p=>p[1]===positions[0][1]),'同一栏内的图标、模型名和箭头垂直居中')
+    assert.deepEqual(positions.slice(0,2).map(p=>p.slice(2)),[[30,30],[30,30]])
+    assert.deepEqual(positions.slice(3,6).map(p=>p.slice(2)),[[18,18],[18,18],[18,18]])
+    assert.equal(positions[4][0]-positions[3][0],positions[5][0]-positions[4][0])
+    assert.equal(await box.evaluate(b=>b.scrollWidth<=b.clientWidth+1),true)
+    console.log('Composer',key,layout.name,JSON.stringify(positions))
+    await crop(box,'composer-'+key)
+    return layout
+  }
+  const switchAccount=async (selector,id)=>{
+    const box=page.locator(selector)
+    await box.locator('.quotaRingBtn').click()
+    await page.locator('#quotaRingPopover:popover-open .qrSwitch[data-account="'+id+'"]').click()
+    const button=box.locator('.composerModel:visible')
+    assert.equal(await button.innerText(),'Mini')
+    const title=await button.getAttribute('title')
+    assert.equal(title.includes('工作账号'),id==='codex-second')
+    assert.match(title,/思考强度 高/)
+  }
   const greeting=page.locator('.discussionEmpty')
   await greeting.waitFor()
   assert.match(await greeting.innerText(),/今天想做点什么/)
   await crop(greeting,'project-empty')
+  const mainComposer=await checkComposer('main','#inbox')
   const glyphs=await page.evaluate(async ()=>{
     const node=document.createElement('div')
     const {renderGreeting}=await import('/ui.js')
@@ -77,7 +113,7 @@ try{
     await route.continue()
   },{times:1})
   await click('#chooseModel')
-  assert.deepEqual(await page.locator('#dispatchOptions [data-launch]').allInnerTexts(),['智能','手动'])
+  assert.deepEqual(await page.locator('#dispatchOptions [data-launch]').allInnerTexts(),['指定分工'])
   await click('#dispatchOptions .modelAccount')
   assert.equal(await page.locator('.accountChoices:popover-open [aria-selected=true]').count(),1)
   assert(await page.locator('#dispatchOptions .modelAccount').evaluate(button=>{
@@ -153,6 +189,22 @@ try{
   await click('#consoleTab')
   await click('#settingsToggle')
   await click('[data-tab=routing]')
+  const relayScope=page.locator('#settingsRelayScope')
+  assert.equal(await relayScope.inputValue(),'exact')
+  async function setAndCheck(id,value,endpoint,check){
+    const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/'+endpoint&&r.request().method()==='POST')
+    await page.locator('#'+id).evaluate((el,value)=>{
+      el.value=value
+      el.dispatchEvent(new Event('change',{bubbles:true}))
+    },value)
+    assert.ok((await response).ok())
+    await page.waitForFunction(id=>!document.getElementById(id).disabled,id)
+    check()
+  }
+  for(const scope of ['effort','exact'])await setAndCheck('settingsRelayScope',scope,'planning-policy',()=>{
+    assert.equal(load('relay-settings').relayScope,scope)
+    assert.equal(load('scheduling')[root].relayScope,undefined)
+  })
   await click('#settingsStrategy')
   await page.waitForTimeout(160)
   await shot('dropdown')
@@ -195,15 +247,18 @@ try{
   console.log('Selected profile, model, call count, layout',run.steps[0].agent,run.steps[0].model,calls.length,run.layoutAudit)
   assert.equal(run.status,'review_ready')
   assert.equal(run.steps[0].effort,'high')
+  const taskComposer=await checkComposer('task','#panel .drawerFollowup')
+  await switchAccount('#panel .drawerFollowup','codex')
+  await switchAccount('#panel .drawerFollowup','codex-second')
   assert.deepEqual(run.steps[0].routing.pool,['codex-second'])
   assert.equal(run.layoutAudit.browser,'内置浏览器')
   const answer=page.locator('.runOutput .prose').filter({hasText:'已经完成页面'}).last()
   const links=answer.locator('button[data-image-ref]')
   await links.last().waitFor({timeout:8000})
-  assert.equal(await answer.locator('img').count(),0)
+  assert.equal(await answer.locator('img:not(.readerIcon)').count(),0)
   assert.equal(await links.count(),2)
   assert.deepEqual(await links.allTextContents(),['桌面端截图','手机端截图'])
-  assert(await links.evaluateAll(nodes=>nodes.every(n=>n.offsetTop===nodes[0].offsetTop&&getComputedStyle(n.querySelector('.ui-picture')).stroke===getComputedStyle(n).color)))
+  assert(await links.evaluateAll(nodes=>nodes.every(n=>n.offsetTop===nodes[0].offsetTop&&n.querySelector('img.readerIcon')?.naturalWidth>0)))
   const offset=await answer.getByRole('button',{name:'index.html'}).evaluate(button=>{
     const marker=()=>Object.assign(document.createElement('i'),{style:'display:inline-block;vertical-align:baseline;width:0;height:0;margin:0;padding:0;border:0'})
     const a=marker(),b=marker();button.before(a);button.querySelector('.fileLinkText').prepend(b)
@@ -311,6 +366,10 @@ try{
   const quick=page.locator('#sidePreferencesPane .plainNoteArea:visible')
   assert.equal(await page.locator('#sidePreferencesPane .quickExpand, #sidePreferencesPane .prefsProjectBanner:visible').count(),0)
   assert.equal(await page.locator('#sidePreferencesPane #projectPlanner').count(),1)
+  for(const mode of ['locked','follow'])await setAndCheck('accountInheritance',mode,'planner-choice',()=>{
+    assert.equal(load('scheduling')[root].lockAccount,mode==='locked')
+    assert.equal(load('scheduling')[root].planner,'@codex-second:mini~high')
+  })
   assert.equal(await page.locator('#sidePreferencesPane #agentPermission').count(),1)
   await quick.fill('以简体中文回答')
   await crop(page.locator('#sidePreferencesPane .prefsFold').first(),'project-instructions')
@@ -343,6 +402,19 @@ try{
   await manual.evaluate(p=>p.updateModels(p.querySelector('.modelAccount').dataset.account))
   assert(await accounts.evaluate(n=>n.matches(':popover-open')&&n.contains(document.activeElement)))
   assert.equal(await manual.locator('.plannerAgentHead').count(),1)
+  await page.keyboard.press('Escape')
+  await click('#sideNew')
+  const overviewComposer=await checkComposer('overview','#inbox')
+  await switchAccount('#inbox','codex')
+  await page.setViewportSize({width:620,height:670})
+  const narrow=await checkComposer('overview-narrow','#inbox')
+  assert.deepEqual(narrow.positions.slice(3,6),mainComposer.positions.slice(3,6))
+  for(const layout of [mainComposer,taskComposer,overviewComposer]){
+    assert.equal(layout.name,'Mini')
+    assert.match(layout.icon,/codex\.svg$/)
+    assert.match(layout.title,/思考强度 高/)
+    assert.deepEqual(layout.positions,mainComposer.positions)
+  }
   assert.deepEqual(errors,[])
   console.log('Electron routing checks passed')
 }catch(e){

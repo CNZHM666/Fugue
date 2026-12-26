@@ -2,7 +2,13 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#161922" media="(prefers-color-scheme: dark)" />
     <meta name="token" content="__FUGUE_TOKEN__" />
     <title>Fugue · 开发工作台</title>
     <link id="appFavicon" rel="icon" type="image/svg+xml" href="/icons/fugue-light.svg" />
@@ -23,6 +29,7 @@
     <script defer src="/math.js"></script>
     <script defer src="/review-highlight.js"></script>
     <script type="module" src="/app.js"></script>
+    <link rel="stylesheet" href="/mobile.css" />
   </head>
   <body>
     <div id="shell" data-boot="loading">
@@ -133,13 +140,13 @@
                 <textarea id="quick" rows="1" maxlength="12000" required aria-label="任务内容" placeholder="描述你想完成的任务…"></textarea>
               </div>
               <p id="directNotice" hidden>本次直接修改项目文件，归档不会撤销改动。</p>
-              <div class="composer-foot">
+              <div class="composer-foot composerTools">
                 <span id="quickTitle" hidden>描述目标或调整清单</span>
-                <button id="quickMode" type="button" aria-label="添加文件"></button>
+                <button id="quickMode" class="composerAdd" type="button" aria-label="添加文件"></button>
                 <button id="quotaRingBtn" type="button" class="quotaRingBtn" aria-haspopup="true" aria-expanded="false" aria-controls="quotaRingPopover" aria-label="查看 CLI 额度" title="查看 CLI 额度"></button>
-                <button type="button" id="controlModel" aria-haspopup="dialog" hidden></button>
+                <button type="button" id="controlModel" class="composerModel" aria-haspopup="dialog" hidden></button>
                 <select id="provider" hidden aria-label="执行 Agent"><option value="codex">Codex</option></select>
-                <button id="chooseModel" type="button" aria-label="选择模型"></button>
+                <button id="chooseModel" class="composerModel" type="button" aria-label="选择模型"></button>
                 <div id="dispatchOptions" popover></div>
                 <span class="spacer"></span>
                 <button id="rulesBadge" type="button" class="rulesBadge" hidden></button>

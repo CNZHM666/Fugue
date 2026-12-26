@@ -248,3 +248,138 @@ body button .ui-back{flex:none;stroke-width:1.9}
 #prefs-project .envInformation{overflow-wrap:anywhere;white-space:pre-wrap;font:400 13px/1.8 var(--sans);padding:12px 0 17px}
 #prefs-project .prefsFold[data-section]>.prefsRow:last-child{margin-bottom:4px}
 
+/* Remote access & push notifications panel (native Settings language) */
+.remotePanel{display:flex;flex-direction:column;overflow-wrap:anywhere}
+.remotePanel>.prefsRow:not(:first-child){border-top:1px solid var(--hairline)}
+.remoteLoading{margin:0;padding:18px 0;font:400 13px/20px var(--sans);color:var(--muted)}
+.remoteRowMeta{min-width:0;flex:1}
+.remoteStatusPill{
+  display:inline-flex;align-items:center;gap:7px;flex:none;
+  padding:4px 11px;border-radius:999px;font:500 12px/18px var(--sans);
+  border:1px solid var(--soft-line);background:var(--soft);color:var(--muted);white-space:nowrap
+}
+.remoteStatusDot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.remoteStatusPill.isOn{
+  background:color-mix(in srgb,var(--ok) 13%,var(--surface));
+  border-color:color-mix(in srgb,var(--ok) 35%,transparent);
+  color:var(--ok)
+}
+.remoteStatusPill.isOn .remoteStatusDot{background:var(--ok)}
+.remoteStatusPill.isWarn{
+  background:color-mix(in srgb,var(--warn) 11%,var(--surface));
+  border-color:color-mix(in srgb,var(--warn) 34%,transparent);
+  color:var(--warn)
+}
+.remoteStatusPill.isWarn .remoteStatusDot{background:var(--warn)}
+.remoteNotice{
+  display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;padding:9px 12px;
+  border-radius:10px;font:400 12.5px/18px var(--sans);color:var(--warn);
+  background:color-mix(in srgb,var(--warn) 8%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--warn) 26%,transparent)
+}
+.remoteNotice svg{flex:none;margin-top:2px}
+.remoteInputWrap{position:relative;display:flex;align-items:center;width:248px;max-width:54%;flex:none}
+.remoteChannelFields .remoteInputWrap{width:100%;max-width:none}
+.remoteInput{
+  width:100%;min-width:0;min-height:34px;padding:6px 11px;box-sizing:border-box;
+  border-radius:9px;border:1px solid var(--line);background:var(--paper);color:var(--ink);
+  font:400 13px/20px var(--sans);transition:border-color .14s ease,box-shadow .14s ease,background .14s ease
+}
+.remoteInputWrap:has(.remoteEyeBtn) .remoteInput{padding-right:34px}
+.remoteInput::placeholder{color:var(--muted);opacity:.78}
+.remoteInput:focus{outline:none;border-color:var(--accent);box-shadow:var(--focus);background:var(--surface)}
+.remoteInput:disabled{opacity:.55;cursor:default}
+#preferences .remotePanel button.remoteEyeBtn{
+  position:absolute;right:4px;top:50%;transform:translateY(-50%);
+  width:26px;height:26px;min-height:26px;padding:0;border:0;border-radius:7px;
+  background:transparent;color:var(--muted);justify-content:center;cursor:pointer;max-width:none
+}
+#preferences .remotePanel button.remoteEyeBtn:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+#preferences .remotePanel button.remoteEyeBtn[aria-pressed=true]{color:var(--accent)}
+.remoteInlineCtrl{display:flex;align-items:center;gap:8px;flex:none}
+.remoteCountBadge{
+  padding:3px 10px;border-radius:999px;font:500 12px/18px var(--sans);
+  font-variant-numeric:tabular-nums;background:var(--soft);border:1px solid var(--soft-line);color:var(--muted)
+}
+#preferences .remotePanel button.remoteDangerBtn{
+  color:var(--warn);border-color:color-mix(in srgb,var(--warn) 32%,transparent);
+  background:color-mix(in srgb,var(--warn) 7%,var(--surface))
+}
+#preferences .remotePanel button.remoteDangerBtn:hover:not(:disabled){
+  background:color-mix(in srgb,var(--warn) 14%,var(--surface));
+  border-color:color-mix(in srgb,var(--warn) 48%,transparent);color:var(--warn)
+}
+#preferences .remotePanel button.remotePairBtn{gap:6px;padding:4px 12px;color:var(--ink)}
+.remoteDeviceList{
+  display:flex;flex-direction:column;gap:6px;margin:-2px 0 12px;padding:10px 12px;
+  border-radius:10px;border:1px solid var(--soft-line);background:var(--paper)
+}
+.remoteDeviceItem{display:flex;align-items:center;gap:8px;min-width:0;font:400 12.5px/18px var(--sans);color:var(--ink)}
+.remoteDeviceItem svg{flex:none;color:var(--muted)}
+.remoteDeviceName{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remoteDeviceExp{flex:none;font:400 12px/18px var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
+.remotePairCard{
+  display:flex;align-items:center;gap:18px;margin:-2px 0 14px;padding:14px 16px;
+  border-radius:12px;border:1px solid var(--soft-line);background:var(--paper)
+}
+.remotePairCard[hidden]{display:none}
+.remotePairCard.isExpired{opacity:.65}
+.remoteQrBox{
+  flex:none;padding:6px;border-radius:10px;background:#fff;
+  border:1px solid var(--line);box-shadow:0 2px 8px light-dark(#3726140f,#0004)
+}
+.remoteQrCanvas{display:block;width:140px;height:140px;image-rendering:pixelated}
+.remotePairInfo{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
+.remotePairCode{
+  font:600 24px/1.2 var(--sans);letter-spacing:.12em;font-variant-numeric:tabular-nums;color:var(--ink)
+}
+.remotePairMeta{font:400 12px/18px var(--sans);color:var(--muted)}
+.remotePairUrl{
+  display:block;padding:6px 9px;border-radius:8px;border:1px solid var(--soft-line);
+  background:var(--surface);color:var(--muted);font:400 11.5px/16px var(--mono,monospace);
+  overflow-wrap:anywhere;user-select:all
+}
+.remotePairActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:2px}
+#preferences .remotePanel .remotePairActions button.prefsMiniBtn{
+  min-height:28px;padding:3px 11px;border-radius:999px;font:500 12px/16px var(--sans);
+  color:var(--ink);background:var(--surface);border:1px solid var(--line);cursor:pointer;gap:5px
+}
+#preferences .remotePanel .remotePairActions button.prefsMiniBtn:hover:not(:disabled){background:var(--soft)}
+.remotePairWarn{font:400 12px/18px var(--sans);color:var(--warn)}
+.remoteChannelFields{
+  display:flex;flex-direction:column;gap:12px;margin:-2px 0 14px;padding:14px 16px;
+  border-radius:12px;border:1px solid var(--soft-line);background:var(--paper)
+}
+.remoteChannelFields[hidden]{display:none}
+.remoteSubField{display:flex;flex-direction:column;gap:5px;min-width:0}
+.remoteSubField[hidden]{display:none}
+.remoteSubLabel{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.remoteSubLabel label{font:500 12.5px/18px var(--sans);color:var(--ink)}
+.remoteSubLabel small{font:400 11.5px/16px var(--sans);color:var(--muted)}
+.remoteSubGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.remoteFooter{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:14px 0 16px;border-top:1px solid var(--hairline)
+}
+.remoteFootHint{flex:1;min-width:180px;font:400 12px/18px var(--sans);color:var(--muted)}
+.remoteActions{display:flex;align-items:center;gap:8px;flex:none}
+#preferences .remotePanel .remoteActions button.plainNoteCancel{
+  width:auto;min-height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--soft-line);
+  background:var(--soft);color:var(--ink);font:500 13px/32px var(--sans);cursor:pointer;max-width:none
+}
+#preferences .remotePanel .remoteActions button.plainNoteCancel:hover:not(:disabled){background:var(--line)}
+#preferences .remotePanel .remoteActions button.plainNoteSave{
+  width:auto;min-height:32px;padding:0 16px;border-radius:999px;border:0;
+  background:var(--action-bg);color:#fff;font:500 13px/32px var(--sans);cursor:pointer;max-width:none
+}
+#preferences .remotePanel .remoteActions button.plainNoteSave:hover:not(:disabled){background:var(--action-hover)}
+@media(max-width:640px){
+  .remoteFieldRow{flex-direction:column;align-items:stretch;gap:8px}
+  .remoteInputWrap{width:100%;max-width:none}
+  .remotePairCard{flex-direction:column;align-items:stretch}
+  .remoteQrBox{align-self:center}
+  .remoteActions{width:100%;justify-content:flex-end}
+  #preferences .remotePanel .remoteActions button:is(.plainNoteCancel,.plainNoteSave){min-height:40px;line-height:40px}
+}
+
+

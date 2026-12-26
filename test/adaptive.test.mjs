@@ -90,8 +90,11 @@ for(const scenario of ['review','parallel','repair','repeat','adjust','upgrade',
   ].join('\n'))
   const agent=models=>({command:process.execPath,protocol:'codex',transport:'exec',args:[script],models})
   const e=new Engine(root,()=>{},{codex:agent(['standard','second']),backup:agent(['backup'])})
-  const settings={mode:'balanced',pool:[],relay:{backup:true},planner:'@codex:standard'}
+  const settings={mode:'balanced',pool:[],relay:{backup:true},relayScope:'provider',planner:'@codex:standard'}
   e.scheduler=new Scheduler(e,()=>settings,()=>{},()=>({}))
+  // Fixture CLIs implement text turns only. Supply their quota separately.
+  e.scheduler.refresh=async()=>{}
+  e.scheduler.observe('backup',{windows:[{window:'5h',remaining:65,at:Date.now()}]})
   const step=(title,model,area)=>({title,dynamic:true,assignment:'@codex:'+model,hint:{token:'@codex:'+model,reason:'推荐',title,area,level:'medium',dependsOn:[]}})
   const steps=[step('调整样式','standard','src')]
   if(scenario==='parallel')steps.push(step('更新文档','second','docs'))

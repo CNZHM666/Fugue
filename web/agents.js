@@ -19,6 +19,15 @@ const brands = {
 const monochrome = new Set(['codex', 'pi', 'opencode','cursoragent'])
 let profiles = {}
 export const brandOf = id => profiles[id]?.protocol || id
+export function sameModelProvider(a,b) {
+  return brandOf(a) === brandOf(b) && (brandOf(a) !== 'codebuddy' ||
+    (profiles[a]?.region || 'cn') === (profiles[b]?.region || 'cn'))
+}
+export function retargetAssignment(token, id) {
+  const match = /^@([\w-]+)(:\S+)?$/.exec(token || '')
+  const from = match?.[1] === 'agy' ? 'antigravity' : match?.[1]
+  return '@' + id + (from && sameModelProvider(from,id) ? match[2] || '' : '')
+}
 export function brandAccounts(ids, current) {
   const brands = new Map()
   for (const id of ids) {

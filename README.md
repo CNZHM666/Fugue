@@ -31,6 +31,8 @@ Most desktop AI wrappers stop at giving a single CLI a multi-tab chat shell.
 
 **Fugue is a local multi-agent orchestration and verification workbench** for the AI CLIs you already pay for — **Codex, Claude Code, Antigravity, Grok Build, OpenCode, Pi, CodeBuddy**, and more. You state the goal and constraints; Fugue combines a three-layer conversation workspace, main-agent-first orchestration, isolated Git worktrees, adaptive + on-demand cross-model review, and white-box quota routing.
 
+Choose a **Main agent** to inspect project files, answer questions, and assign authorized work to itself or other models. Select **Full view** on a text diagram to see the entire drawing, zoom in, or pan. [Permissions and validation guide in Chinese](docs/main-agent.md)
+
 | Capability | Typical CLI GUI Wrapper | **Fugue** |
 | :--- | :--- | :--- |
 | **Workspace architecture** | Disconnected chat tabs | **3-layer conversations**: Overview Chat (`@project` cross-project Q&A & dispatch) + Project Chat + Independent Task Tabs (`Ctrl+T`) |

@@ -15,6 +15,9 @@ const absent=Object.fromEntries(agentNames().map(name=>[name,path.join(tmp,'abse
 save('agents',{...absent,codex:cmd})
 save('scheduling',{[root]:{planner:'@codex:mini',plannerOwner:'codex',pool:['codex'],autoExecute:true}})
 fs.writeFileSync(path.join(root,'PLAN.md'),'# 示例\n')
+const box=(n,label)=>['┌'+'─'.repeat(72)+'┐','│    '+n+'    '+label.padEnd(63-(label.match(/[\u4e00-\u9fff]/g)||[]).length)+'│','└'+'─'.repeat(72)+'┘'].join('\n')
+const drawing=Array.from({length:9},(_,i)=>box(i+1,['项目对话  Project conversation','主 Agent','查阅最新源码','生成方案','核对用户权限','选择执行模型','隔离工作区','执行验证','用户审阅变更'][i])).join('\n                     │\n                     ▼\n')
+const diagramReply=['当前项目的调用流程','```txt',drawing,'```','```text','A'.repeat(180),'第二行','```','```js','const value = 1','```'].join('\n')
 fs.writeFileSync(agent,[
   "if(process.argv.includes('login')){console.log('Logged in');process.exit(0)}",
   "if(process.argv.includes('app-server')){",
@@ -28,16 +31,17 @@ fs.writeFileSync(agent,[
   "const url=JSON.parse(process.argv.find(x=>x.startsWith('mcp_servers.fugue.url=')).split('=')[1])",
   "const rpc=async(method,params)=>{const res=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.FUGUE_MCP_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({id:1,jsonrpc:'2.0',method,params})});return (await res.json()).result}",
   "const {tools}=await rpc('tools/list');if(tools.some(t=>!t.annotations?.readOnlyHint))throw Error('unexpected writable tool')",
-  "const result=await rpc('tools/call',{name:'fugue_get_model_quota',arguments:{}});if(result.isError||!result.content[0].text.includes('mini')||text.includes('只读规划助手')&&!result.content[0].text.includes('83'))throw Error('quota query failed '+JSON.stringify(result).slice(0,430))",
+  "const result=await rpc('tools/call',{name:'fugue_get_model_quota',arguments:{}});if(result.isError||!result.content[0].text.includes('mini')||text.includes('当前项目的主 Agent')&&!result.content[0].text.includes('83'))throw Error('quota query failed '+JSON.stringify(result).slice(0,430))",
+  "if(text.includes('当前项目的主 Agent')){const read=await rpc('tools/call',{name:'fugue_read_file',arguments:{path:'PLAN.md'}});if(read.isError||!read.content[0].text.includes('示例'))throw Error('project read failed')}else if(tools.some(t=>t.name==='fugue_read_file'))throw Error('project source leaked into control chat')",
   "await new Promise(r=>setTimeout(r,700))",
   String.raw`console.log(JSON.stringify({type:'agent_message_delta',itemId:'response',delta:'## 建议\n\n**先核对需求**\n\n| 项目 | 状态 |\n|---|---|\n| 首页 | 可用 |\n\n> 说明\n:::fugue\n'+JSON.stringify({action:'reply',summary:'private'})}))`,
   "await new Promise(r=>setTimeout(r,1100))}",
   "const steps=text.includes('去掉第二步')?['调整首页']:['调整首页','增加示例']",
   "const question=text.split('用户本轮问题：').at(-1)",
-  "const reply=text.includes('只回答问题')?'可以先检查各账号的剩余额度，再决定是否切换模型。':text.includes('只读规划助手')?(question.includes('第二个')?'可以将讨论放在项目输入框中。在对话里调整步骤、分工和验收标准，确认后开工。':question.includes('比较')?'两种方案都可以保留任务入口。窄屏下建议按需展开讨论，避免挤压任务内容。':'建议保留现有任务入口，把首页的两个操作分开。\\n\\n1. **继续工作**，优先显示待验收的任务。\\n2. **讨论方案**，在项目内先聊清楚再确认执行。'):JSON.stringify({label:'改进首页',steps,readOnly:false,hints:steps.map(()=>({level:'medium',domain:'ui',token:'@codex:mini',reason:'额度充足'})),acceptance:'入口可见'})",
-  "const action=question==='撤销这条记忆'?'undo_memory':question.includes('去掉第二步')?'update_plan':question==='开始执行吧'?'prepare_plan':'reply'",
-  "const todo={action:'prepare_plan',reply:'建议让 {{executor}} 在单文件 HTML 里一起实现界面和交互，方便核对手机布局。桌面端左侧按今天、全部和已完成分类，右侧显示任务列表。手机上把分类移到顶部，留出更多空间给任务。\\n\\n用蓝色突出新增操作，完成的任务淡化并加删除线。任务保存在本机，刷新页面后仍能继续使用。',label:'待办清单',work:'制作响应式待办页面',items:['桌面双栏，手机单栏','在本机保存任务'],checks:['刷新后任务仍保留']}",
-  "const result=question.endsWith('要求参考主流的设计风格')?JSON.stringify(todo):text.includes('只读规划助手')?JSON.stringify({action,request:question,reply,summary:'保留原有入口'}):reply",
+  "const reply=text.includes('只回答问题')?'可以先检查各账号的剩余额度，再决定是否切换模型。':text.includes('当前项目的主 Agent')?(question.includes('第二个')?'可以将讨论放在项目输入框中。在对话里调整步骤、分工和验收标准，确认后开工。':question.includes('比较')?'两种方案都可以保留任务入口。窄屏下建议按需展开讨论，避免挤压任务内容。':'建议保留现有任务入口，把首页的两个操作分开。\\n\\n1. **继续工作**，优先显示待验收的任务。\\n2. **讨论方案**，在项目内先聊清楚再确认执行。'):JSON.stringify({label:'改进首页',steps,readOnly:false,hints:steps.map(()=>({level:'medium',domain:'ui',token:'@codex:mini',reason:'额度充足'})),acceptance:'入口可见'})",
+  "const action=question==='撤销这条记忆'?'undo_memory':question.includes('去掉第二步')?'update_plan':['开始执行吧','按建议整理设置项'].includes(question)?'prepare_plan':'reply'",
+  "const todo={action:'prepare_plan',single:true,executor:'self',reply:'建议让 {{executor}} 在单文件 HTML 里一起实现界面和交互，方便核对手机布局。桌面端左侧按今天、全部和已完成分类，右侧显示任务列表。手机上把分类移到顶部，留出更多空间给任务。\\n\\n用蓝色突出新增操作，完成的任务淡化并加删除线。任务保存在本机，刷新页面后仍能继续使用。',label:'待办清单',work:'制作响应式待办页面',items:['桌面双栏，手机单栏','在本机保存任务'],checks:['刷新后任务仍保留']}",
+  "const result=question==='架构图预览'?"+JSON.stringify(diagramReply)+":question.endsWith('要求参考主流的设计风格')?JSON.stringify(todo):text.includes('当前项目的主 Agent')?JSON.stringify({action,request:question,reply,summary:'保留原有入口'}):reply",
   "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:result}}))",
   "console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:500,output_tokens:80,total_tokens:580}}))})}"
 ].join('\n'))
@@ -82,7 +86,66 @@ try{
     const rail=page.locator('.chatScrollRail')
     if(await rail.isVisible())assert.ok((await rail.locator('div').boundingBox()).height<=72)
   }
-  if(process.argv.includes('--todo')){
+  if(process.argv.includes('--text-view')){
+    await send('架构图预览')
+    const block=page.locator('#discussion .prose pre.textBlock').first()
+    await block.waitFor()
+    assert.equal(await page.locator('#discussion .textBlock').count(),2)
+    assert.equal(await page.locator('#discussion pre:has(.language-js) .openTextView').count(),0)
+    assert.equal((await block.locator('code').textContent()).trimEnd(),drawing)
+    const inline=()=>block.evaluate(b=>{
+      const v=b.querySelector('fugue-text-viewport'), code=b.querySelector('code')
+      return {overflow:b.scrollHeight-b.clientHeight,inner:v.scrollHeight-v.clientHeight,lines:code.textContent.split('\n').length,whiteSpace:getComputedStyle(code).whiteSpace}
+    })
+    const view=page.locator('dialog.textViewer')
+    const stage=view.locator('.textViewStage')
+    for(const [width,height] of [[1150,830],[390,720]]){
+      await page.setViewportSize({width,height})
+      await page.evaluate(()=>document.documentElement.dataset.theme=innerWidth<500?'dark':'light')
+      await block.evaluate(b=>b.scrollIntoView({block:'start'}))
+      await page.waitForTimeout(180)
+      const state=await inline()
+      assert.ok(state.lines>=40&&state.inner<=1&&state.overflow<=1,JSON.stringify(state))
+      assert.equal(state.whiteSpace,'pre')
+      assert.ok(await block.evaluate(b=>{
+        const v=b.querySelector('fugue-text-viewport')
+        return v.scrollWidth<=v.clientWidth+1&&v.clientHeight<=window.innerHeight-290
+      }))
+      await shot('txt-'+width)
+      const scroll=()=>block.evaluate(b=>b.closest('.discussionFeed').scrollTop)
+      await block.locator('.openTextView').click()
+      await view.waitFor()
+      const top=await scroll()
+      const fitted=()=>stage.evaluate(s=>s.scrollHeight<=s.clientHeight+1&&s.scrollWidth<=s.clientWidth+1)
+      assert.ok(await fitted())
+      assert.equal((await stage.textContent()).trimEnd(),drawing)
+      await page.waitForTimeout(240)
+      await shot('full-'+width)
+      await view.locator('[aria-label="适应宽度"]').click()
+      assert.ok(await stage.evaluate(s=>s.scrollWidth<=s.clientWidth+1))
+      await page.keyboard.press('0')
+      await view.locator('[aria-label="放大"]').click()
+      assert.equal(await view.getByRole('button',{name:'125%'}).count(),1)
+      assert.ok(await stage.evaluate(s=>s.scrollHeight>s.clientHeight))
+      const rect=await stage.boundingBox()
+      await page.mouse.move(rect.x+120,rect.y+250)
+      await page.mouse.down()
+      await page.mouse.move(rect.x+120,rect.y+100,{steps:6})
+      await page.mouse.up()
+      assert.ok(await stage.evaluate(s=>s.scrollTop>0))
+      await view.locator('[aria-label="适应窗口"]').click()
+      assert.ok(await fitted())
+      await page.keyboard.press('Escape')
+      await view.waitFor({state:'detached'})
+      assert.ok(Math.abs(await scroll()-top)<=1)
+      await block.locator('.codeWrapBtn').click()
+      assert.equal((await inline()).whiteSpace,'pre-wrap')
+      await block.locator('.codeWrapBtn').click()
+      assert.equal((await inline()).whiteSpace,'pre')
+    }
+    assert.deepEqual(errors,[])
+    console.log('Text diagrams fit in light and dark mode. Zoom, panning, wrap, close and scroll position passed.')
+  }else if(process.argv.includes('--todo')){
     const request='帮我做一个to do的html，要求参考主流的设计风格'
     const response=page.waitForResponse(r=>r.url().endsWith('/discussion')&&r.request().postDataJSON().op==='message')
     await send(request)
@@ -96,7 +159,9 @@ try{
     assert.doesNotMatch(await reply.innerText(),/分工依据|思考强度|确认后开始执行|执行模型|帮我做一个/)
     assert.match(await reply.innerText(),/建议让 mini.*单文件 HTML/)
     assert.doesNotMatch(await reply.innerText(),/\{\{executor|:::fugue/)
-    assert.equal(await reply.locator('button:not(.answerActions button)').count(),0)
+    assert.equal(await reply.locator('.prose button').count(),0)
+    assert.equal(await reply.getByRole('button',{name:'开始执行'}).count(),1)
+    assert.equal(thread.plan.steps[0].hint.token,'@codex:mini')
     await page.mouse.move(10,10)
     await shot('todo')
     await page.setViewportSize({width:390,height:740})
@@ -188,7 +253,7 @@ try{
     const menu=page.locator('#dispatchOptions:popover-open')
     await menu.locator('.modelPickBtn').first().waitFor()
     assert.equal(await menu.locator('[data-strategy]').count(),4)
-    assert.equal(await menu.locator('[data-launch]').count(),2)
+    assert.equal(await menu.locator('[data-launch]').count(),1)
     await menu.locator('.launchAuto[aria-checked=true]').waitFor()
     await shot(name)
     const width=(await menu.boundingBox()).width
@@ -273,7 +338,7 @@ try{
   await page.waitForFunction(()=>document.querySelector('.discussionFeed').scrollTop<4)
   await page.locator('.discussionFeed').evaluate(n=>n.scrollTop=n.scrollHeight)
   assert.equal(fs.readFileSync(path.join(root,'PLAN.md'),'utf8'),'# 示例\n')
-  const prompts=fs.readFileSync(calls,'utf8').trim().split('\n').map(s=>JSON.parse(s)).filter(o=>o.text.includes('规划助手')||o.text.includes('规划阶段本身'))
+  const prompts=fs.readFileSync(calls,'utf8').trim().split('\n').map(s=>JSON.parse(s)).filter(o=>o.text.includes('当前项目的主 Agent')||o.text.includes('规划阶段本身'))
   assert.equal(prompts.length,7)
   assert.match(prompts.shift().text,/你觉得首页设计/)
   assert.doesNotMatch(prompts[0].text,/额度快照/)
@@ -349,7 +414,7 @@ try{
   assert.match(await actions.locator('time').innerText(),/^\d\d:\d\d$/)
   await shot('hub-hover')
   await page.getByRole('button',{name:'返回总览'}).click()
-  await page.locator('#starterTools').waitFor()
+  await page.locator('#consoleStage.computerMode:not(.hubChat) #starterTitle').waitFor()
   await send('再帮我看看模型选择')
   await page.locator('.hubQuestions .discussionReply').last().hover()
   await actions.locator('[aria-label="交接新任务"]').click()
@@ -385,10 +450,10 @@ try{
   await page.locator('.sideRecents .recentTask[data-run]').first().waitFor()
   await shot('return')
   await send('/plan 只分析首页的视觉层级')
-  assert.match(await replies.last().innerText(),/Plan 只读规划/)
+  assert.match(await replies.last().innerText(),/只读规划/)
   await send('取消')
   await send('/goal 实现首页优化并运行自测')
-  assert.match(await replies.last().innerText(),/Goal 持续推进/)
+  assert.match(await replies.last().innerText(),/自动验证与修复/)
   await send('取消')
   await send('/routine 每周一 09:00 检查项目进度')
   await send('改到下午三点半')
@@ -397,8 +462,8 @@ try{
   await page.locator('.conversationTask[title="管理定时任务"]').waitFor()
   await shot('schedule')
   await page.click('#projectSearch')
-  await page.fill('#projectQuery','移动端布局')
-  await page.locator('#projectList .recentTask').filter({hasText:'如何优化移动端布局'}).first().click()
+  await page.fill('.qsInput','移动端布局')
+  await page.locator('.qsRow').filter({hasText:'如何优化移动端布局'}).first().click()
   await page.locator('.discussionReply.messageTarget').waitFor()
   await send('查看记忆')
   assert.match(await replies.last().innerText(),/保留原有入口/)

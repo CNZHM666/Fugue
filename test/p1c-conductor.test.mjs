@@ -34,14 +34,24 @@ test('P1-C: server.mjs 暴露 Pi 与 OpenCode 官方 SVG 路由', () => {
   assert.equal(fs.existsSync(path.join(process.cwd(), 'web', 'icons', 'opencode.svg')), true)
 })
 
-test('P1-C: 按需激活策略 — 简单单步零开销，复杂/多步目标才开启调度桥', () => {
-  const engine = { scheduler: {} }
+test('P1-C: 按用户设置激活委派，任何难度都不能绕过权限', () => {
+  let maxSubtasks
+  const engine = { scheduler: {settings:()=>({maxSubtasks})} }
   const routing = { owner: 'codex', pool: ['codex', 'claude'], level: 'low' }
-  // 简单单步低难度：不激活
+  // 未设置时默认关闭
   assert.equal(
     shouldEnableConductor(engine, { steps: [{}], title: '修圆角' }, { routing }),
     false,
   )
+  assert.equal(shouldEnableConductor(engine,{steps:[{},{}]}, {routing}),false)
+  maxSubtasks=2
+  assert.equal(shouldEnableConductor(engine,{title:'修圆角'}, {routing}),true)
+  for(const title of ['独立完成别找其它模型','请自己完成。','不要委派','不要拆分']){
+    assert.equal(shouldEnableConductor(engine,{title}, {routing}),false,title)
+  }
+  for(const flags of [{locked:true},{manual:true}]){
+    assert.equal(shouldEnableConductor(engine,{}, {routing:{...routing,...flags}}),false)
+  }
   // 多步骤目标：激活
   assert.equal(
     shouldEnableConductor(engine, { steps: [{}, {}], title: '优化首页' }, { routing }),
@@ -86,7 +96,7 @@ test('P1-C: 4 原语 Conductor MCP 端到端（额度查询、动态派发合入
     other: { command: process.execPath, protocol: 'claude', args: [workerScript], models: ['opus'] },
   }
   const engine = new Engine(root, () => {}, commands)
-  const settings = { pool: ['claude'], mode: 'balanced', reserve: 5, expensive: 'complex' }
+  const settings = { pool: ['claude'], mode: 'balanced', reserve: 5, expensive: 'complex', maxSubtasks:1 }
   const scheduler = (engine.scheduler = new Scheduler(engine, () => settings, () => {}, () => ({})))
   scheduler.observe('codex', { primary: { usedPercent: 20, resetsAt: Math.floor(Date.now() / 1000) + 1800 } })
   scheduler.observe('claude', { five_hour: { used_percentage: 30, resets_at: Math.floor(Date.now() / 1000) + 3600 } })
@@ -94,10 +104,11 @@ test('P1-C: 4 原语 Conductor MCP 端到端（额度查询、动态派发合入
   const saved = await goal(engine, readPlan(root), { items: [] }, {
     op: 'goal',
     title: '自由调度多模块重构',
+    smart:true,
     assignment: '@codex',
     mode: 'balanced',
     pool: ['codex', 'claude'],
-    steps: [{ title: '主任务', assignment: '@codex', dynamic: true }],
+    steps: [{ title: '主任务', assignment: '@codex:mini', dynamic: true, hint:{token:'@codex:mini',level:'medium'} }],
     acceptance: '完成重构',
   })
   const plan = readPlan(root)
@@ -120,6 +131,7 @@ test('P1-C: 4 原语 Conductor MCP 端到端（额度查询、动态派发合入
     agent: 'codex',
     model: 'mini',
     goal: goalNode.meta.uid,
+    conductor:goalNode.meta.conductor==='1',
     node: taskNode,
     routing: { owner: 'codex', pool: ['codex', 'claude'], mode: 'balanced', level: 'high' },
   }
@@ -152,12 +164,16 @@ test('P1-C: 4 原语 Conductor MCP 端到端（额度查询、动态派发合入
   const subRes = await bridge.callTool(token, 'fugue_dispatch_subtask', {
     title: '拆分模块',
     prompt: '写出 sub.txt',
+    delivery:'files',expectedFiles:['sub.txt'],
     target: '@claude:sonnet~low',
   })
   assert.equal(subRes.status, 'ok')
   assert.equal(subRes.agent, 'claude')
   assert.equal(subRes.effort, 'low')
   assert.deepEqual(subRes.files, ['sub.txt'])
+  assert.deepEqual(subRes.mergedFiles,['sub.txt'])
+  assert.deepEqual(subRes.missingFiles,[])
+  assert.equal(bridge.sessions.size,1)
   assert.equal(fs.readFileSync(path.join(run.cwd, 'sub.txt'), 'utf8').replace(/\r\n/g, '\n'), 'from-subtask\n')
   assert.equal(run.dynamicSubtasks.length, 1)
   assert.equal(run.pendingChange,parentChange)
@@ -242,4 +258,121 @@ test('P1-C: launch 按协议向 Claude/Codex 正确注入 MCP 配置并在退出
   const codexOut = await runProbe('codex')
   assert.equal(codexOut.envToken, 'secret-tok')
   assert(codexOut.args.some((a) => a.includes('mcp_servers.fugue.url=')))
+})
+
+test('动态委派按交付类型核验，缺少目标、无改动、越权或阻塞不误报完成',async t=>{
+  const root=gitProject(t)
+  const dir=path.join(root,'.agent-runs','contracts')
+  fs.mkdirSync(dir,{recursive:true})
+  const script=path.join(dir,'worker.cjs')
+  fs.writeFileSync(script,"let body='';process.stdin.on('data',x=>body+=x).on('end',()=>{"+
+    "if(body.includes('WRITE_OTHER'))require('fs').writeFileSync('other.txt','wrong');"+
+    "console.log(JSON.stringify({type:'result',result:body.includes('BLOCKED')?'HANDOFF {\"status\":\"blocked\"}':'draft'}))})")
+  const engine=new Engine(root,()=>{},{claude:{command:process.execPath,protocol:'claude',args:[script],models:['sonnet']}})
+  const cfg={mode:'balanced',reserve:5,maxSubtasks:1}
+  const scheduler=engine.scheduler=new Scheduler(engine,()=>cfg,()=>{},()=>({}))
+  scheduler.observe('claude',{five_hour:{used_percentage:25,resets_at:Math.floor(Date.now()/1000)+3600}})
+  const step={agent:'claude',model:'sonnet',goal:'g',modern:true,conductor:true,node:{title:'主任务',meta:{uid:'s'}},
+    routing:{owner:'claude',pool:['claude'],mode:'balanced',level:'medium'}}
+  const run={id:'44444444-4444-4444-4444-444444444444',status:'running',record:path.join(dir,'run.json'),steps:[step],index:0,snapshots:[]}
+  setup(root,run)
+  const bridge=new ConductorBridge()
+  bridge.setPort(4317)
+  const check=async args=>{
+    run.dynamicSubtasks=[]
+    const {token}=bridge.register(engine,run,step)
+    try{return await bridge.callTool(token,'fugue_dispatch_subtask',{title:'测试',prompt:'plain',target:'@claude:sonnet',...args})}
+    finally{bridge.release(token);assert.equal(bridge.sessions.size,0)}
+  }
+  await assert.rejects(check({delivery:'files',readonly:true}),/只读/)
+  await assert.rejects(check({expectedFiles:['../escape.txt']}),/相对路径/)
+  assert.equal((await check({readonly:false})).status,'partial')
+  assert.equal((await check({delivery:'draft'})).status,'ok')
+  assert.equal((await check({delivery:'research',prompt:'BLOCKED'})).status,'blocked')
+  const result=await check({delivery:'files',expectedFiles:['index.txt'],prompt:'WRITE_OTHER'})
+  assert.equal(result.status,'partial')
+  assert.deepEqual(result.missingFiles,['index.txt'])
+  assert.deepEqual(result.mergedFiles,[])
+  assert.equal(fs.existsSync(path.join(run.cwd,'other.txt')),false)
+  assert.equal((await check({delivery:'draft',prompt:'WRITE_OTHER'})).status,'failed')
+  assert.equal(fs.existsSync(path.join(run.cwd,'other.txt')),false)
+})
+
+test('动态子任务限额时复用检查点，换号计调用但不增加分工，撤权立即中止',async t=>{
+  for(const revoke of [false,true]){
+    const root=gitProject(t)
+    const dir=path.join(root,'.agent-runs','relay')
+    fs.mkdirSync(dir,{recursive:true})
+    const script=path.join(dir,'worker.cjs')
+    fs.writeFileSync(script,`const fs=require('fs')
+      process.stdin.resume()
+      process.stdin.on('end',()=>{
+        if(!fs.existsSync('partial.txt')){
+          fs.writeFileSync('partial.txt','progress')
+          console.error('usage limit reached')
+          process.exitCode=1
+        }else{
+          fs.writeFileSync('final.txt',fs.readFileSync('partial.txt'))
+          console.log(JSON.stringify({type:'result',result:'完成'}))
+        }
+      })`)
+    const worker={command:process.execPath,protocol:'claude',args:[script],models:['sonnet']}
+    const engine=new Engine(root,()=>{},{claude:worker,backup:{...worker}})
+    const cfg={pool:['backup'],relay:{backup:true},failover:'auto',mode:'balanced',reserve:5,maxSubtasks:1}
+    const scheduler=engine.scheduler=new Scheduler(engine,()=>cfg,()=>{},()=>({}))
+    for(const id of ['claude','backup'])scheduler.observe(id,{five_hour:{used_percentage:25,resets_at:Math.floor(Date.now()/1000)+3600}})
+    scheduler.refreshRelay=async()=>{if(revoke)cfg.relay.backup=false}
+    const step={agent:'claude',model:'sonnet',goal:'g',modern:true,conductor:true,node:{title:'主任务',meta:{uid:'s'}},
+      routing:{owner:'claude',pool:['claude','backup'],relay:['backup'],mode:'balanced',level:'medium'}}
+    const run={id:'22222222-2222-2222-2222-222222222222',status:'running',record:path.join(dir,'run.json'),steps:[step],index:0,snapshots:[]}
+    setup(root,run)
+    const bridge=new ConductorBridge()
+    bridge.setPort(4317)
+    const {token}=bridge.register(engine,run,step)
+    const result=await bridge.callTool(token,'fugue_dispatch_subtask',{title:'检查接力',prompt:'核对进度',target:'@claude:sonnet'})
+    assert.equal(result.status,revoke?'failed':'ok',result.error)
+    assert.equal(run.dynamicSubtasks.length,revoke?1:2)
+    assert.equal(fs.existsSync(path.join(run.cwd,'final.txt')),!revoke)
+    if(!revoke){
+      assert.equal(run.dynamicSubtasks[0].relayTo,'backup')
+      assert.equal(fs.readFileSync(path.join(run.cwd,'final.txt'),'utf8'),'progress')
+    }
+    assert.equal((await bridge.callTool(token,'fugue_quota_pool',{})).subtasksRemaining,0)
+    bridge.release(token)
+  }
+})
+
+test('并行两路同时限额，保留互不覆盖的进度及成功分支，余下任务逐个接力',async t=>{
+  const {runWave}=await import('../lib/parallel.mjs')
+  const root=gitProject(t)
+  const dir=path.join(root,'.agent-runs','wave')
+  fs.mkdirSync(dir,{recursive:true})
+  const script=path.join(dir,'worker.cjs')
+  fs.writeFileSync(script,`const fs=require('fs'),name=process.argv[2]
+    process.stdin.resume()
+    process.stdin.on('end',()=>{
+      fs.writeFileSync(name+'.txt',name)
+      if(name==='c')console.log(JSON.stringify({type:'result',result:'完成'}))
+      else{console.error('usage limit reached');process.exitCode=1}
+    })`)
+  const ids=['a','b','c']
+  const engine=new Engine(root,()=>{},Object.fromEntries(ids.map(id=>[id,{command:process.execPath,protocol:'claude',args:[script,id],models:['sonnet']}])))
+  engine.scheduler={settings:()=>({}),block(){}}
+  engine.materials={load(){}}
+  const steps=ids.map(id=>({agent:id,model:'sonnet',node:{title:'写入 '+id,meta:{uid:id,area:id+'.txt'}},
+    prompt:'创建文件',context:{rows:[]},routing:{owner:'a',mode:'balanced',pool:ids}}))
+  const run={id:'33333333-3333-3333-3333-333333333333',title:'分工',record:path.join(dir,'run.json'),steps,index:0,snapshots:[]}
+  setup(root,run)
+  const first=await runWave(engine,run,[0,1,2])
+  assert.equal(first.index,0)
+  assert.ok(first.limited)
+  assert.equal(run.steps[2].integrated,true)
+  assert.ok(run.steps[1].pendingLimit)
+  for(const id of ids)assert.equal(fs.readFileSync(path.join(run.cwd,id+'.txt'),'utf8'),id)
+  let next
+  engine.limited=(_r,s)=>{next=s.agent}
+  run.index=1
+  engine.execute(run)
+  assert.equal(next,'b')
+  assert.equal(run.steps[1].pendingLimit,undefined)
 })

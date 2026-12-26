@@ -1,21 +1,23 @@
+import {retargetAssignment} from './agents.js'
 import {actionMenu,openPermissions,permissionItem,sideEmpty} from './ui.js'
 import {liveChat,sentMessage,chatReply,chatFeed,placeTimeline} from './flow.js'
-import {renderQuestionCard,renderAnsweredBubble,renderLocalConfirmCard,renderTimelineDivider} from '/cards.js'
+import {renderQuestionCard,renderAnsweredBubble,renderLocalConfirmCard,renderTimelineDivider,renderPrCard} from '/cards.js'
 const policies={ask:'请求批准',auto:'智能审批',readonly:'只读'}
 const labels={needs_approval:'待审批',failed:'未完成',blocked:'需处理',interrupted:'已中断',review_ready:'待验收',running:'进行中',planning:'规划中',starting:'启动中',completed:'已完成',merged:'已合入'}
 const rank=t=>t.approval?0:['blocked','failed','interrupted','needs_approval'].includes(t.status)?1:t.status==='review_ready'?2:['completed','merged'].includes(t.status)?4:3
 
 
-export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,onTheme,pickModel,mark,assignmentTitle,prose,transfer,refreshInput,historyChanged,onCreateProject,onModelChange}){
+export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,onTheme,pickModel,renderComposerModel,prose,transfer,refreshInput,historyChanged,onCreateProject,onModelChange}){
   const name=dir=>current().projects.find(p=>p.root===dir)?.name||dir.split(/[\\/]/).at(-1)
   const hub=$('#controlHub'), response=$('#controlResponse'), area=el('div','','controlActivity'), policy=$('#controlPolicy')
   const urgentBar=el('div','','hubUrgentBar')
   urgentBar.hidden=true
   hub.prepend(urgentBar)
   let urgentTimer,urgentPrev=''
+  let hubPrData={prs:[],hiddenDraftCount:0,fetchedAt:0},prLoading=false,prIncludeDrafts=false,prExpanded=false,prDispatching=''
   let timer,filter='',section='tasks',limit=6,prev='',ticket,busy=false,generation=0
   const modelButton=$('#controlModel')
-  const localFast={enabled:false}
+  const localFast={enabled:false,changed:renderModel}
   let assignment='',questions=[],chatId,stream,request=0
   function defaultModel(){
     const st=current()
@@ -27,9 +29,7 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
   function resetChat(){request++;clear();historyChanged()}
   function renderModel(){
     const id=assignment.slice(1).split(':')[0]
-    const title=id?assignmentTitle(assignment,id):'选择模型'
-    modelButton.title=id?title+' · 仅用于此计算机问答':'选择问答模型'
-    modelButton.replaceChildren(id?mark(id):icon('model',15),el('span',title),icon('down',12))
+    renderComposerModel(modelButton,assignment,'选择总览问答模型',localFast.enabled)
     onModelChange?.(id)
   }
   function selectModel(){
@@ -384,6 +384,7 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
   function task(row){
     const box=el('div','','hubRow')
     const button=action('',()=>enter(row.root,row.id),'hubTask')
+    if(row.pr?.number)button.append(el('span',`PR #${row.pr.number}`,'hubPrBadge'))
     button.append(el('span',row.title),el('small',name(row.root)))
     box.classList.add('hubTaskRow')
     box.dataset.rank=rank(row)
@@ -391,7 +392,8 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
     dot.setAttribute('aria-hidden','true')
     box.append(dot)
     button.title=row.root+'\n'+row.title
-    const status=el('small',labels[row.status]||row.status)
+    const statusText=row.status==='merged'&&row.pr?.remoteSummary?row.pr.remoteSummary:labels[row.status]||row.status
+    const status=el('small',statusText)
     status.dataset.priority=rank(row)
     box.append(button,status)
     if(current().hubAccess==='readonly')return box
@@ -438,40 +440,153 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
       if(area.isConnected&&active()&&section==='tasks')timer=setTimeout(refresh,seq===generation?4000:20)
     }
   }
+  function openExternalUrl(href){
+    if(window.fugueDesktop?.openLink)return window.fugueDesktop.openLink(href).catch(report)
+    window.open(href,'_blank','noopener,noreferrer')
+  }
+  async function loadHubPRs(force=false){
+    if(prLoading||!active())return
+    const now=Date.now()
+    if(!force&&hubPrData.fetchedAt&&now-hubPrData.fetchedAt<60000)return
+    const seq=generation
+    prLoading=true
+    try{
+      const res=await api('pr-hub',{force,includeDrafts:prIncludeDrafts})
+      if(!active()||seq!==generation)return
+      hubPrData={prs:Array.isArray(res?.prs)?res.prs:[],hiddenDraftCount:Number(res?.hiddenDraftCount||0),fetchedAt:Date.now()}
+      urgentPrev=''
+    }catch{}
+    finally{prLoading=false}
+  }
+  async function dispatchPrFromHub(pr,mode){
+    const key=`${pr.repo}#${pr.number}`
+    if(prDispatching)return
+    prDispatching=key
+    urgentPrev=''
+    refreshUrgent()
+    try{
+      const res=await api('pr-dispatch',{root:pr.root,number:pr.number,mode,fromControl:true})
+      hubPrData.prs=hubPrData.prs.filter(p=>!(p.repo===pr.repo&&p.number===pr.number))
+      urgentPrev=''
+      await sync().catch(()=>{})
+      if(res?.id&&res?.root)await enter(res.root,res.id)
+    }catch(e){
+      report(e)
+    }finally{
+      prDispatching=''
+      if(active()){urgentPrev='';refreshUrgent()}
+    }
+  }
+  async function snoozePrFromHub(pr){
+    try{
+      await api('pr-snooze',{root:pr.root,repo:pr.repo,number:pr.number,fingerprint:pr.fingerprint})
+      hubPrData.prs=hubPrData.prs.filter(p=>!(p.repo===pr.repo&&p.number===pr.number))
+      urgentPrev=''
+      report(`已忽略 PR #${pr.number}（有新动态时将自动重新提醒）`)
+      refreshUrgent()
+    }catch(e){report(e)}
+  }
   async function refreshUrgent(){
     clearTimeout(urgentTimer)
     if(!active()){urgentBar.hidden=true;return}
     const seq=generation
     try{
+      if(!hubPrData.fetchedAt||Date.now()-hubPrData.fetchedAt>=60000){
+        loadHubPRs(false).then(()=>{if(active()&&seq===generation)refreshUrgent()}).catch(()=>{})
+      }
       const {rows}=await api('sidebar-tasks',{all:true,hub:true})
       if(!active()||seq!==generation)return
-      const urgent=(rows||[]).filter(r=>r.approval?.nonce||['needs_approval','review_ready','blocked','failed'].includes(r.status)).sort((a,b)=>rank(a)-rank(b)||b.updated-a.updated)
-      const key=JSON.stringify(urgent.slice(0,4).map(r=>[r.root,r.id,r.status,r.approval?.nonce]))
+      const allRows=rows||[]
+      const activePrKeys=new Set(
+        allRows
+          .filter(r=>r.pr?.repo&&r.pr?.number&&!['merged','completed','discarded'].includes(r.status))
+          .map(r=>`${String(r.pr.repo).toLowerCase()}#${r.pr.number}`),
+      )
+      const urgent=allRows
+        .filter(r=>r.approval?.nonce||['needs_approval','review_ready','blocked','failed'].includes(r.status)||(r.status==='merged'&&r.pr?.remoteState==='failing'))
+        .sort((a,b)=>rank(a)-rank(b)||b.updated-a.updated)
+      const pendingPRs=(hubPrData.prs||[]).filter(p=>!activePrKeys.has(`${String(p.repo).toLowerCase()}#${p.number}`))
+      const totalCount=urgent.length+pendingPRs.length
+      const key=JSON.stringify([
+        urgent.slice(0,4).map(r=>[r.root,r.id,r.status,r.approval?.nonce,r.pr?.remoteState,r.pr?.remoteSummary]),
+        pendingPRs.map(p=>[p.repo,p.number,p.fingerprint]),
+        hubPrData.hiddenDraftCount,prIncludeDrafts,prExpanded,prDispatching,current().hubAccess,
+      ])
       if(key===urgentPrev)return
       urgentPrev=key
-      if(!urgent.length){urgentBar.hidden=true;urgentBar.replaceChildren();return}
+      if(!totalCount&&!hubPrData.hiddenDraftCount){urgentBar.hidden=true;urgentBar.replaceChildren();return}
       urgentBar.hidden=false
       const head=el('div','','hubUrgentHead')
-      head.append(el('span',`跨项目待处理（${urgent.length}）`),el('small','仅出现待审批、待验收或异常任务时展示'))
-      const list=el('div','','hubUrgentList')
-      for(const row of urgent.slice(0,4)){
-        const item=el('div','','hubUrgentItem')
-        const info=el('div','','hubUrgentInfo')
-        info.append(el('small',name(row.root)),el('strong',row.title),el('small',labels[row.status]||row.status))
-        info.onclick=()=>enter(row.root,row.id)
-        const acts=el('div','','hubUrgentActions')
-        if(row.approval?.nonce&&current().hubAccess!=='readonly'){
-          acts.append(
-            action('允许一次',async()=>{await perform(row,'approveOnce');urgentPrev='';refreshUrgent()},'fgPillBtn primary'),
-            action('拒绝',async()=>{await perform(row,'declineOnce');urgentPrev='';refreshUrgent()},'fgPillBtn'),
-          )
-        }else{
-          acts.append(action(row.status==='review_ready'?'查看变更':'去处理',()=>enter(row.root,row.id),'fgPillBtn'))
-        }
-        item.append(info,acts)
-        list.append(item)
+      const headLeft=el('span',totalCount?`跨项目待处理（${totalCount}）`:'跨项目 PR 待办')
+      const headTools=el('div','','hubUrgentHeadTools')
+      if(hubPrData.hiddenDraftCount>0||prIncludeDrafts){
+        const draftToggle=action(
+          prIncludeDrafts?'隐藏草稿 PR':`含 ${hubPrData.hiddenDraftCount} 个草稿`,
+          async()=>{prIncludeDrafts=!prIncludeDrafts;hubPrData.fetchedAt=0;await loadHubPRs(false);urgentPrev='';refreshUrgent()},
+        )
+        headTools.append(draftToggle)
       }
-      urgentBar.replaceChildren(head,list)
+      const refreshBtn=action('',async()=>{await loadHubPRs(true);urgentPrev='';refreshUrgent()})
+      refreshBtn.title='刷新开放 PR 与待办'
+      refreshBtn.setAttribute('aria-label','刷新开放 PR 与待办')
+      refreshBtn.append(icon('refresh',14))
+      headTools.append(refreshBtn)
+      head.append(headLeft,headTools)
+
+      const nodes=[head]
+      if(urgent.length){
+        const list=el('div','','hubUrgentList')
+        for(const row of urgent.slice(0,4)){
+          const item=el('div','','hubUrgentItem')
+          const info=el('div','','hubUrgentInfo')
+          info.append(el('small',name(row.root)))
+          if(row.pr?.number)info.append(el('span',`PR #${row.pr.number}`,'hubPrBadge'))
+          info.append(el('strong',row.title),el('small',row.status==='merged'&&row.pr?.remoteSummary?row.pr.remoteSummary:labels[row.status]||row.status))
+          info.onclick=()=>enter(row.root,row.id)
+          const acts=el('div','','hubUrgentActions')
+          if(row.approval?.nonce&&current().hubAccess!=='readonly'){
+            acts.append(
+              action('允许一次',async()=>{await perform(row,'approveOnce');urgentPrev='';refreshUrgent()},'fgPillBtn primary'),
+              action('拒绝',async()=>{await perform(row,'declineOnce');urgentPrev='';refreshUrgent()},'fgPillBtn'),
+            )
+          }else{
+            const ctaLabel=row.status==='review_ready'?(row.pr?'审阅并推回':'查看变更'):row.pr?.remoteState==='failing'?'查看并续修':'去处理'
+            acts.append(action(ctaLabel,()=>enter(row.root,row.id),'fgPillBtn'))
+          }
+          item.append(info,acts)
+          list.append(item)
+        }
+        nodes.push(list)
+      }
+      if(pendingPRs.length){
+        const prList=el('div','','hubPrList')
+        const visiblePRs=prExpanded?pendingPRs:pendingPRs.slice(0,2)
+        const readOnlyHub=current().hubAccess==='readonly'
+        for(const pr of visiblePRs){
+          const prBusy=prDispatching===`${pr.repo}#${pr.number}`
+          prList.append(renderPrCard({
+            pr,
+            projectName:pr.projectName||name(pr.root),
+            busy:prBusy||!!prDispatching,
+            readOnlyHub,
+            el,
+            icon,
+            onDispatch:()=>dispatchPrFromHub(pr,'fix'),
+            onReview:()=>dispatchPrFromHub(pr,'review'),
+            onSnooze:()=>snoozePrFromHub(pr),
+            onOpenUrl:openExternalUrl,
+          }))
+        }
+        if(pendingPRs.length>2){
+          prList.append(action(
+            prExpanded?'收起其余 PR':`展开其余 ${pendingPRs.length-2} 个开放 PR`,
+            ()=>{prExpanded=!prExpanded;urgentPrev='';refreshUrgent()},
+            'hubPrMoreBtn',
+          ))
+        }
+        nodes.push(prList)
+      }
+      urgentBar.replaceChildren(...nodes)
     }catch{}
     finally{
       if(active()&&seq===generation)urgentTimer=setTimeout(refreshUrgent,6000)
@@ -488,7 +603,7 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
     if(!on&&menu.matches(':popover-open'))menu.hidePopover()
     if(!on&&permissions.matches(':popover-open'))permissions.hidePopover()
     if(!on){
-      if(change){$('#consoleStage').classList.remove('restoringHub');generation++;clearTimeout(timer);clearTimeout(urgentTimer);urgentBar.hidden=true;urgentPrev='';clear();feed.replaceChildren();prev='';filter='';section='tasks';limit=6}
+      if(change){$('#consoleStage').classList.remove('restoringHub');generation++;clearTimeout(timer);clearTimeout(urgentTimer);urgentBar.hidden=true;urgentPrev='';prExpanded=false;clear();feed.replaceChildren();prev='';filter='';section='tasks';limit=6}
       return
     }
     const access=current().hubAccess
@@ -543,7 +658,7 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
     get agent(){return assignment.slice(1).split(':')[0]},
     setAgent(id){
       if(!current().reviewAgents?.includes(id))throw Error('该账号不支持总览对话。')
-      assignment='@'+id
+      assignment=retargetAssignment(assignment,id)
       renderModel()
     },
     compactContext:()=>load({},0,'compact'),

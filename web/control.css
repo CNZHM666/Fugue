@@ -20,20 +20,19 @@
 .annotationPair canvas{display:block;max-width:100%;margin-top:8px}
 #inbox #starterTools:not([hidden]){display:flex;align-items:center;gap:4px}
 #inbox #starterProject{min-width:0}
-#inbox :is(#computerScope,#controlPolicy,#controlModel), :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button{
+#inbox :is(#computerScope,#controlPolicy), :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button{
  display:inline-flex;align-items:center;gap:6px;min-width:0;border:0;background:none;color:var(--muted);
  font:500 13px/1.5 var(--sans);border-radius:9px;box-shadow:none;padding:6px 9px;cursor:pointer
 }
 #inbox #computerScope{white-space:nowrap;flex:none}
-#inbox :is(#controlPolicy,#controlModel)>span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#inbox :is(#controlPolicy,#controlModel)>svg{flex:none}
-#inbox #controlModel{max-width:min(48%,300px)}
-#inbox #computerScope[aria-pressed=true],#inbox #controlModel[aria-expanded=true],
-#inbox :is(#controlPolicy,#controlModel,#computerScope):hover,#controlPolicy[aria-expanded=true], :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button:hover, :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button[aria-pressed=true]{background:var(--soft);color:var(--ink)}
+#inbox #controlPolicy>span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#inbox #controlPolicy>svg{flex:none}
+#inbox #computerScope[aria-pressed=true],
+#inbox :is(#controlPolicy,#computerScope):hover,#controlPolicy[aria-expanded=true], :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button:hover, :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) button[aria-pressed=true]{background:var(--soft);color:var(--ink)}
 #consoleStage.computerMode #starterProject{color:var(--muted);background:transparent}
 #consoleStage.computerMode #inbox :is(#chooseModel,#intentHint,#permissionTrigger,#saveQuick,#rulesBadge,#scopeBar,#taskRefStrip){display:none!important}
 
-#controlHub:has(#controlResponse:empty){display:none}
+#controlHub:has(#controlResponse:empty):not(:has(.hubUrgentBar:not([hidden]))){display:none}
 #controlHub{max-width:var(--project-composer-width,760px);width:100%;margin:22px auto 0;font:400 14px/1.55 var(--sans);color:var(--ink)}
  :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter{margin-left:auto;max-width:45%;gap:7px;padding:6px 10px;outline:none}
  :is(#controlHub,#summaryPanel[data-side-tab=hubTasks]) .hubFilter span,#hubProjects button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}

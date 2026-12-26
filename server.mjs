@@ -1,8 +1,21 @@
+import {createRemoteAuth,localMcp,permitted} from './lib/remote-auth.mjs'
+import {createNotifier,validateChannel} from './lib/notify.mjs'
 import {hasShot} from './lib/chat-assets.mjs'
 import {overview,indexedGoal} from './lib/run-index.mjs'
 import {referenceSet} from './lib/results.mjs'
 import {gitPanel,gitSelection,gitCommand,quickCommit,linkedWorktrees,initState,initRepository} from './lib/side-git.mjs'
 import {publishPR,transferWorktree,createGitHubRepo,githubStatus} from './lib/git-publish.mjs'
+import {
+  listProjectPRs,
+  listHubPendingPRs,
+  fetchPrContext,
+  buildPrDispatchPrompt,
+  checkRemotePrState,
+  createPrWatcher,
+  invalidatePrCache,
+  githubTarget,
+  prKey,
+} from './lib/git-pr.mjs'
 import {updateWorkbench} from './lib/workbench.mjs'
 import {memoryBlock,invalidateSession} from './lib/continuous.mjs'
 import {memoryOverview,searchEpisodicMemory,deleteEpisodicEntry,clearEpisodicMemory,saveScopedMemory,projectInstructionStorage,setProjectInstructionStorage} from './lib/memory.mjs'
@@ -29,6 +42,7 @@ import {
 } from './lib/preferences.mjs'
 import {grokBinary} from './lib/grok.mjs'
 import {profileKeys,profileKey,profileSecret} from './lib/agents.mjs'
+import {relayScopes} from './lib/relay.mjs'
 import {migrateRelay, projectSettings, withRelay} from './lib/relay-settings.mjs'
 import {QuotaQueue,cancelQuota} from './lib/quota-wait.mjs'
 import {accountKey,recordBinding,attribution} from './lib/account-directory.mjs'
@@ -45,7 +59,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { randomBytes, createHash } from 'node:crypto'
+import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import {launchCommand,launchLogin} from './lib/spawn-hidden.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -107,6 +121,15 @@ if (process.platform==='win32' && process.parentPort) {
 }
 const here = path.dirname(fileURLToPath(import.meta.url))
 const home = process.env.FUGUE_HOME || path.join(os.homedir(), '.fugue')
+const remote=createRemoteAuth(home,process.argv.includes('--remote')?{...process.env,FUGUE_REMOTE:'1'}:process.env)
+delete process.env.FUGUE_REMOTE_PASSWORD
+const push=createNotifier(()=>remote.settings.channel)
+function pushRun(engine,r,status,ci=false){
+  if(!remote.settings.channel)return
+  if(status==='blocked'&&r.pendingQuestion)status='needs_input'
+  void push({status,ci,project:path.basename(engine.root),id:r.id,pr:r.pr?.number,
+    command:r.approval?.command,count:r.files?.length,conflict:r.conflict})
+}
 fs.mkdirSync(home, { recursive: true })
 const pendingProfiles = new Map()
 const codexLogins = new Map()
@@ -176,14 +199,29 @@ function writeConfig(name, value) {
 const cachedQuota = new Map(Object.entries(json(config('quota-cache'),{}) || {}))
 const cacheId = key => createHash('sha256').update(key).digest('hex')
 const discussionsFor=root=>json(config('discussions-'+cacheId(root)),null)
+function checkSource(engine,b){
+  if(!engine.folder&&(b.requireClean&&localFiles(engine.root).length||
+    b.sourceVersion&&sourceVersion(engine.root,b.local===true)!==b.sourceVersion))throw Error('项目文件已变化，请重新选择文件版本')
+}
+
+// Only internal callers supply the owning planning ticket or the origin.
+function startGoal(engine,created,b,plan={},ticket){
+  const root=engine.root
+  if(batchStatus(engine)||activePlans.has(root)&&activePlans.get(root)!==ticket)throw Error('项目正在规划或排队')
+  checkSource(engine,b)
+  return engine.start(null,created.revision,{auto:true,submittedAt:ticket?b.draft.submittedAt:b.submittedAt||Date.now(),selection:created.selection||[created.line],
+    local:b.local===true,taskPermission:b.taskPermission,fullAccess:b.fullAccess===true,readOnly:plan.readOnly||b.readOnly===true,
+    origin:ticket?{uid:created.uid,key:b.draft.usageId}:b.origin,
+    handoffFrom:plan.sourceRun,handoffRequest:plan.sourceRun?plan.version:undefined})
+}
+
 const discuss=discussionService({home,schedule:(engine,spec)=>routines.change(engine,{...spec,op:'create'}).items.at(-1),preferences:()=>cacheId(readUserPreferences(home).text||''),load:discussionsFor,save:(root,data)=>writeConfig('discussions-'+cacheId(root),data),suggest,workflow,
+  autoSource(engine){
+    if(engine.folder)return {local:false}
+    if(!localFiles(engine.root).length)return {local:false,sourceVersion:sourceVersion(engine.root),requireClean:true}
+  },
   start(engine,created,b,plan){
-    const root=engine.root
-    if(batchStatus(engine)||activePlans.has(root))throw Error('项目正在规划或排队')
-    if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
-    return engine.start(null,created.revision,{auto:true,submittedAt:Date.now(),selection:[created.line],
-      local:b.local===true,taskPermission:b.taskPermission,fullAccess:b.fullAccess===true,readOnly:plan.readOnly||b.readOnly===true,
-      handoffFrom:plan.sourceRun,handoffRequest:plan.sourceRun?plan.version:undefined})
+    return startGoal(engine,created,b,plan)
   }})
 const directory = json(config('account-directory'), {bindings:{}, names:{}})
 let bindingRevision = 0
@@ -308,8 +346,9 @@ function reviewHistory(history,dir,folder) {
 const engines = new Map(),
   listeners = new Set(),
   locks = []
-const token = randomBytes(32).toString('hex')
+const processToken = randomBytes(32).toString('hex')
 import {autoPlan} from './lib/auto-plan.mjs'
+import {rememberDraft,submitDraft,selectedLines} from './lib/draft-submit.mjs'
 const activePlans = new Map()
 const conductor = new ConductorBridge()
 const previews=new PreviewSessions(msg=>process.parentPort?.postMessage(msg))
@@ -480,7 +519,7 @@ function saveRelay(next) {
   const {relay,failover,resumeHours}=next
   const pending=(next.pending??prev.pending).filter(id=>!Object.hasOwn(relay,id))
   const hoursConflict=prev.hoursConflict && prev.failover===failover && prev.resumeHours===resumeHours
-  const data={relay,failover,resumeHours,pending,hoursConflict}
+  const data={relay,failover,relayScope:next.relayScope??prev.relayScope??'exact',resumeHours,pending,hoursConflict}
   if(JSON.stringify(prev)===JSON.stringify(data))return
   writeConfig('relay-settings',data)
   if(prev.failover===failover && prev.resumeHours===resumeHours)return
@@ -564,6 +603,7 @@ function register(dir) {
   }
   engine.suggestAdjustment = suggest
   engine.onStatusChange = (r, status, prior) => {
+    if(status!==prior&&!r.quotaWait)pushRun(engine,r,status)
     if(['discarded','merged','completed'].includes(status))previews.stopTask(root,r)
     if(!r.quotaWait)scheduleRunNotification(engine, r, status, prior)
     if(prior==='running' && ['review_ready','completed','failed','blocked'].includes(status)){
@@ -681,7 +721,7 @@ routines.onNotify = ({ root, item, entry, failed }) => {
     } catch {}
   }
 }
-const first = register(path.resolve(process.argv[2] || process.cwd()))
+const first = register(path.resolve(process.argv.slice(2).find(a=>a!=='--remote') || process.cwd()))
 const stored = json(config('projects'), null)
 if (!fs.existsSync(config('keyboard'))) writeConfig('keyboard', { enterSaves: !!stored })
 let projects = Array.isArray(stored)
@@ -877,6 +917,8 @@ function publicRun(r) {
     upstreamChanged: !!r.conflict?.upstream,
     redoRevision: r.undone?.revision, redoCount: r.undone?.files.length,
     branch: r.branch, folder:r.folder, restored:!!r.restored, undoRevision:r.deliveredTree || r.commit, restorable:!!r.deliveredTree&&!r.restored,
+    pr: r.pr ? { ...r.pr } : undefined,
+    deliveryResult:r.deliveryResult,loop:r.loop?.at(-1),origin:r.origin,
     parallel: !!r.parallel,
     integrated: r.auto ? r.steps.map((x) => !!x.integrated) : undefined,
     auto: !!r.auto,
@@ -1078,6 +1120,7 @@ const assets = new Map([
   ['/documents.js', ['documents.js', 'text/javascript']],
   ['/timeline.js', ['timeline.js', 'text/javascript']],
   ['/flow.js', ['flow.js', 'text/javascript']],
+  ['/text-view.js', ['text-view.js', 'text/javascript']],
   ['/flow.css', ['flow.css', 'text/css']],
   ['/cards.js', ['cards.js', 'text/javascript']],
   ['/cards.css', ['cards.css', 'text/css']],
@@ -1149,24 +1192,74 @@ for (const file of fs.readdirSync(
       '../node_modules/katex/dist/fonts/' + file,
       'font/woff2',
     ])
+const publicAssets=new Set(['/login.js','/manifest.webmanifest','/sw.js'])
+for(const size of ['192','512','512-maskable']){
+  const name='icons/icon-'+size+'.png'
+  assets.set('/'+name,[name,'image/png'])
+  publicAssets.add('/'+name)
+}
+for(const [file,type] of Object.entries({'pair-qr.js':'text/javascript','mobile.css':'text/css','login.js':'text/javascript','manifest.webmanifest':'application/manifest+json','sw.js':'text/javascript','index.html':'text/html','login.html':'text/html'}))assets.set('/'+file,[file,type])
+assets.set('/login',['login.html','text/html'])
+setInterval(()=>{
+  remote.sweep()
+  for(const res of listeners)res.write(': ping\n\nevent: heartbeat\ndata: ping\n\n')
+},25000).unref()
 let pendingPosts=0
 const server = http.createServer(async (req, res) => {
   if (stopping) { res.writeHead(503); res.end(); return }
   if(req.method==='POST') pendingPosts++
   try {
     const host = '127.0.0.1:' + server.address().port
-    if (
-      req.headers.host !== host ||
-      (req.headers.origin && req.headers.origin !== 'http://' + host)
-    )
-      throw Error('请求来源无效。')
-    const url = new URL(req.url, 'http://' + host)
+    const url = new URL(req.url, 'http://127.0.0.1')
+    const route=url.pathname, post=req.method==='POST', get=req.method==='GET'
+    const reply=(status,data={error:'访问被拒绝'})=>{
+      res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'})
+      res.end(JSON.stringify(data))
+    }
+    const mcp=route==='/mcp'
+    if(mcp&&!localMcp(req))return reply(403)
+    if(!remote.enabled){
+      if(req.headers.host!==host||(req.headers.origin&&req.headers.origin!=='http://'+host))throw Error('请求来源无效。')
+    }else if(!mcp&&!remote.allowed(req))return reply(403)
+    res.setHeader('Referrer-Policy','no-referrer')
+    let token=processToken,session
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; frame-src 'self'"+(process.parentPort?"":" http://127.0.0.1:*")+"; img-src 'self' data:; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'",
+      "default-src 'self'; frame-src 'self'"+(process.parentPort||remote.enabled?"":" http://127.0.0.1:*")+"; img-src 'self' data:; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; connect-src 'self'",
     )
+    if(remote.enabled&&!mcp){
+      const login=get&&route==='/pair'||post&&['/auth/login','/auth/pair'].includes(route)
+      if(login){
+        let value=url.searchParams.get('code')
+        if(post){
+          let raw=''
+          req.setEncoding('utf8')
+          for await(const chunk of req){
+            raw+=chunk
+            if(raw.length>4096)return reply(413)
+          }
+          const b=JSON.parse(raw||'{}')
+          value=route==='/auth/login'?b.password:b.code
+        }
+        const status=remote.login(req,res,route==='/auth/login'?'password':'pair',value)
+        if(get){
+          res.writeHead(302,{Location:status===200?'/':'/login?invalid'})
+          return res.end()
+        }
+        return reply(status,status===200?{ok:true}:{error:status===429?'稍后重试':'登录失败'})
+      }
+      session=remote.lookup(req)
+      if(get&&['/','/index.html','/login','/login.html'].includes(route))url.pathname=session?'/':'/login'
+      else if(!session&&!(get&&publicAssets.has(route)))return reply(401)
+      token=session?.csrf
+      if(post){
+        if(req.headers['x-fugue-token']!==token)return reply(403)
+        if(remote.restricted&&['/log-preview','/log-import','/log-stage'].includes(route))return reply(403)
+      }
+      if(get&&route==='/auth/session')return reply(200,{ok:true})
+    }
     if (req.method === 'GET' && assets.has(url.pathname)) {
       const [file, type] = assets.get(url.pathname)
       if (type === 'font/woff2' || type === 'image/png') {
@@ -1178,6 +1271,7 @@ const server = http.createServer(async (req, res) => {
       let source=fs.readFileSync(path.join(here,'web',file),'utf8')
       if(file==='index.html'){
         const {theme,language,density,motion}=displaySettings()
+        if(remote.enabled)source=source.replace('<head>', '<head><meta name="remote" content="'+(remote.restricted?'readonly':'active')+'">')
         source=source.replace('__FUGUE_TOKEN__',token).replace('<html lang="zh-CN">','<html lang="'+language+'" data-theme="'+theme+'" data-density="'+density+'" data-motion="'+motion+'">')
       }
       res.end(source)
@@ -1190,7 +1284,8 @@ const server = http.createServer(async (req, res) => {
       })
       res.write(': connected\n\n')
       listeners.add(res)
-      req.on('close', () => listeners.delete(res))
+      session?.streams.add(res)
+      res.on('close',()=>{listeners.delete(res);session?.streams.delete(res)})
       return
     }
     if (url.pathname === '/mcp' && req.method === 'POST') {
@@ -1225,7 +1320,7 @@ const server = http.createServer(async (req, res) => {
       return
     }
     if (req.method === 'GET' && url.pathname === '/preview-shot') {
-      if (url.searchParams.get('t') !== token) {
+      if (!session && url.searchParams.get('t') !== token) {
         res.statusCode = 403
         res.end('Forbidden')
         return
@@ -1281,14 +1376,43 @@ const server = http.createServer(async (req, res) => {
       )
         throw Error('请求过大。')
     }
-    const b = JSON.parse(body || '{}'),
-      saved = json(config('selection'), null),
+    const b = JSON.parse(body || '{}')
+    if(remote.enabled&&!remote.lookup(req))return reply(401)
+    if(remote.enabled&&!permitted(route,b,remote.restricted))return reply(403)
+    const saved = json(config('selection'), null),
       visible = visibleProjects(),
       root =
         b.root ||
         (visible.some((p) => p.root === saved) ? saved : visible[0]?.root) ||
         first,
       engine = engines.get(root)
+    if(route==='/auth/logout-all'||route==='/auth/logout'){
+      if(route==='/auth/logout')remote.logout(req)
+      else remote.revoke()
+      res.setHeader('Set-Cookie','fugue=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0')
+      return reply(200,{ok:true})
+    }
+    if(route==='/remote-settings'){
+      const c=remote.settings
+      if(b.action==='pair'){
+        if(!remote.enabled)throw Error('请先开启远程访问并重启')
+        return reply(200,{code:remote.issue()})
+      }
+      if(b.action==='test')return reply(200,{ok:await push({test:true})})
+      if(b.action==='save'){
+        if(b.password&&(typeof b.password!=='string'||b.password.length<10||b.password.length>512))throw Error('口令长度须为 10 至 512 个字符')
+        if(!remote.enabled&&b.enabled&&!b.password&&!c.hash&&process.parentPort)throw Error('首次开启桌面远程访问，请先设置登录口令')
+        const channel=b.channel===undefined?c.channel:b.channel?validateChannel(b.channel):null
+        remote.save({enabled:!!b.enabled,remoteReadOnly:!!b.remoteReadOnly,channel},b.password)
+        if(b.password||b.remoteReadOnly&&!c.remoteReadOnly)remote.revoke()
+      }
+      return reply(200,{active:remote.enabled,enabled:remote.settings.enabled??remote.enabled,
+        remoteReadOnly:remote.restricted,devices:remote.devices(),channel:remote.settings.channel?.type})
+    }
+    if(route==='/remote-task'){
+      const found=visible.find(p=>engines.get(p.root)?.runs.has(b.id))
+      return reply(200,{root:found?.root})
+    }
     if (!engine) throw Error('项目未注册。')
     let out = {}
     if(url.pathname==='/chat-asset'){
@@ -1300,7 +1424,7 @@ const server = http.createServer(async (req, res) => {
       if(!run||run.status==='discarded')throw Error('任务已不可用')
       if(kind==='shot'){
         if(!hasShot(run,file))throw Error('截图已不可用')
-        out={src:'/preview-shot?t='+encodeURIComponent(token)+'&root='+encodeURIComponent(owner.root)+'&file='+file}
+        out={src:'/preview-shot?t='+(session?'':encodeURIComponent(token))+'&root='+encodeURIComponent(owner.root)+'&file='+file}
       }else{
         const name=decodeURIComponent(file)
         if(!run.files?.includes(name))throw Error('文件不在任务交付列表中')
@@ -1362,6 +1486,7 @@ const server = http.createServer(async (req, res) => {
           if(goal&&seen.has(goal)&&!(b.hub&&['running','starting','needs_approval'].includes(r.status)))continue
           if(goal)seen.add(goal)
           rows.push({root:project,id:r.id,title:caption||r.goalTitle||r.title,status:r.status,
+            pr:cached?.pr||r.pr,
             approval:b.hub&&r.status==='needs_approval'&&r.approval?{command:r.approval.command,protocol:r.approval.protocol,host:r.approval.host,reason:r.approval.reason,cwd:r.approval.cwd,nonce:r.approval.nonce,session:r.approval.session,rule:!!r.approval.rule}:undefined,
             quotaWait:r.quotaWait,agent:cached?.agent||r.steps[r.index].agent,updated:runTime(r),hasChanges:!!r.files?.length})
           if(rows.length>=(query?100:b.all?Infinity:6))break
@@ -1886,7 +2011,118 @@ const server = http.createServer(async (req, res) => {
     } else if (url.pathname === '/git-pr') {
       if(b.sync&&[...engine.runs.values()].some(r=>['running','starting','needs_approval'].includes(r.status)))throw Error('请先结束正在运行的任务再同步分支')
       out=await publishPR(root,b)
+      invalidatePrCache(root)
       notify()
+    } else if (url.pathname === '/pr-hub') {
+      const snoozeMap = json(config('pr-snooze'), {})
+      out = await listHubPendingPRs(
+        visible.map((p) => ({ root: p.root, name: p.name, engine: engines.get(p.root) })),
+        { force: b.force === true, includeDrafts: b.includeDrafts === true, snoozeMap },
+      )
+    } else if (url.pathname === '/pr-list') {
+      out = await listProjectPRs(root, { force: b.force === true })
+    } else if (url.pathname === '/pr-snooze') {
+      const num = Number(b.number)
+      const repo = String(b.repo || githubTarget(root)?.repo || '').trim()
+      if (!repo || !Number.isInteger(num) || num <= 0) throw Error('缺少有效的 PR 信息。')
+      const key = prKey(repo, num)
+      const next = { ...json(config('pr-snooze'), {}) }
+      if (b.clear) delete next[key]
+      else next[key] = { fingerprint: String(b.fingerprint || ''), at: Date.now() }
+      writeConfig('pr-snooze', next)
+      notify()
+      out = { ok: true }
+    } else if (url.pathname === '/pr-dispatch') {
+      if ((b.fromControl||remote.enabled&&remote.restricted) && (!visible.some((p) => p.root === root) || resolveAccess(readControl, root).hubAccess === 'readonly'))
+        throw Error('当前总览权限为只读，无法派发 PR 任务。')
+      if (engine.folder) throw Error('仅支持在 Git 仓库中处理 PR。')
+      const mode = b.mode === 'review' ? 'review' : 'fix'
+      const num = Number(b.number)
+      if (!Number.isInteger(num) || num <= 0) throw Error('请输入有效的 PR 编号。')
+      const existing = [...engine.runs.values()].find(
+        (r) =>
+          r.pr?.number === num &&
+          !['merged', 'completed', 'discarded'].includes(r.status),
+      )
+      if (existing) {
+        out = { id: existing.id, root, existing: true, run: publicRun(existing) }
+      } else {
+        const settings = engine.scheduler.settings()
+        let token = settings.planner || engine.projectToken?.() || ''
+        const usable = (tok) => {
+          const aid = agentOf(tok, engine.commands)
+          if (!aid) return false
+          const cli = checkAgent(aid, engine.commands)
+          if (!cli.available) return false
+          if (mode === 'review' && !supportsReadOnly(cli.protocol)) return false
+          return true
+        }
+        if (!usable(token)) {
+          const fallback = engine.agentNames().find((id) => usable('@' + id))
+          token = fallback ? '@' + fallback : ''
+        }
+        if (!token)
+          throw Error(
+            mode === 'review'
+              ? '该项目没有支持只读复核的可用主 Agent，请先在项目中配置主 Agent。'
+              : '该项目尚未配置可用的主 Agent，请先在项目中选择主 Agent。',
+          )
+        const ctx = await fetchPrContext(root, num)
+        const stored = engine.materials.store([
+          { name: ctx.filename, data: Buffer.from(ctx.contextMarkdown, 'utf8').toString('base64') },
+        ])
+        const prompt = buildPrDispatchPrompt(ctx.summary, mode, b.instruction)
+        const headLine =
+          `${token} ${mode === 'review' ? '[PR复核] ' : ''}PR #${ctx.summary.number}: ` +
+          ctx.summary.title.replace(/[\r\n]+/g, ' ').slice(0, 120)
+        const dispatched = engine.dispatch({
+          task: `${headLine}\n${prompt}`,
+          files: stored.id,
+          requestId: randomUUID(),
+          submittedAt: Date.now(),
+          direct: false,
+          local: false,
+          readOnly: mode === 'review',
+          taskPermission: mode === 'review' ? 'readonly' : remote.enabled&&remote.restricted?'default': engine.permission?.() || 'default',
+          pr: { ...ctx.binding, mode },
+        })
+        if (dispatched.error || !dispatched.run)
+          throw Error(dispatched.error || '派发 PR 任务失败。')
+        const snooze = json(config('pr-snooze'), {})
+        const key = prKey(ctx.binding.repo, ctx.binding.number)
+        if (snooze[key]) {
+          delete snooze[key]
+          writeConfig('pr-snooze', snooze)
+        }
+        invalidatePrCache(root)
+        notify()
+        out = { id: dispatched.run.id, root, existing: false, run: publicRun(dispatched.run) }
+      }
+    } else if (url.pathname === '/pr-push') {
+      if (b.change || !b.revision) throw Error('请先查看全部变更，再确认推回 PR。')
+      const targetRun = engine.runs.get(b.id)
+      if (targetRun) previews.stopTask(root, targetRun)
+      const { run, result } = await engine.pushPrDelivery(b.id, {
+        revision: b.revision,
+        message: b.message,
+        files: b.files,
+        exportOnly: b.exportOnly === true,
+      })
+      advance(engine)
+      notify()
+      out = { ...publicRun(run), pushResult: result }
+    } else if (url.pathname === '/pr-refresh-state') {
+      const targetRun = engine.runs.get(b.id)
+      if (!targetRun?.pr) throw Error('未找到绑定的 PR 任务。')
+      const next = await checkRemotePrState(root, targetRun.pr)
+      if (next) {
+        if(next.remoteState==='failing'&&targetRun.pr.remoteState!=='failing')pushRun(engine,targetRun,'failed',true)
+        Object.assign(targetRun.pr, next)
+        invalidatePrCache(root)
+        engine.persist(targetRun)
+        notify()
+      }
+      out = publicRun(targetRun)
     } else if (url.pathname === '/git-worktree') {
       out=await transferWorktree(engine,b)
       out.root=register(out.dir)
@@ -1972,11 +2208,7 @@ const server = http.createServer(async (req, res) => {
         revision: planNow.revision,
       })
       notify()
-      const started = engine.start(null, created.revision, {
-        auto: true,
-        readOnly: !!src.readOnly,
-        selection: [created.line],
-      })
+      const started=startGoal(engine,created,{readOnly:!!src.readOnly})
       notify()
       out = publicRun(started)
     } else if (['/preview-info','/preview-start','/preview-stop','/preview-share','/preview-ping','/browser-verify'].includes(url.pathname)) {
@@ -2004,7 +2236,7 @@ const server = http.createServer(async (req, res) => {
           const width=Math.max(320,Math.min(1920,Number(b.width)||1280))
           const height=Math.max(480,Math.min(1440,Number(b.height)||800))
           const result=await runBrowserVerify({root,url:target.href,width,height})
-          out={...result,screenshotUrl:'/preview-shot?t='+encodeURIComponent(token)+'&root='+encodeURIComponent(root)+'&file='+result.screenshotFile}
+          out={...result,screenshotUrl:'/preview-shot?t='+(session?'':encodeURIComponent(token))+'&root='+encodeURIComponent(root)+'&file='+result.screenshotFile}
         }
       }
     } else if (url.pathname === '/model-catalog') {
@@ -2179,7 +2411,9 @@ const server = http.createServer(async (req, res) => {
       }
     } else if(url.pathname==='/launch-choice'){
       if(!['plan','direct'].includes(b.mode))throw Error('未知启动方式')
-      const next={...engine.scheduler.settings(),launchMode:b.mode}
+      const previous=engine.scheduler.settings()
+      const next={...previous,launchMode:b.mode}
+      next.manualOnce=b.mode==='direct'&&(previous.launchMode!=='direct'||previous.manualOnce===true)
       if(b.executor!==undefined){
         if(typeof b.executor!=='string'||!/^@[\w-]+(?::[^\s<>]+)?$/.test(b.executor))throw Error('执行模型无效')
         const id=agentOf(b.executor,engine.commands)
@@ -2190,7 +2424,7 @@ const server = http.createServer(async (req, res) => {
       }
       engine.scheduler.save(next)
     } else if (url.pathname === '/planner-choice') {
-      if(typeof b.planner!=='string'||(b.planner&&(!agentOf(b.planner,engine.commands)||!/^@[\w-]+(?::[^\s<>]+)?$/.test(b.planner))))throw Error('规划模型无效')
+      if(typeof b.planner!=='string'||(b.planner&&(!agentOf(b.planner,engine.commands)||!/^@[\w-]+(?::[^\s<>]+)?$/.test(b.planner))))throw Error('主 Agent 无效')
       if(b.planner){
         const id=agentOf(b.planner,engine.commands)
         const protocol=agentConfig(id,engine.commands).protocol
@@ -2200,6 +2434,7 @@ const server = http.createServer(async (req, res) => {
       }
       const next=engine.scheduler.settings()
       if(typeof b.inheritAccount==='boolean')next.inheritAccount=b.inheritAccount
+      if(typeof b.lockAccount==='boolean')next.lockAccount=b.lockAccount
       if(b.planner&&modelExcluded(next,agentConfig(agentOf(b.planner,engine.commands),engine.commands).protocol,modelOf(b.planner))&&b.inheritAccount===undefined)
         throw Error('该模型已排除自动选择，请先恢复或选择其他模型。')
       const id=b.planner&&agentOf(b.planner,engine.commands)
@@ -2233,6 +2468,10 @@ const server = http.createServer(async (req, res) => {
         if(typeof b.resumeHours!=='string'||b.resumeHours&&
           (b.resumeHours.split('-').length!==2||!b.resumeHours.split('-').every(x=>time.test(x))))throw Error('无效的恢复时段')
         settings.resumeHours=b.resumeHours
+      }
+      if(b.relayScope!==undefined){
+        if(!relayScopes.includes(b.relayScope))throw Error('未知接力范围')
+        settings.relayScope=b.relayScope
       }
       if(b.failover!==undefined){
         if(!['auto','pause','wait','pool-wait'].includes(b.failover))throw Error('未知限额接力策略')
@@ -2281,7 +2520,7 @@ const server = http.createServer(async (req, res) => {
         }
         settings.favorites=clean
       }
-      if(b.resumeHours===undefined && b.subtaskTokens===undefined && b.maxSubtasks===undefined && b.expensive===undefined && b.failover===undefined && b.concurrency===undefined && b.autoExecute===undefined && b.reserve===undefined && b.fastMode===undefined && b.compactThreshold===undefined && b.favorites===undefined)throw Error('未知策略')
+      if(b.relayScope===undefined && b.resumeHours===undefined && b.subtaskTokens===undefined && b.maxSubtasks===undefined && b.expensive===undefined && b.failover===undefined && b.concurrency===undefined && b.autoExecute===undefined && b.reserve===undefined && b.fastMode===undefined && b.compactThreshold===undefined && b.favorites===undefined)throw Error('未知策略')
       engine.scheduler.save(settings)
       const globalKeys=['reserve','expensive','compactThreshold','concurrency','maxSubtasks','subtaskTokens'].filter(k=>b[k]!==undefined)
       if(globalKeys.length){
@@ -2295,7 +2534,7 @@ const server = http.createServer(async (req, res) => {
         }
         if(touched)writeConfig('scheduling',all)
       }
-      if(b.failover!==undefined||b.resumeHours!==undefined||globalKeys.length)notify()
+      if(b.relayScope!==undefined||b.failover!==undefined||b.resumeHours!==undefined||globalKeys.length)notify()
     } else if (url.pathname === '/dispatch-mode'||url.pathname==='/dispatch-preferences') {
       const patch=url.pathname==='/dispatch-mode'?{mode:b.mode}:b.patch
       const next=updatePreferences(json(config('dispatch-preferences'),{}),patch,engine.agentNames())
@@ -2543,7 +2782,7 @@ const server = http.createServer(async (req, res) => {
       const agentName = assignment ? assignment.split(':')[0] : String(b.agent || '').trim()
       if (!engine.agentNames().includes(agentName))
         throw Error('未配置此 Agent。')
-      if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
+      checkSource(engine,b)
       const task = followChat(root, b.id, assignment || agentName, b.input, b.resume)
       out = publicRun(
         engine.start(task.line, task.revision, { taskPermission:b.taskPermission,fullAccess:b.fullAccess, readOnly:b.readOnly===true, direct: !!b.resume,local:!b.resume&&b.local===true }),
@@ -2613,19 +2852,17 @@ const server = http.createServer(async (req, res) => {
       activePlans.set(root,ticket)
       try{
         out=await autoPlan(engine,b,ticket,{workflow,notify:text=>notifyPlanStatus(root,text),
-          start:created=>{
-            if(batchStatus(engine))throw Error('请等待当前排队完成')
-            if(version&&version!==sourceVersion(root,b.local===true))throw Error('本地改动范围已变化，请重新选择文件版本')
-            return engine.start(null,created.revision,{auto:true,submittedAt:b.draft.submittedAt,selection:[created.line],
-              local:b.local===true,taskPermission:b.taskPermission,fullAccess:b.fullAccess===true,readOnly:b.readOnly===true})
-          }})
+          start:created=>startGoal(engine,created,{...b,sourceVersion:version},{},ticket)})
       }finally{
         activePlans.delete(root)
         notifyPlanStatus(root,'')
         notify()
       }
     } else if (url.pathname === '/workflow') {
-      if (b.op === 'schedule') {
+      if (b.op === 'submit-goal') {
+        if(activePlans.has(root)||batchStatus(engine))throw Error('项目正在规划或排队。')
+        out=await submitDraft(engine,b,{workflow,start:startGoal,checkSource})
+      } else if (b.op === 'schedule') {
         out = schedule(engine, b)
       } else if (b.op === 'outline-goal') {
         if(b.smart && b.refine?.steps?.endsWith?.('\n调整要求：仅重新分配模型，逐字保留每一步和顺序。')){
@@ -2647,7 +2884,9 @@ const server = http.createServer(async (req, res) => {
         }
         activePlans.set(root, ticket)
         try {
+          if(b.independent)delete b.localOnly
           out = await workflow(engine, b, ticket)
+          rememberDraft(engine,b,out)
         } finally {
           if (activePlans.get(root) === ticket) activePlans.delete(root)
           notifyPlanStatus(root, '')
@@ -2658,30 +2897,23 @@ const server = http.createServer(async (req, res) => {
       if (!['inspect', 'history', 'suggest', 'preview', 'outline-goal', 'route-goal', 'revise-list'].includes(b.op)) notify()
     } else if (url.pathname === '/auto') {
       if (batchStatus(engine)) throw Error('请先完成或停止当前排队。')
-      if (
-        b.lines != null &&
-        (!Array.isArray(b.lines) ||
-          !b.lines.length ||
-          !b.lines.every(Number.isInteger))
-      )
-        throw Error('请选择有效的任务范围。')
       const requested = readPlan(root)
+      b.lines=selectedLines(requested,b)
       if (requested.revision!==b.revision) throw Error('大纲已更新，请刷新。')
       const owners=new Set(requested.nodes.filter(n=>n.meta.goal && n.meta.agent && requested.nodes.some(t=>t.meta.route_mode && t.meta.assigned && t.parent===n.line))
         .filter(n=>!b.lines?.length||b.lines.includes(n.line)).map(n=>agentOf(n.meta.agent,engine.commands)).filter(Boolean))
       for(const owner of owners)await engine.scheduler.refresh(owner)
-      if(batchStatus(engine))throw Error('请先完成或停止当前排队。')
-      if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
-      out = publicRun(
-        engine.start(null, b.revision, { auto: true, submittedAt:b.submittedAt, taskPermission:b.taskPermission,fullAccess:b.fullAccess, readOnly:b.readOnly===true, selection: b.lines, local: b.local }),
-      )
+      out=publicRun(startGoal(engine,{revision:b.revision,selection:b.lines},{...b,origin:undefined}))
     } else if (url.pathname === '/local-files') {
       const files=engine.folder?[]:localFiles(root)
       const head=engine.folder?undefined:sourceVersion(root)
       out={files,root,head,localVersion:files.length?sourceVersion(root,true,files,head):undefined}
     } else if (url.pathname === '/start') {
-      if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
+      checkSource(engine,b)
       const { run, ...result } = engine.dispatch(b)
+      const scheduling=engine.scheduler.settings()
+      if(run&&b.task&&scheduling.manualOnce&&scheduling.launchMode==='direct')
+        engine.scheduler.save({...scheduling,launchMode:'plan',manualOnce:false})
       out = { ...result, run: run && publicRun(run) }
       if (
         run &&
@@ -2731,7 +2963,7 @@ const server = http.createServer(async (req, res) => {
       const delivering = ['merge', 'complete'].includes(b.action)
       if (delivering && (b.change || !b.revision))
         throw Error('请先查看全部变更，再确认交付。')
-      if(b.sourceVersion&&!engine.folder&&sourceVersion(root,b.local===true)!==b.sourceVersion)throw Error('项目文件已变化，请重新选择文件版本')
+      checkSource(engine,b)
       if(['discard','rerun','merge','complete'].includes(b.action)){
         const run=engine.runs.get(b.id)
         if(run)previews.stopTask(root,run)
@@ -3041,7 +3273,7 @@ const server = http.createServer(async (req, res) => {
         followup: r.snapshots?.at(-1)?.kind === 'followup',
         verification: verification(r),
         layoutShots:r.layoutAudit?.results?.filter(v=>v.screenshotFile).map(v=>({width:v.width,
-          url:'/preview-shot?t='+encodeURIComponent(token)+'&root='+encodeURIComponent(root)+'&file='+encodeURIComponent(v.screenshotFile)})),
+          url:'/preview-shot?t='+(session?'':encodeURIComponent(token))+'&root='+encodeURIComponent(root)+'&file='+encodeURIComponent(v.screenshotFile)})),
         routingSummary: routingSummary(r),
         canRequestReview:
           r.status === 'review_ready' &&
@@ -3183,10 +3415,16 @@ const overlapTimer = setInterval(async () => {
     scanning = false
   }
 }, 5000)
+const prWatcher = createPrWatcher({ getEngines: () => [...engines.values()], notify(engine,r){
+  notify()
+  if(r.pr.remoteState==='failing')pushRun(engine,r,'failed',true)
+} })
+prWatcher.start()
 let stopping = false
 async function shutdown() {
   if (stopping) return
   stopping = true
+  prWatcher.stop()
   previews.close()
   clearInterval(watcher)
   clearInterval(overlapTimer)
@@ -3238,9 +3476,13 @@ process.parentPort?.on('message', ({ data }) => {
     shutdown()
   }
 })
-server.listen(Number(process.env.FUGUE_PORT ?? 4317), '127.0.0.1', () => {
+server.listen(Number(process.env.FUGUE_PORT ?? 4317), remote.host, () => {
   const port = server.address().port
   conductor.setPort(port)
   process.parentPort?.postMessage({ type: 'ready', port,...displaySettings() })
-  console.log('Fugue  http://127.0.0.1:' + port)
+  console.log('Fugue  http://'+remote.host+':' + port)
+  if(remote.enabled){
+    const code=remote.issue()
+    console.log('Pair (5 min): '+code+'  '+(process.env.FUGUE_PUBLIC_URL||'http://'+remote.host+':'+port)+'/pair?code='+code)
+  }
 })

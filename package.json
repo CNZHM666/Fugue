@@ -1,6 +1,6 @@
 {
   "name": "fugue-outliner",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -11,7 +11,8 @@
     "start": "node server.mjs",
     "test": "node --test \"test/*.test.mjs\"",
     "desktop": "electron .",
-    "package": "electron-forge package",
+    "package": "node scripts/make-release.mjs",
+    "make:release": "node scripts/make-release.mjs --release",
     "make": "node scripts/make-release.mjs",
     "build:plan": "esbuild scripts/plan-kit.js --bundle --format=esm --target=chrome130 --minify --outfile=web/plan-kit.js",
     "build:media": "node scripts/media-assets.mjs",

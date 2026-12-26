@@ -70,7 +70,13 @@ test('普通持续目标无需额外复核，显式与高风险复核保留，�
   assert.equal((await draft('调整按钮文字')).review.token,'')
   assert.equal((await draft('调整按钮文字，无需独立复核')).review.token,'')
   assert.equal((await draft('调整按钮文字，安排独立只读复核')).review.token,'@claude:mini')
-  assert.equal((await draft('更新鉴权逻辑')).review.token,'@claude:mini')
+  await assert.rejects(draft('更新鉴权逻辑'),/不同模型/)
+  const resources=engine.scheduler.resources
+  engine.scheduler.resources=()=>resources().map(r=>r.agent==='codex'?{...r,models:['standard']}:r)
+  const high=await draft('更新鉴权逻辑')
+  assert.equal(high.reviewRequired,true)
+  assert.notEqual(high.review.token,high.hints[0].token)
+  assert.ok(high.review.token.includes(':'))
 })
 
 test('仅普通历史缺口转为提醒，不掩盖缺陷、严格举证和高风险',()=>{

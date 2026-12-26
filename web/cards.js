@@ -626,3 +626,146 @@ export function renderApprovalCard({ approval, onDecide, onDeclineWithNote, el, 
   window.addEventListener('keydown', onKey)
   return card
 }
+
+export function renderPrCard({
+  pr,
+  projectName = '',
+  busy = false,
+  readOnlyHub = false,
+  el,
+  icon,
+  onDispatch,
+  onReview,
+  onSnooze,
+  onOpenUrl,
+}) {
+  const card = el('div', '', 'fgCard fgPlanCard fgPrCard')
+  if (!pr) return card
+
+  const head = el('div', '', 'fgPlanHead')
+  const titleLine = el('div', '', 'fgPlanTitleRow')
+  titleLine.append(icon('pullRequest', 16), el('strong', `#${pr.number} ${pr.title || ''}`))
+  if (pr.url && onOpenUrl) {
+    titleLine.classList.add('fgPrClickable')
+    titleLine.title = `在 GitHub 查看 PR #${pr.number}`
+    titleLine.onclick = () => onOpenUrl(pr.url)
+  }
+  head.append(titleLine)
+
+  const chips = el('div', '', 'fgPlanMeta')
+  if (projectName) chips.append(el('span', projectName, 'fgMetaChip'))
+  if (pr.headRefName) {
+    const br = el('span', `${pr.headRefName} → ${pr.baseRefName || 'main'}`, 'fgMetaChip fgPrBranchChip')
+    br.translate = false
+    chips.append(br)
+  }
+  for (const tag of pr.reasonTags || []) {
+    const warn = ['CI 失败', '合并冲突', '需修改', 'Fork'].includes(tag)
+    const accent = ['CI 通过', '可合并'].includes(tag)
+    chips.append(el('span', tag, 'fgMetaChip' + (warn ? ' warn' : accent ? ' accent' : '')))
+  }
+  head.append(chips)
+  card.append(head)
+
+  if (pr.summary) {
+    card.append(el('p', pr.summary, 'fgPlanSummary'))
+  }
+
+  const details = el('details', '', 'fgPlanDetails')
+  const sum = el('summary')
+  sum.append(icon('right', 12), el('span', '查看 PR 详情与检查项'))
+  details.append(sum)
+
+  const detailBody = el('div', '', 'fgPlanDetailBody')
+  const metaLine = [
+    pr.repo,
+    pr.author && '@' + pr.author,
+    pr.commentCount ? `${pr.commentCount} 条评论` : '',
+    pr.updatedAt ? `更新于 ${new Date(pr.updatedAt).toLocaleString()}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  if (metaLine) detailBody.append(el('div', metaLine, 'fgPrDetailMeta'))
+
+  if (Array.isArray(pr.failedChecks) && pr.failedChecks.length) {
+    const checkBox = el('div', '', 'fgPlanChecks')
+    checkBox.append(el('div', '失败检查', 'fgPlanSubLabel'))
+    const ul = el('ul')
+    for (const c of pr.failedChecks) {
+      ul.append(el('li', `${c.name} (${c.state})`))
+    }
+    checkBox.append(ul)
+    detailBody.append(checkBox)
+  }
+
+  if (pr.bodyExcerpt) {
+    const descBox = el('div', '', 'fgPlanChecks')
+    descBox.append(el('div', 'PR 摘要', 'fgPlanSubLabel'), el('p', pr.bodyExcerpt, 'fgPrExcerpt'))
+    detailBody.append(descBox)
+  }
+
+  if (pr.url && onOpenUrl) {
+    const extBtn = el('button', '在 GitHub 查看', 'fgGhostBtn fgPrExtLink')
+    extBtn.type = 'button'
+    extBtn.prepend(icon('external', 13))
+    extBtn.onclick = () => onOpenUrl(pr.url)
+    detailBody.append(extBtn)
+  }
+
+  details.append(detailBody)
+  card.append(details)
+
+  const actions = el('div', '', 'fgPlanActions')
+  if (!readOnlyHub) {
+    if (pr.isCrossRepository) {
+      const reviewBtn = el('button', '只读复核', 'fgPrimaryCta')
+      reviewBtn.type = 'button'
+      reviewBtn.disabled = busy
+      reviewBtn.title = '外部 Fork PR：以该项目主 Agent 启动隔离只读审查并跳转'
+      reviewBtn.onclick = () => onReview?.()
+      actions.append(reviewBtn)
+
+      if (onDispatch) {
+        const fixBtn = el('button', '隔离区修改', 'fgSecondaryCta')
+        fixBtn.type = 'button'
+        fixBtn.disabled = busy
+        fixBtn.title = '在隔离工作区基于此 PR 修改并导出为本地分支（不会推送到 origin）'
+        fixBtn.onclick = () => onDispatch()
+        actions.append(fixBtn)
+      }
+    } else {
+      const startBtn = el('button', '派给主 Agent', 'fgPrimaryCta')
+      startBtn.type = 'button'
+      startBtn.disabled = busy
+      startBtn.title = '以该项目主 Agent 基于此 PR 最新提交启动隔离任务并跳转'
+      startBtn.onclick = () => onDispatch?.()
+      actions.append(startBtn)
+
+      if (onReview) {
+        const reviewBtn = el('button', '仅只读复核', 'fgSecondaryCta')
+        reviewBtn.type = 'button'
+        reviewBtn.disabled = busy
+        reviewBtn.title = '不改代码，仅启动只读 PR 审查并跳转'
+        reviewBtn.onclick = () => onReview()
+        actions.append(reviewBtn)
+      }
+    }
+  } else if (pr.url && onOpenUrl) {
+    const viewBtn = el('button', '在 GitHub 查看', 'fgSecondaryCta')
+    viewBtn.type = 'button'
+    viewBtn.onclick = () => onOpenUrl(pr.url)
+    actions.append(viewBtn)
+  }
+
+  if (onSnooze) {
+    const ignoreBtn = el('button', '忽略', 'fgGhostBtn')
+    ignoreBtn.type = 'button'
+    ignoreBtn.disabled = busy
+    ignoreBtn.title = '暂不提醒此 PR（有新提交、评论或 CI 变化时将自动重新提醒）'
+    ignoreBtn.onclick = () => onSnooze()
+    actions.append(ignoreBtn)
+  }
+
+  card.append(actions)
+  return card
+}

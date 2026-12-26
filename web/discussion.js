@@ -174,13 +174,7 @@ export function projectDiscussion({$,el,btn,icon,api,modal,report,project,refres
       const isLast=index===turns.length-1&&!pending
       const hasPlanCard=isLast&&!!(thread.plan&&thread.plan.awaiting&&!turn.link&&thread.plan.steps?.length)
       const hasScheduleCard=isLast&&!!(thread.plan&&thread.plan.awaiting&&!turn.link&&thread.plan.schedule)
-      const hasLegacyDump=hasPlanCard&&(!thread.plan.explanation||/(?:分工依据[:：]|确认后开始执行。)/.test(turn.answer||''))
-      const displayTurn=hasLegacyDump
-        ? {...turn,answer:'已整理好以下执行方案，可展开查看分工与验收要求或直接开始执行：'}
-        : hasScheduleCard
-          ? {...turn,answer:'已整理好定时巡检安排，确认后即可创建：'}
-          : turn
-      const reply=chatReply(el,report,displayTurn,prose,excerpt=>beginHandoff(index,excerpt))
+      const reply=chatReply(el,report,turn,prose,excerpt=>beginHandoff(index,excerpt))
       if(turn.planVersion&&turn.planVersion===thread.plan?.version)reply.dataset.currentPlan='true'
       if(isLast&&turn.questions?.length){
         const qCard=renderQuestionCard({
@@ -239,8 +233,9 @@ export function projectDiscussion({$,el,btn,icon,api,modal,report,project,refres
         const link=action('',()=>openLink(turn.link),'conversationTask')
         if(turn.link.uid)link.dataset.uid=turn.link.uid
         if(turn.link.run)link.dataset.run=turn.link.run
-        link.append(icon(turn.link.routine?'schedule':turn.link.run?'taskBox':'clock',16),el('span',turn.link.title),el('small',turn.link.routine?'定时任务':turn.link.run?'':'待办'))
+        link.append(icon(turn.link.routine?'schedule':turn.link.run?'taskBox':'clock',16),el('span',turn.link.title),el('small',turn.link.routine?'定时任务':turn.link.result?.summary||(turn.link.run?'':'待办')))
         link.title=turn.link.routine?'管理定时任务':turn.link.run?'查看任务':'打开待办'
+        if(turn.link.result)link.querySelector('small').title=[turn.link.result.summary,turn.link.result.issue,turn.link.result.next].filter(Boolean).join(' · ')
         reply.querySelector('.answerActions').before(link)
       }
       feed.append(reply)
@@ -300,7 +295,10 @@ export function projectDiscussion({$,el,btn,icon,api,modal,report,project,refres
             if(started.link?.run&&project()===dir)await openLink(started.link)
           }
         }catch(error){report(error)}
-      }else if(result.link||thread.turns.at(-1)?.memory)await onCommitted()
+      }else if(result.link||thread.turns.at(-1)?.memory){
+        await onCommitted()
+        if(result.automatic&&result.link?.run&&project()===dir)await openLink(result.link)
+      }
       return true
     }finally{
       if(seq===serial){pending=null;render();refresh();historyChanged()}

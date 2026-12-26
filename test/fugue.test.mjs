@@ -1393,8 +1393,10 @@ for(const mode of ['auto','pause'])test('额度不足且已有改动时：'+(mod
  fs.writeFileSync(file,"require('fs').writeFileSync('code.txt','partial');process.stdin.resume();process.stdin.on('end',()=>{console.error('usage limit reached');process.exitCode=1})")
  e.commands.backup={...e.commands.codex,protocol:'codex',models:[]}
  e.commands.codex={command:process.execPath,args:[file],models:[]}
- const settings={pool:['backup'],failover:mode}
+ const settings={pool:[],relay:{backup:true},failover:mode,relayScope:'provider'}
  e.scheduler=new Scheduler(e,()=>settings,()=>{},()=>({}))
+ e.scheduler.refresh=async()=>{}
+ e.scheduler.observe('backup',{windows:[{window:'5h',remaining:65,at:Date.now()}]})
  const saved=await workflow(e,{op:'goal',revision:readPlan(root).revision,title:'改进首页',assignment:'@codex',
  mode:'balanced',pool:['codex','backup'],acceptance:'检查文件',steps:[
   {title:'样式',dynamic:true,assignment:'@codex'},{title:'复查',assignment:'@backup'}]})
@@ -1635,7 +1637,9 @@ test('普通隔离任务接力保留追问、现场和原生会话，切回只�
     })`)
   e.commands.backup={...e.commands.codex,protocol:'codex',models:['mini']}
   e.commands.codex={command:process.execPath,args:[target],transport:'exec',models:['mini']}
-  e.scheduler=new Scheduler(e,()=>({pool:['backup']}),()=>{},()=>({}))
+  e.scheduler=new Scheduler(e,()=>({pool:['backup'],relayScope:'provider'}),()=>{},()=>({}))
+  e.scheduler.refresh=async()=>{}
+  e.scheduler.observe('backup',{windows:[{window:'5h',remaining:65,at:Date.now()}]})
   const r=start()
   await wait(r)
   e.action(r.id,'followup','保留旧导航，增加快捷入口')

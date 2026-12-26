@@ -208,8 +208,7 @@ aside.reviewWide #panel > .meta {
 }
 .actor,
 .answerActions,
-.flowTools,
-.flowModel {
+.flowTools {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -217,16 +216,14 @@ aside.reviewWide #panel > .meta {
 .actor {
   margin-bottom: 10px;
 }
-.actor .agentMark,
-.flowModel .agentMark {
+.actor .agentMark {
   display: grid;
   place-items: center;
   flex: none;
   width: 16px;
   height: 16px;
 }
-.actor img,
-.flowModel img {
+.actor img {
   width: 100%;
   height: 100%;
 }
@@ -433,23 +430,6 @@ aside.reviewWide #panel .drawerFeedback textarea.drawerCommand {
 }
 .flowTools button {
   height: 28px;
-}
-.flowTools .flowModel {
-  min-width: 0;
-}
-.flowModel span:last-of-type {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.flowModel > svg {
-  flex: none;
-  color: var(--muted);
-}
-.flowTools .flowAdd {
-  font-size: 18px;
-  padding: 2px;
-  width: 28px;
 }
 .flowTools .flowSteer,
 .flowTools .flowUndo {

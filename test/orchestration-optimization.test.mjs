@@ -1333,12 +1333,13 @@ test('0.0.86 P0-1/P0-2/P2: 单步不误判为仅集成、单步短标题生效�
   const intBuilt = dispatchPrompt({ cwd: root, folder: true, steps: [coreStep, intStep], index: 1, snapshots: [] }, intStep, [])
   assert.doesNotMatch(intBuilt.prompt, /避免逐项抛异常/)
 
-  // P2: single-step speed goal does not set adaptive conductor; balanced or multi-step speed still does
+  // Delegation is explicitly enabled and independent of task size and mode.
   const r2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-086-mcp-')))
   t.after(() => fs.rmSync(r2, { recursive: true, force: true, maxRetries: 4 }))
   fs.writeFileSync(path.join(r2, 'PLAN.md'), '# Test\n')
   const e2 = new Engine(r2, () => {}, { codex: { protocol: 'codex', command: process.execPath, models: ['m1', 'm2'] } })
-  e2.scheduler = new Scheduler(e2, () => ({ mode: 'speed', pool: [] }), () => {}, () => ({}))
+  let maxSubtasks=0
+  e2.scheduler = new Scheduler(e2, () => ({ mode: 'speed', pool: [], maxSubtasks }), () => {}, () => ({}))
   e2.scheduler.refresh = async () => {}
   e2.scheduler.observe('codex', { windows: [{ window: '5h', remaining: 80, at: Date.now() }] })
   e2.scheduler.resources = () => [{ agent: 'codex', protocol: 'codex', available: true, models: ['m1', 'm2'], windows: [{ window: '5h', remaining: 80, at: Date.now() }] }]
@@ -1349,13 +1350,14 @@ test('0.0.86 P0-1/P0-2/P2: 单步不误判为仅集成、单步短标题生效�
   })
   const speedGroup = readPlan(r2).nodes.find((n) => n.meta.goal === '1' && n.title === '单步高速升级')
   assert.equal(speedGroup.meta.conductor, undefined)
+  maxSubtasks=2
   await goal(e2, readPlan(r2), { items: [] }, {
     op: 'goal', title: '均衡升级', assignment: '@codex', mode: 'balanced', smart: true, pool: ['codex'],
     steps: [{ title: '单步实现', assignment: '@codex:m1', dynamic: true, hint: { token: '@codex:m1', level: 'high', reason: '核心' } }],
     acceptance: ['通过测试'],
   })
   const balGroup = readPlan(r2).nodes.find((n) => n.meta.goal === '1' && n.title === '均衡升级')
-  assert.equal(balGroup.meta.conductor, 'adaptive')
+  assert.equal(balGroup.meta.conductor, '1')
   assert.equal(shouldEnableConductor({ scheduler: {} }, { steps: [{}], title: '高难单步' }, { routing: { owner: 'codex', pool: ['codex'], mode: 'speed', level: 'high' } }), false)
 })
 
@@ -1868,7 +1870,7 @@ test('0.0.91: 瞬断配额探测退避与规划强制自愈（严格保底真实
       op: 'outline-goal', title: '跨模块升级并测试', assignment: '@' + recoverId, pool: [recoverId],
       mode: 'speed', smart: true, planner: '@' + recoverId + ':gpt-6-luna~low',
     }, async () => { throw Error('should not invoke planner on real low quota') }),
-    /规划模型不可用/,
+    /主 Agent不可用/,
   )
   assert.equal(refreshCalls.filter((c) => c.force).length, 0)
 
@@ -1880,7 +1882,7 @@ test('0.0.91: 瞬断配额探测退避与规划强制自愈（严格保底真实
       op: 'outline-goal', title: '跨模块升级并测试', assignment: '@' + recoverId, pool: [recoverId],
       mode: 'speed', smart: true, planner: '@' + recoverId + ':gpt-6-luna~low',
     }, async () => { throw Error('should not invoke planner when signed out') }),
-    /规划模型不可用/,
+    /主 Agent不可用/,
   )
   assert.equal(refreshCalls.filter((c) => c.force).length, 0)
 
@@ -1897,7 +1899,7 @@ test('0.0.91: 瞬断配额探测退避与规划强制自愈（严格保底真实
       op: 'outline-goal', title: '跨模块升级并测试', assignment: '@' + recoverId, pool: [recoverId],
       mode: 'speed', smart: true, planner: '@' + recoverId + ':gpt-6-luna~low',
     }, async () => { throw Error('should not invoke planner during outage') }),
-    /规划模型不可用/,
+    /主 Agent不可用/,
   )
   assert.ok(persistentForceCalls >= 1)
 

@@ -94,7 +94,7 @@ export function createSideGit(options) {
     const {sha,branch,upstream}=overview
     const body={root,sha,branch,upstream,targetKey:overview.target?.key||'',paths,message:d.message,action,...extra}
     const detail={push:'推送到 '+(upstream||overview.target?.remote+'/'+branch),pull:'从 '+upstream+' 快进拉取',switch:'切换到 '+extra.name,create:'创建并切换到 '+extra.name,
-      subject:'将所选差异交给规划模型生成说明（请确认无敏感内容）'}
+      subject:'将所选差异交给主 Agent生成说明（请确认无敏感内容）'}
     if(detail[action]&&!confirm(detail[action]+'？'))return
     const panel=sheet
     const controls=[...panel?.querySelectorAll('button:enabled,input:enabled,textarea:enabled,select:enabled')||[]]

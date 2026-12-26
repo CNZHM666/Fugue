@@ -1,11 +1,17 @@
 # Fugue 发布与更新说明
 
+## Windows 本地打包
+
+`npm run package` 和 `npm run make` 都只保留一份可运行的便携版，入口为 `out/Fugue/Fugue.exe`。构建脚本先校验源码与成品的构建 ID 并运行桌面验收，通过后再替换旧版、清理旧预览包、安装包及更新包。`out/benchmarks` 和其他无关目录原样保留。
+
+需要演练安装和更新时，单独运行 `npm run make:release`，产物位于 `out-ci/local/`。GitHub Actions 的正式发版流程保持独立。
+
 ## 自动发版流程（Windows / macOS / Linux）
 
 本项目使用公开仓库 `CNZHM666/Fugue` 统一托管源码与三端发行包，通过 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布。
 
 1. 更新 `package.json` 与 `package-lock.json` 的版本号（例如 `0.1.0`）。
-2. 本地执行 `npm test`（Windows 可选执行 `npm run make` 与 `node scripts/check-update.mjs` 做安装与回滚演练）。
+2. 本地执行 `npm test`（Windows 可选执行 `npm run make:release` 与 `node scripts/check-update.mjs` 做安装与回滚演练）。
 3. 提交代码并推送版本标签：
    ```bash
    git tag v0.1.0

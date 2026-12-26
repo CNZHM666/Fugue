@@ -8,7 +8,8 @@ import assert from 'node:assert/strict'
 import {setTimeout as delay} from 'node:timers/promises'
 const version=JSON.parse(fs.readFileSync('package.json')).version
 const asset='Fugue-'+version+'-full.nupkg'
-const file=path.resolve('out','updates',asset)
+const releaseDir=path.resolve('out-ci','local')
+const file=path.join(releaseDir,'updates',asset)
 const url='https://github.com/CNZHM666/Fugue/releases/download/v'+version+'/'+asset
 const release={tag_name:'v'+version,assets:[{name:asset,browser_download_url:url,size:fs.statSync(file).size,
   digest:'sha256:'+createHash('sha256').update(fs.readFileSync(file)).digest('hex')}]}
@@ -46,7 +47,7 @@ async function scenario(fail){
     [path.join(home,'agents.json'),JSON.stringify(Object.fromEntries(['codex','claude','antigravity','pi','opencode'].map(a=>[a,path.join(dir,'absent.exe')])))]
   ]
   for(const [p,body] of files)fs.writeFileSync(p,body)
-  fs.cpSync(path.resolve(prior||'out/Fugue'),old,{recursive:true})
+  fs.cpSync(path.resolve(prior||path.join(releaseDir,'Fugue')),old,{recursive:true})
   const pkg=path.join(old,'resources','app','package.json')
   if(!prior)fs.writeFileSync(pkg,JSON.stringify({...JSON.parse(fs.readFileSync(pkg)),version:previous}))
   const main='resources/app/desktop/main.cjs'

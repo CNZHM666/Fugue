@@ -125,6 +125,14 @@ export function reviewViewer(container, { reference, comment, loadFile, history,
   const railList = element('div', '', 'reviewRailList')
   filesRail.append(railHead, railList)
   split.append(diffCanvas, filesRail)
+  const mobile=element('button','','mobileReview')
+  mobile.type='button'
+  topBar.prepend(mobile)
+  function mobileView(view){
+    split.dataset.mobile=view
+    mobile.textContent=(view==='list'?'收起':'查看')+' '+files.length+' 个文件 · +'+files.reduce((n,f)=>n+f.adds,0)+' −'+files.reduce((n,f)=>n+f.removes,0)
+  }
+  mobile.onclick=()=>mobileView(split.dataset.mobile==='list'?'summary':'list')
 
   const empty = element('div', '', 'reviewEmptyState')
   container.replaceChildren(topBar, split, empty)
@@ -138,6 +146,7 @@ export function reviewViewer(container, { reference, comment, loadFile, history,
 
   function selectFile(path) {
     selected = path
+    mobileView('diff')
     render()
   }
 
@@ -468,6 +477,7 @@ export function reviewViewer(container, { reference, comment, loadFile, history,
     previous = diff
     historyId = change
     files = parseDiff(diff, paths)
+    mobileView('summary')
     if (prevDiff !== diff) {
       checkedFiles = new Set(files.map((f) => f.path))
     } else {
