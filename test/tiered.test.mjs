@@ -30,18 +30,14 @@ test('仅在命令和版本完全一致时复用自动检查',()=>{
   step.node.title='修复接口并运行 npm test'
   assert.ok(!reusableCheck(run,step,'a'))
 })
-test('订单校验、JSON、文字修改和离线预览均在隔离区内进行',t=>{
+test('JSON 语法校验和离线预览均在隔离区内进行',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'tier-'))
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
   const write=(f,text)=>fs.writeFileSync(path.join(root,f),text)
-  const goal='汇总 orders.csv 按升序生成 report.txt，末行 TOTAL=总数'
-  write('orders.csv','item,amount\npear,3\napple,2\npear,4\napple,1')
-  write('report.txt','apple=3\npear=7\nTOTAL=10')
   write('data.json','{bad}')
-  assert.deepEqual(validateFiles(root,goal,['data.json']).map(x=>x.ok),[true,false])
-  write('report.txt','apple=3\npear=7\nTOTAL=9')
-  assert.equal(validateFiles(root,goal,[])[0].ok,false)
-  assert.equal(validateFiles(root,'将“苹果”改为“青苹果”',['report.txt'])[0].ok,false)
+  assert.deepEqual(validateFiles(root,'生成 data.json',['data.json']).map(x=>x.ok),[false])
+  write('data.json','{"ok":true}')
+  assert.deepEqual(validateFiles(root,'生成 data.json',['data.json']).map(x=>x.ok),[true])
   write('index.html','<!doctype html><h1>test</h1>')
   assert.equal(staticResponse(root,'http://127.0.0.1:49157/index.html').responseCode,200)
   assert.equal(staticResponse(root,'https://example.org/index.html').responseCode,404)

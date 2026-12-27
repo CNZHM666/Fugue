@@ -7,7 +7,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Engine } from "../lib/engine.mjs";
 import { git, changes } from "../lib/git.mjs";
 import {
-  moveTask,
   readPlan,
   savePlan,
   saveDraft,
@@ -16,14 +15,11 @@ import {
 } from "../lib/outline.mjs";
 import {
   parseChat,
-  importChat,
-  importChats,
+  saveChatRecord,
   getChat,
   canResume,
 } from "../lib/chats.mjs";
-import { repository } from "../lib/clone.mjs";
 import { discoverModels } from "../lib/models.mjs";
-import { projectDraft, serializeDraft, trackDraft } from "../web/plan-draft.js";
 
 function fixture(t, plan) {
   // Use canonical casing on Windows, matching the isolated worktree guard.
@@ -140,95 +136,6 @@ test("快速派发失败后保留原节点和错误，重发同一请求及重�
   assert.equal(restored.dispatchFailures.size, 0);
   assert.equal(readPlan(root).nodes.filter((n) => n.kind === "task").length, 1);
   assert.equal(restored.dispatch(task).run.id, retry.run.id);
-});
-test("分组移动保留聊天、任务、子项和记录锚点，只允许移动空闲分支", (t) => {
-  const chat = "a".repeat(64);
-  const { root } = fixture(
-    t,
-    [
-      "# 标题",
-      "- 需求组",
-      "    - 原有任务 <!-- kind:task -->",
-      "",
-      "- 收件箱",
-      "  - 历史对话 <!-- kind:group chat:" + chat + " -->",
-      "    - @codex 补充测试 <!-- status:merged run:existing -->",
-      "      - 摘要：完成",
-      "      后续描述",
-      "",
-      "- 串行 <!-- pipeline:sequential -->",
-      "  - @codex 串行任务",
-      "",
-      "其他正文",
-      "",
-    ].join("\r\n"),
-  );
-  const before = readPlan(root);
-  assert.throws(
-    () => moveTask(root, before.revision, 5, 1, new Set(["existing"])),
-    /运行结束后/,
-  );
-  assert.throws(
-    () => moveTask(root, before.revision, 5, 10, new Set()),
-    /串行步骤/,
-  );
-  assert.throws(
-    () => moveTask(root, before.revision, 11, 1, new Set()),
-    /串行步骤/,
-  );
-  assert.throws(() => moveTask(root, "stale", 5, 1, new Set()), /大纲已更新/);
-  const result = moveTask(root, before.revision, 5, 1, new Set());
-  const after = readPlan(root);
-  assert.deepEqual(result, { line: 3, revision: after.revision });
-  const moved = after.nodes.find((n) => n.meta.chat === chat);
-  const task = after.nodes.find((n) => n.meta.run === "existing");
-  assert.equal(moved.parent, 1);
-  assert.equal(moved.indent, 4);
-  assert.equal(task.parent, moved.line);
-  assert.equal(task.meta.status, "merged");
-  assert.match(after.text, / {8}后续描述\r\n\r\n- 收件箱\r\n/);
-  assert.match(after.text, /\r\n\r\n其他正文\r\n$/);
-});
-test("收件箱批量移动保持原顺序和会话分支，忙碌时整批保留", (t) => {
-  const { root } = fixture(
-    t,
-    [
-      "- 收件箱",
-      "  - 对话甲 <!-- kind:group chat:first -->",
-      "    - @codex 子任务 <!-- run:active -->",
-      "    - 对话甲的子对话 <!-- kind:group chat:nested -->",
-      "  - 留在收件箱 <!-- kind:group chat:stay -->",
-      "  - 对话乙 <!-- kind:group chat:second -->",
-      "- 目标组",
-      "    - 原有项目",
-      "",
-    ].join("\n"),
-  );
-  const before = readPlan(root);
-  assert.throws(
-    () => moveTask(root, before.revision, [5, 3, 1], 6, new Set(["active"])),
-    /运行结束后/,
-  );
-  assert.equal(readPlan(root).text, before.text);
-  const moved = moveTask(root, before.revision, [5, 3, 1], 6, new Set());
-  const after = readPlan(root);
-  assert.equal(moved.revision, after.revision);
-  assert.deepEqual(
-    after.nodes.map((node) => [node.title, node.parent, node.indent]),
-    [
-      ["收件箱", null, 0],
-      ["留在收件箱", 0, 2],
-      ["目标组", null, 0],
-      ["原有项目", 2, 4],
-      ["对话甲", 2, 4],
-      ["@codex 子任务", 4, 6],
-      ["对话甲的子对话", 4, 6],
-      ["对话乙", 2, 4],
-    ],
-  );
-  assert.equal(moved.line, 4);
-  assert.match(after.text, /chat:nested/);
-  assert.match(after.text, /run:active/);
 });
 test("串行开发、只读审阅、拒绝返工、人工合并与重启恢复", async (t) => {
   const { e, start, root } = fixture(
@@ -400,81 +307,7 @@ test("外部修改与独立输入自动合并，同一行冲突保留磁盘内�
   assert.equal(readPlan(root).text, merged.text);
 });
 
-test("整篇大纲自动归组，改名和移动保留对话与运行引用", (t) => {
-  const original = [
-    "# 项目",
-    "",
-    "- 收件箱",
-    "  - 原有对话 <!-- kind:task chat:dialog-1 -->",
-    "    - 跟进 <!-- kind:task -->",
-    "",
-    "附注保留",
-    "```txt",
-    "- 代码示例",
-    "```",
-    "",
-    "- 发布",
-    "  - @codex 已发布 <!-- run:publish status:merged -->",
-    "",
-  ].join("\n");
-  const { root } = fixture(t, original);
-  const draft = projectDraft(original, parse(original));
-  const write = (value, selection) => {
-    draft.rows = trackDraft(draft, value, selection);
-    draft.value = value;
-    for (const row of draft.rows)
-      if (row.node) draft.known.set(row.node, row.value);
-  };
-  assert.equal(serializeDraft(draft), original);
-  assert.match(draft.value, /## 收件箱\n原有对话\n  跟进/);
-  const start = draft.value.indexOf("原有对话");
-  const end = start + "原有对话".length;
-  write(draft.value.replace("原有对话", "整理后的对话"), { start, end });
-  assert.match(serializeDraft(draft), /整理后的对话.*chat:dialog-1/);
-  const excerpt = "整理后的对话\n  跟进\n";
-  const cut = draft.value.indexOf(excerpt);
-  write(draft.value.replace(excerpt, ""), {
-    start: cut,
-    end: cut + excerpt.length,
-  });
-  assert.throws(() => serializeDraft(draft), /有关联记录/);
-  const position = draft.value.length;
-  write(
-    draft.value +
-      "\n\n## 开发\n" +
-      excerpt +
-      "> 先检查差异\n@codex:test-model 实现功能\n",
-    { start: position, end: position },
-  );
-  const output = serializeDraft(draft, (node) => node.meta.status === "merged");
-  assert.match(
-    output,
-    /- 开发.*\n  - 整理后的对话.*chat:dialog-1.*\n    - 跟进.*\n  - 先检查差异.*\n  - @codex:test-model 实现功能/,
-  );
-  assert.match(output, /附注保留\n```txt\n- 代码示例\n```/);
-  const saved = saveDraft(root, original, output, new Set(["publish"]));
-  assert.equal(
-    saved.nodes.find((node) => node.meta.chat)?.title,
-    "整理后的对话",
-  );
-  assert.throws(
-    () =>
-      saveDraft(
-        root,
-        output,
-        output.replace("已发布", "改动"),
-        new Set(["publish"]),
-      ),
-    /已锁定/,
-  );
-  assert.throws(
-    () =>
-      saveDraft(root, output, output.replace(" chat:dialog-1", ""), new Set()),
-    /有关联记录/,
-  );
-  assert.equal(readPlan(root).text, output);
-});
-test("本机会话保留角色、去重导入，文件导入无法冒用原生会话", (t) => {
+test("本机会话保留角色、去重保存，文件导入无法冒用原生会话", (t) => {
   const { root } = fixture(t, "- A\n"),
     id = "01234567-abcd-1234-abcd-123456789012";
   const log = [
@@ -502,14 +335,10 @@ test("本机会话保留角色、去重导入，文件导入无法冒用原生�
     chat.messages.map((m) => m.text),
     ["first", "done"],
   );
-  const key = importChat(root, chat);
+  const key = saveChatRecord(root, chat, false);
   assert.equal(canResume(root, getChat(root, key)), false);
-  assert.equal(importChat(root, chat, true), key);
-  assert.equal(canResume(root, getChat(root, key)), true);
-  assert.equal(
-    readPlan(root).nodes.filter((n) => n.meta.chat === key).length,
-    1,
-  );
+  const localKey = saveChatRecord(root, chat, true);
+  assert.equal(canResume(root, getChat(root, localKey)), true);
   const claude = parseChat(
     JSON.stringify({
       sessionId: id,
@@ -520,9 +349,6 @@ test("本机会话保留角色、去重导入，文件导入无法冒用原生�
   );
   assert.equal(claude.provider, "claude");
   assert.equal(claude.session, id);
-  const batch = importChats(root, [{ chat }, { chat: claude }]);
-  assert.equal(batch.ids[0], key);
-  assert.deepEqual(batch.added, [batch.ids[1]]);
   assert.equal(parseChat("用户：问题\n助手：回答").messages.length, 2);
 });
 test("流水线尊重 after，循环依赖在创建工作区前拒绝", async (t) => {
@@ -536,20 +362,6 @@ test("流水线尊重 after，循环依赖在创建工作区前拒绝", async (t
   const plan = readPlan(root);
   savePlan(root, plan.revision, plan.text.replace("run:d ", "run:d after:r "));
   assert.throws(() => start(0), /循环依赖/);
-});
-test("GitHub 克隆规范化常用地址，保留既有路径", () => {
-  assert.equal(
-    repository("octocat/Hello-World").url,
-    "https://github.com/octocat/Hello-World.git",
-  );
-  assert.equal(repository("git@github.com:org/repo.git").name, "repo");
-  for (const bad of [
-    "other.host/a/b",
-    "https://github.com/a/../x",
-    "a/..",
-    "a/CON",
-  ])
-    assert.throws(() => repository(bad));
 });
 
 test("Antigravity 识别结构化目录、旧版文本和未登录原因", async (t) => {
@@ -889,45 +701,7 @@ test("启动中断时恢复节点锚点，等待用户确认再继续", async (t
   assert.equal(restarted.live.size, 0);
 });
 
-import { patch, relocate, pasteRows, description } from "../web/structure.js";
 import { checkAgent } from "../lib/agents.mjs";
-test("拖动分支保留引用与层级，拒绝拖入自身和锁定节点", () => {
-  const items = [
-    "- 甲",
-    "  - @codex A <!-- uid:a -->",
-    "    - @codex 子项",
-    "- 乙",
-    "  - @codex B <!-- needs:a -->",
-  ];
-  const nodes = parse(items.join("\n"));
-  assert.throws(
-    () => relocate([...items], nodes, [1], 2, 0, () => false),
-    /自身/,
-  );
-  assert.throws(
-    () => relocate([...items], nodes, [1], 5, 2, (n) => n.line === 2),
-    /保护/,
-  );
-  const result = relocate([...items], nodes, [1, 2], 5, 2, () => false);
-  const after = parse(result.items.join("\n"));
-  assert.equal(after[3].meta.uid, after[2].meta.needs);
-  assert.equal(after[4].parent, after[3].line);
-  assert.equal(after[3].parent, after[1].line);
-});
-test("多行粘贴只自动解析明确的列表，任务说明进入真实输入", () => {
-  const pasted = pasteRows("- 目标\n  - 生成报告\n  - 审阅", 0);
-  assert.equal(pasteRows("第一段\n第二段", 0), undefined);
-  const info = "保留 HTML\n再检查 Markdown";
-  pasted[1] = patch(pasted[1], { description: encodeURIComponent(info) });
-  const list = parse(pasted.join("\n"));
-  assert.deepEqual(
-    list.map((x) => x.kind),
-    ["group", "task", "task"],
-  );
-  assert.equal(description(list[1].meta), info);
-  assert(sources(list, list[1]).prompt.includes(info));
-  assert.equal(new Set(list.map((n) => n.meta.uid)).size, 3);
-});
 test("Agent 命令缺失时不创建运行记录和隔离区", (t) => {
   const { e, root, start } = fixture(t, "- @codex 测试\n");
   e.commands.codex.command = path.join(root, "missing-cli.exe");

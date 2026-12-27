@@ -1,7 +1,7 @@
-import {requestedItems,priorityItems} from '/results.mjs'
+import {requestedItems} from '/results.mjs'
 import {localDraft} from '/local-draft.mjs'
 import {readIntent,explicitExecution,simpleAnalysis,discussionIntent,planReply,memoryRequest,projectInstruction} from '/intent.mjs'
-import {chatFeed,installScrollRail} from './flow.js'
+import {chatFeed,installScrollRail,flowView,enableResize,handoffChip} from './flow.js'
 import {projectTasks} from './project-tasks.js'
 import {projectDiscussion} from './discussion.js'
 import {translate} from './locale.js'
@@ -25,7 +25,6 @@ import { icon, decorate, copyButton, runAction, renderGreeting, placeComposerMen
 import { createQuickSearch } from "/quick-search.js";
 import { renderQuestionCard, renderPlanConfirmCard, renderApprovalCard } from "/cards.js";
 import { normalizeDraftSteps, buildSubmitSteps, normalizeAcceptance, draftTitle } from "/draft-graph.js";
-import { flowView, enableResize, suggestions, handoffChip } from "/flow.js";
 import { assignments } from "/parse.mjs";
 import { runInspector } from "./run-inspect.js";
 import { editor } from "/editor.js";
@@ -1279,7 +1278,6 @@ async function projectAction(target, operation, extras = {}) {
     showSurface('console')
     $("aside").hidden = true;
     hideComposer();
-    $("#planDesk").replaceChildren();
     root = null;
   }
   if (["remove","reset"].includes(operation))discussion.forget(target)
@@ -1294,7 +1292,6 @@ async function projectAction(target, operation, extras = {}) {
     activeWorkTab = "console";
     showSurface('console')
     $("aside").hidden = true;
-    $("#planDesk").replaceChildren();
   }
   await sync();
   if (operation === "reset") report("已清空项目清单与执行记录");
@@ -2812,7 +2809,7 @@ function quickAnalysis(text){
 function effectiveScheduling() {
   const draft = activeDraftTask();
   if (!draft) return state?.scheduling;
-  return { ...(state?.scheduling || {}), launchMode: draft.launchMode || 'plan' };
+  return { ...(state?.scheduling || {}), launchMode: draft.launchMode || 'direct' };
 }
 const willPlan = text => (!directMode() && !!composerMode) || (!quickAnalysis(text)&&launchMode(effectiveScheduling(),text,directMode())==='plan')
 function requestedRange(value){
@@ -2886,17 +2883,19 @@ function updateSend() {
     $("#intentHint").textContent = direct ? "直写" : ""
     activeDraft.text = $("#quick").value
     activeDraft.autoVerify = composerMode === "goal"
-    $("#quick").placeholder = activeDraft.plan
-      ? "补充要求或自然语言调整上方方案…"
-      : composerMode === "goal"
-        ? "描述最终目标，Agent 将自动多轮验证推进直至达成…"
-        : composerMode === "plan"
-          ? "描述需求，仅做只读深度分析与实施方案规划…"
-          : "描述你想完成的具体任务…"
+    $("#quick").placeholder = activeDraft.planning && activeDraft.plan && !activeDraft.plan.auto
+      ? "正在准备隔离工作区并启动单会话执行…"
+      : activeDraft.plan?.awaiting
+        ? "补充要求或自然语言调整上方方案…"
+        : composerMode === "goal"
+          ? "描述最终目标，Agent 将自动多轮验证推进直至达成…"
+          : composerMode === "plan"
+            ? "描述需求，仅做只读深度分析与实施方案规划…"
+            : "描述你想完成的具体任务…"
     const sendMode = state.keyboard?.sendMode || "enter"
     const sendKeyHint = sendMode === "ctrl-enter" ? "Ctrl/⌘ Enter" : "Enter"
     const nlKeyHint = sendMode === "ctrl-enter" ? "Enter" : "Shift Enter"
-    const label = activeDraft.plan ? "调整方案" : "发送任务"
+    const label = activeDraft.plan?.awaiting ? "调整方案" : "发送任务"
     send.title = label + " · " + sendKeyHint
     send.setAttribute("aria-label", label)
     $("#quick").title = send.title + "，" + nlKeyHint + " 换行"
@@ -3249,14 +3248,15 @@ async function openNewTaskTab(targetRoot = root, initialText = '') {
   revision.close()
   setManager(false)
   const id = 'draft-' + crypto.randomUUID()
+  const defaultExec = state?.scheduling?.executor || state?.scheduling?.planner || projectAssignment() || (state?.agents?.[0] ? '@' + state.agents[0] : '')
   draftTaskTabs.set(id, {
     id,
     root,
     usageId: crypto.randomUUID(),
     title: '新任务',
     text: initialText || '',
-    launchMode: 'plan',
-    manualAssignment: '',
+    launchMode: 'direct',
+    manualAssignment: defaultExec,
     composerMode: '',
     autoVerify: false,
     plan: null,
@@ -3518,7 +3518,12 @@ function renderDraftTaskStage(tabId) {
   }
   if (draft.planning) {
     const spin = el('div', '', 'planLiveHead')
-    spin.append(el('i', '', 'planLiveSpinner'), el('span', '主 Agent正在结合实时额度与可用模型自主判断分工…', 'planLivePhase'))
+    const phaseText = draft.plan && !draft.plan.auto
+      ? '正在准备隔离工作区并启动单会话执行…'
+      : draft.plan
+        ? '正在准备隔离工作区并派发任务…'
+        : '主 Agent 正在结合实时额度与可用模型自主判断分工…'
+    spin.append(el('i', '', 'planLiveSpinner'), el('span', phaseText, 'planLivePhase'))
     host.append(spin)
   }
   if (draft.plan && !draft.planning) {
@@ -4238,7 +4243,6 @@ function addModelRow(list,row,agent,model,refresh,planner=false,chat=false){
       if(project!==root)return
       state.scheduling.preferences=preferences
       if(row.isConnected)await refresh()
-      document.querySelector('#planDesk')?.onresources?.()
       updateSend()
     }catch(error){report(error)}
     finally{trigger.disabled=false}
@@ -7322,8 +7326,16 @@ async function detail(initialData, fresh) {
     : null;
   usagePill?.setAttribute('aria-pressed',String(flow.getActiveTab?.()==='metrics'))
   const previewChipSlot = el("span", "", "previewChipSlot");
+  const verifSum = r.verificationSummary;
   const verifBadge = (() => {
     if (active || r.status === "discarded") return null;
+    if (verifSum?.state) {
+      const clsMap = { passed: "passed", unverified: "stale", failed: "failed", needs_review: "review" };
+      const labelMap = { passed: "验证通过", unverified: "待验证", failed: "验证失败", needs_review: "待复核" };
+      const b = el("span", (verifSum.icon ? verifSum.icon + " " : "") + (labelMap[verifSum.state] || verifSum.label), "verifBadge " + (clsMap[verifSum.state] || "stale"));
+      b.title = verifSum.detail || "";
+      return b;
+    }
     if (r.verificationIssue || r.localEvidence?.issues?.length) {
       const b = el("span", "检查未通过 · 暂不可合入", "verifBadge failed");
       b.title = r.verificationIssue || r.localEvidence.issues.join("；");
@@ -7339,9 +7351,45 @@ async function detail(initialData, fresh) {
     }
     return null;
   })();
+  const runNativeCheckAction = async (triggerBtn) => {
+    if (selected !== id || project !== drawerRoot) return;
+    triggerBtn.disabled = true;
+    const oldText = triggerBtn.textContent;
+    triggerBtn.textContent = "检查中…";
+    try {
+      const res = await api("run-checks", { root: project, id });
+      const nc = res.nativeChecks;
+      report(nc.ok ? `原生检查全部通过 (${nc.passed}/${nc.total})` : `原生检查未通过 (${nc.passed}/${nc.total})`);
+      await sync();
+      if (selected === id && project === drawerRoot) await detail();
+    } catch (err) {
+      report(err);
+    } finally {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = oldText;
+    }
+  };
+  const hasSummaryCheckBtn = !r.restored && !r.readOnly && verifSum?.canRunChecks && ["review_ready", "blocked", "failed"].includes(r.status) && !!(r.files?.length);
+  const metaRunChecksBtn = !active && !r.readOnly && r.status !== "discarded" && verifSum?.canRunChecks && !hasSummaryCheckBtn && (verifSum.state === "unverified" || verifSum.state === "failed" || r.status === "blocked")
+    ? btn("运行检查", (e) => runNativeCheckAction(e.currentTarget), "nativeCheckTrigger", "在隔离工作区直接运行项目已批准检查（零模型 Token）")
+    : null;
+  const ledgerBadge = (() => {
+    const le = r.ledgerEntry;
+    if (!le || active) return null;
+    const parts = [];
+    if (le.quota?.measured?.["5h"] > 0) parts.push(`5h −${le.quota.measured["5h"]}%`);
+    if (Number.isFinite(le.apiEstimateUsd) && le.apiEstimateUsd > 0) parts.push(`~$${le.apiEstimateUsd.toFixed(2)}`);
+    if (le.reworkCount > 0) parts.push(`返工 ${le.reworkCount}`);
+    if (!parts.length) return null;
+    const tag = el("span", parts.join(" · "), "verifBadge ledgerTag");
+    tag.title = "交付账本口径：5h 为实测百分比差值，美元为参考 API 等价估算（非订阅账单）";
+    return tag;
+  })();
   meta.replaceChildren(
     el("span", facts[0], "runState " + (r.quotaWait?"waiting":r.status)),
     ...(verifBadge ? [verifBadge] : []),
+    ...(metaRunChecksBtn ? [metaRunChecksBtn] : []),
+    ...(ledgerBadge ? [ledgerBadge] : []),
     ...(!p.querySelector(".drawerFollowup").hidden && r.steps === 1
       ? []
       : [badge]),
@@ -7669,6 +7717,16 @@ async function detail(initialData, fresh) {
       btns.append(undo);
     }
     if (!redo || hasReviewDiff) btns.append(openSideReview);
+    if (!redo && !change && !r.readOnly && verifSum?.canRunChecks && ["review_ready", "blocked", "failed"].includes(r.status)) {
+      const checkBtn = btn(
+        r.nativeChecks?.ok && verifSum.state === "passed" ? "再次运行检查" : "运行检查",
+        () => runNativeCheckAction(checkBtn),
+        "changeRunChecksBtn",
+        "在隔离工作区直接运行本机已批准的项目检查命令（零模型 Token）",
+      );
+      checkBtn.prepend(icon("check", 13));
+      btns.append(checkBtn);
+    }
     if (!redo && r.status === "review_ready" && !change && r.reviewTree && !noFiles && r.canRequestReview) {
       const startIndependentReview = async (chosenToken = "") => {
         reqReviewBtn.disabled = true;
@@ -8284,24 +8342,8 @@ async function workTools(
   mode = "review",
   run = null,
   seed = "",
-  chosenLines = null,
 ) {
   const project = root;
-  if (mode === "generate") {
-    const index = run?.anchors?.indexOf(node.meta.run) ?? -1;
-    const stage = run?.stages?.[index];
-    const origin = stage?.stamp && ["completed","merged"].includes(run.status)
-      ? {id:run.id,index,stamp:stage.stamp,title:node.title} : undefined;
-    const priorities=priorityItems(seed)
-    const tasks=(priorities.length?priorities.map(i=>i.priority+' · '+i.title):suggestions(seed)).slice(0,30);
-    const rawBase = readable(node.title);
-    const shortBase = Array.from(rawBase).length > 22 ? Array.from(rawBase).slice(0, 21).join("") + "…" : rawBase;
-    return planGoal({
-      title: "跟进 · " + shortBase,
-      assignment: projectAssignment() || "@" + (stage?.agent || $("#provider").value),
-      origin, initial: tasks.length ? tasks : [seed.replace(/\s+/g," ").slice(0,500)],
-    });
-  }
   await notebook.flush();
   if (!node || project !== root) throw Error("任务已更新，请重新选择任务。");
   // An inline edit can reach disk before the next state event.
@@ -8329,16 +8371,9 @@ async function workTools(
       op,
       ...data,
     });
-  if (mode === 'split') {
-    const assignment = assignments(plan.nodes, projectAssignment()).get(node.line)?.token || projectAssignment() || '@'+state.agents[0]
-    $('dialog').close()
-    if (!$('#taskStage').hidden) $('#consoleTab').click()
-    return planGoal({title:readable(node.title), assignment, fixed:true, initial:[''],
-      parent:{uid:node.meta.uid, line:node.line, revision:plan.revision, title:node.title, pipeline:!!node.meta.pipeline}})
-  }
-  const data = await call("inspect", { scheduling: mode === "schedule" });
+  const data = await call("inspect", {});
   if (root !== project) return;
-  const { items, children, templates, review } = data;
+  const { items, review } = data;
   const box = el("div", "", "workSheet"),
     hint = (t) => el("p", t, "workHint");
   const input = (value = "", placeholder = "", multi = false) => {
@@ -8388,31 +8423,8 @@ async function workTools(
     modal(title, box, footer);
     dialogSubject(node.title);
   };
-  const go = (m) => workTools(node, m, run, seed);
   const task = node.kind === "task";
 
-  if (mode === "history") {
-    const hist = await call("history", { id: run.id });
-    for (const s of [...hist.snapshots].reverse()) {
-      const d = detail(
-        new Date(s.time).toLocaleString() +
-          " · " +
-          agentSummary(s.agent, s.model, s.effort),
-        readable(s.prompt) || "交互终端",
-      );
-      d.append(
-        hint(
-          (s.session ? "续接会话，CLI 自有历史未包含在此。" : "") +
-            (s.rows || [])
-              .map((x) => x.name + (x.excluded ? "（已排除）" : ""))
-              .join(" · "),
-        ),
-      );
-      box.append(d);
-    }
-    if (!hist.snapshots.length) box.append(hint("旧记录未保存逐轮快照。"));
-    return show("查看任务输入");
-  }
   if (mode === "memory") {
     mode = "library";
     data.candidates = data.candidates.filter(c => c.type === "决策");
@@ -8547,169 +8559,6 @@ async function workTools(
       box.append(d);
     }
     return show("项目资料", submit);
-  }
-  if (mode === "group") {
-    box.append(
-      btn("拆解任务", () => go("split")),
-      btn("项目资料", () => go("library")),
-    );
-    if (!node.meta.pipeline && children.length) {
-      box.append(
-        btn("整理分组", () => go("sort")),
-        runAction(btn("运行独立任务", () => go("schedule"))),
-      );
-    }
-    const name = input(node.title, "模板名称");
-    let reuse;
-    if (templates.length) {
-      const t = choose(
-        templates.map((x) => [x.id, x.name]),
-        "选择模板",
-      );
-      reuse = el("details", "", "templateBlock");
-      reuse.append(
-        el("summary", "使用已有模板"),
-        t,
-        btn("在这里插入模板", () => end("reuse", { template: t.value }, true)),
-      );
-    }
-    const tools = el("div", "", "toolList");
-    const icons = [
-      "M4 5h16M4 12h7m4 0h5M4 19h7m4 0h5",
-      "M4 5l8-3 8 3v14l-8 3-8-3zM4 5l8 3 8-3M12 8v14",
-      "M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
-      "M5 4l10 8-10 8zM19 5v14",
-    ];
-    for (const [i, b] of [...box.querySelectorAll("button")].entries()) {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      const path = document.createElementNS(svg.namespaceURI, "path");
-      path.setAttribute("d", icons[i]);
-      svg.setAttribute("viewBox", "0 0 24 24");
-      svg.setAttribute("aria-hidden", "true");
-      svg.append(path);
-      b.prepend(svg);
-      tools.append(b);
-    }
-    const saveTemplate = el("details", "", "templateBlock");
-    saveTemplate.append(
-      el("summary", "保存为模板"),
-      name,
-      btn("保存模板", () => end("template", { name: name.value }), "primary"),
-    );
-    box.append(tools, saveTemplate);
-    if (reuse) box.append(reuse);
-    return show("分组工具");
-  }
-  if (mode === "schedule") {
-    box.append(hint("按已提交版本逐项运行，范围独立时最多并行两项。"));
-    const picks = [];
-    for (const x of children.filter(
-      (x) => !x.status || x.status === "discarded",
-    )) {
-      const l = el("label"),
-        c = el("input");
-      c.type = "checkbox";
-      c.checked = !chosenLines || chosenLines.includes(x.line);
-      const source = plan.nodes.find((n) => n.line === x.line);
-      const caption = el("span", readable(source.title), "childTitle");
-      const deps = (source.meta.needs || "")
-        .split(",")
-        .filter(Boolean)
-        .map((id) => plan.nodes.find((n) => n.meta.uid === id))
-        .filter((n) => !["merged", "completed"].includes(n?.meta.status));
-      if (deps.length)
-        caption.append(
-          el(
-            "small",
-            "等待 " +
-              deps
-                .map((n) => (n ? readable(n.title) : "缺失的前置任务"))
-                .join("、"),
-          ),
-        );
-      l.append(c, caption);
-      l.title = readable(x.name);
-      picks.push([c, x.line]);
-      box.append(l);
-    }
-    const consent = el("input");
-    consent.type = "checkbox";
-    const advice = el("label", "", "scheduleAdvice");
-    const note = el("span");
-    advice.append(consent, note);
-    box.append(advice);
-    const startSelected = btn(
-      "开始运行",
-      () =>
-        end("schedule", {
-          lines: picks.filter(([c]) => c.checked).map(([, l]) => l),
-          assignment: composerAssignment || "@" + $("#provider").value,
-          acceptAdvice: !advice.hidden && consent.checked,
-        }),
-      "primary",
-    );
-    const update = () => {
-      const chosen = new Set(
-        picks.filter(([c]) => c.checked).map(([, l]) => l),
-      );
-      const pairs = data.advice.filter(
-        (p) => chosen.has(p.line) && chosen.has(p.after),
-      );
-      const count = chosen.size;
-      advice.hidden = !pairs.length;
-      if (pairs.length) {
-        const titles = pairs.map(
-          (p) =>
-            readable(plan.nodes.find((x) => x.line === p.after).title) +
-            " → " +
-            readable(plan.nodes.find((x) => x.line === p.line).title),
-        );
-        note.replaceChildren(
-          el("span", "可能同时修改 " + pairs[0].area + "，按建议设置前置关系"),
-          el("small", titles.join("、")),
-        );
-      }
-      startSelected.disabled = !count;
-      startSelected.textContent = count ? "运行 " + count + " 项" : "开始运行";
-    };
-    if (!picks.length) box.append(hint("没有待运行的任务。"));
-    box.onchange = (e) => {
-      if (e.target !== consent) consent.checked = false;
-      update();
-    };
-    update();
-    return show(task ? "运行子任务" : "运行独立任务", startSelected);
-  }
-  if (mode === 'sort') {
-    const draft = input('', '每行填写 编号|新分组', true)
-    box.append(el('pre',children.map((x,i)=> (i+1)+' '+readable(plan.nodes.find(n=>n.line===x.line).title)).join('\n')),
-      hint('归组后继承新的上级目标，原记录保留。'))
-    const generate = btn('智能归组',async()=>{
-      generate.disabled=true
-      const before=draft.value
-      try {
-        const result=await call('suggest',{sort:true})
-        if(draft.isConnected && draft.value===before){
-          draft.value=result.text
-          draft.oninput()
-          draft.focus()
-        }
-      } finally {generate.disabled=false}
-    })
-    const accept=btn('应用分组',async()=>{
-      accept.disabled=true
-      try {await end('sort',{text:draft.value},true)} finally {draft.oninput()}
-    },'primary')
-    draft.oninput=()=>{accept.disabled=!draft.value.trim()}
-    draft.oninput()
-    draft.onkeydown=e=>{
-      if(!e.isComposing&&!e.repeat&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){
-        e.preventDefault()
-        accept.click()
-      }
-    }
-    box.append(generate,draft)
-    return show('整理分组',accept)
   }
   if (review) {
     for (const x of review.diff)

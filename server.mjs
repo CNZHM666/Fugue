@@ -1,5 +1,7 @@
 import {createRemoteAuth,localMcp,permitted} from './lib/remote-auth.mjs'
 import {createNotifier,validateChannel} from './lib/notify.mjs'
+import {readProjectChecks,saveProjectChecks,detectProjectChecks,runNativeChecks,evaluateVerificationState} from './lib/check-runner.mjs'
+import {readDeliveryLedger,recordDeliveryLedger,buildLedgerEntry,summarizeLedger} from './lib/ledger.mjs'
 import {hasShot} from './lib/chat-assets.mjs'
 import {overview,indexedGoal} from './lib/run-index.mjs'
 import {referenceSet} from './lib/results.mjs'
@@ -38,7 +40,6 @@ import {
   writeProjectConventions,
   appendProjectConvention,ruleMatch,
   extractHabitSuggestions,
-  clearRoutingOverrides,
 } from './lib/preferences.mjs'
 import {grokBinary} from './lib/grok.mjs'
 import {profileKeys,profileKey,profileSecret} from './lib/agents.mjs'
@@ -95,8 +96,6 @@ import {
   readRecords,
   parseChat,
   getChat,
-  importChat,
-  importChats,
   saveChatRecord,
   sessionBrief,
   chatReferenceBlock,
@@ -104,7 +103,7 @@ import {
   canResume,
 } from './lib/chats.mjs'
 import { changes, git, localFiles, sourceVersion, removeWorktree } from './lib/git.mjs'
-import { planPath,localPlan,moveTask, readPlan, savePlan, saveDraft } from './lib/outline.mjs'
+import { planPath,localPlan, readPlan, savePlan, saveDraft } from './lib/outline.mjs'
 import { patchLine } from './lib/knowledge.mjs'
 import { runBrowserVerify } from './lib/preview.mjs'
 import {saveLayoutShot} from './lib/preview.mjs'
@@ -606,6 +605,12 @@ function register(dir) {
     if(status!==prior&&!r.quotaWait)pushRun(engine,r,status)
     if(['discarded','merged','completed'].includes(status))previews.stopTask(root,r)
     if(!r.quotaWait)scheduleRunNotification(engine, r, status, prior)
+    try{
+      recordDeliveryLedger(root, r, {
+        plans: engine.scheduler?.planSamples?.() || [],
+        approvedChecks: readProjectChecks(root, home),
+      })
+    }catch{}
     if(prior==='running' && ['review_ready','completed','failed','blocked'].includes(status)){
       for(const id of new Set(r.steps.map(step=>step.agent))){
         if(!engine.agentNames().includes(id)||engine.scheduler.fresh(id,15000))continue
@@ -955,6 +960,19 @@ function publicRun(r) {
     anchors: r.steps.map((s) => s.node.meta.run),
     steps: r.steps.length,
     pendingQuestion: r.pendingQuestion,
+    verificationState: evaluateVerificationState(r).state,
+    verificationNote: r.verificationNote,
+    nativeChecks: r.nativeChecks
+      ? {
+          ranAt: r.nativeChecks.ranAt,
+          tree: r.nativeChecks.tree,
+          ok: r.nativeChecks.ok,
+          passed: r.nativeChecks.passed,
+          failed: r.nativeChecks.failed,
+          total: r.nativeChecks.total,
+          durationMs: r.nativeChecks.durationMs,
+        }
+      : null,
     usageSummary: (() => {
       const u = summarizeMeter(r)
       return u.total ? { total: u.total, cacheHitRate: u.cacheHitRate, cacheKnown: u.cacheKnown } : null
@@ -1095,7 +1113,6 @@ const assets = new Map([
   ['/quota-ui.js',['quota-ui.js','text/javascript']],
   ['/usage.js',['usage.js','text/javascript']],
   ['/revise.js', ['revise.js', 'text/javascript']],
-  ['/plan-kit.js', ['plan-kit.js', 'text/javascript']],
   ['/launch.js', ['launch.js', 'text/javascript']],
   ['/goals.js', ['goals.js', 'text/javascript']],
   ['/draft-graph.js', ['draft-graph.js', 'text/javascript']],
@@ -1139,7 +1156,6 @@ const assets = new Map([
   ['/schedule.js', ['schedule.js', 'text/javascript']],
   ['/routines.js', ['routines.js', 'text/javascript']],
   ['/app.js', ['app.js', 'text/javascript']],
-  ['/structure.js', ['structure.js', 'text/javascript']],
   ['/editor.js', ['editor.js', 'text/javascript']],
   ['/task-overview.js',['task-overview.js','text/javascript']],
   ['/task-data.js',['task-data.js','text/javascript']],
@@ -1152,7 +1168,6 @@ const assets = new Map([
   ['/diagnostics.js',['diagnostics.js','text/javascript']],
   ['/run-inspect.js',['run-inspect.js','text/javascript']],
   ['/tasks.css',['tasks.css','text/css']],
-  ['/plan-draft.js', ['plan-draft.js', 'text/javascript']],
   ['/agents.js', ['agents.js', 'text/javascript']],
   ['/mentions.js', ['mentions.js', 'text/javascript']],
   ['/review.js', ['review.js', 'text/javascript']],
@@ -1169,9 +1184,9 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css']],
   ['/workspace.css', ['workspace.css', 'text/css']],
 ])
-for(const id of ['codex','trae','qoder','zcode','fugue-light','fugue-dark']) assets.set('/icons/'+id+'.png',['icons/'+id+'.png','image/png'])
+for(const id of ['trae','qoder','zcode']) assets.set('/icons/'+id+'.png',['icons/'+id+'.png','image/png'])
 assets.set('/favicon.ico',['../desktop/fugue.ico','image/x-icon'])
-for (const name of ['codex', 'claude-color', 'antigravity-color', 'pi', 'opencode','codebuddy','deepseek','cursor-agent','grok-build','fugue-light','fugue-dark'])
+for (const name of ['codex', 'claude-color', 'antigravity-color', 'pi', 'opencode','codebuddy','deepseek','grok-build','fugue-light','fugue-dark'])
   assets.set('/icons/' + name + '.svg', [
     'icons/' + name + '.svg',
     'image/svg+xml',
@@ -1256,7 +1271,7 @@ const server = http.createServer(async (req, res) => {
       token=session?.csrf
       if(post){
         if(req.headers['x-fugue-token']!==token)return reply(403)
-        if(remote.restricted&&['/log-preview','/log-import','/log-stage'].includes(route))return reply(403)
+        if(remote.restricted&&['/log-preview','/log-stage'].includes(route))return reply(403)
       }
       if(get&&route==='/auth/session')return reply(200,{ok:true})
     }
@@ -1345,7 +1360,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method !== 'POST' || req.headers['x-fugue-token'] !== token)
       throw Error('请重新打开本地 Fugue 页面。')
-    if (['/log-preview', '/log-import','/log-stage'].includes(url.pathname)) {
+    if (['/log-preview', '/log-stage'].includes(url.pathname)) {
       const root = decodeURIComponent(req.headers['x-fugue-project'] || '')
       if (!engines.has(root)) throw Error('项目未注册。')
       req.setEncoding('utf8')
@@ -1358,9 +1373,7 @@ const server = http.createServer(async (req, res) => {
               count: chat.messages.length,
               brief:sessionBrief(chat,root),messages: chat.messages.slice(-6),
             }
-          : url.pathname==='/log-stage'
-            ? {id:saveChatRecord(root,chat),title:chat.title,provider:chat.provider,rounds:sessionBrief(chat,root).rounds}
-            : { id: importChat(root, chat, false) }
+          : {id:saveChatRecord(root,chat),title:chat.title,provider:chat.provider,rounds:sessionBrief(chat,root).rounds}
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.end(JSON.stringify(out))
       if (out.id) notify()
@@ -1372,7 +1385,7 @@ const server = http.createServer(async (req, res) => {
       body += chunk
       if (
         body.length >
-        (['/chat-preview', '/chat-import','/chat-stage'].includes(url.pathname) ? 52e6 : 8e6)
+        (['/chat-preview', '/chat-stage'].includes(url.pathname) ? 52e6 : 8e6)
       )
         throw Error('请求过大。')
     }
@@ -1913,11 +1926,6 @@ const server = http.createServer(async (req, res) => {
       out.disabledSkills=disabledSkills(b.agent,home)
       const source=out.protocol==='cursoragent'&&grokBinary(out.file)?'grok':out.protocol
       if(out.available)out.skills=nativeSkills(source,engine.commands[b.agent]?.profileDir,root,!!b.refresh)
-    } else if(url.pathname==='/scratch-project'){
-      const parent=path.join(home,'sessions')
-      fs.mkdirSync(parent,{recursive:true})
-      out.root=register(fs.mkdtempSync(path.join(parent,'临时会话-')))
-      addProject(out.root)
     } else if (url.pathname === '/new-project') {
       const name = String(b.name || '').trim()
       if (
@@ -2019,8 +2027,6 @@ const server = http.createServer(async (req, res) => {
         visible.map((p) => ({ root: p.root, name: p.name, engine: engines.get(p.root) })),
         { force: b.force === true, includeDrafts: b.includeDrafts === true, snoozeMap },
       )
-    } else if (url.pathname === '/pr-list') {
-      out = await listProjectPRs(root, { force: b.force === true })
     } else if (url.pathname === '/pr-snooze') {
       const num = Number(b.number)
       const repo = String(b.repo || githubTarget(root)?.repo || '').trim()
@@ -2211,7 +2217,7 @@ const server = http.createServer(async (req, res) => {
       const started=startGoal(engine,created,{readOnly:!!src.readOnly})
       notify()
       out = publicRun(started)
-    } else if (['/preview-info','/preview-start','/preview-stop','/preview-share','/preview-ping','/browser-verify'].includes(url.pathname)) {
+    } else if (['/preview-info','/preview-start','/preview-stop','/preview-ping','/browser-verify'].includes(url.pathname)) {
       const run=b.id?engine.runs.get(b.id):null
       if(b.id&&!run)throw Error('未找到任务。')
       const key=previews.key(root,run,b.slot)
@@ -2222,14 +2228,7 @@ const server = http.createServer(async (req, res) => {
         const s=previews.lookup(root,run,b.slot)
         if(!s||s.id!==b.session)throw Error('预览已结束，请重新打开。')
         if(url.pathname==='/preview-stop')previews.stop(key)
-        else if(url.pathname==='/preview-share'){
-          if(!process.parentPort||!run)throw Error('请在桌面任务中使用。')
-          if(b.shared===true&&(s.cwd!==run.cwd||run.direct||run.fullAccess||run.interactive||run.readOnlyRun||run.build||
-             ['merged','completed','discarded'].includes(run.status)))throw Error('只能共享当前可编辑任务的隔离页面。')
-          if(b.shared===true)for(const other of previews.forTask(root,run))other.shared=false
-          s.shared=b.shared===true
-          out={shared:s.shared}
-        }else if(url.pathname==='/preview-ping')out=previews.describe(s)
+        else if(url.pathname==='/preview-ping')out=previews.describe(s)
         else{
           const target=new URL(b.url||s.url,s.url)
           if(target.protocol!=='http:'||target.origin!==new URL(s.url).origin||target.username||target.password)throw Error('地址不属于此任务。')
@@ -2540,7 +2539,6 @@ const server = http.createServer(async (req, res) => {
       const next=updatePreferences(json(config('dispatch-preferences'),{}),patch,engine.agentNames())
       writeConfig('dispatch-preferences',next)
       if (patch?.forget === true || patch?.reset === true) {
-        clearRoutingOverrides(home)
         writeConfig('learning-controls',{})
       }
       out={preferences:next}
@@ -2709,27 +2707,7 @@ const server = http.createServer(async (req, res) => {
         if(!live.has(sourceKey)&&(!b.provider||b.provider===entry.provider))sessions.push(entry)
       }
       out={sessions:sessions.sort((a,b)=>b.date-a.date)}
-    } else if (url.pathname === '/chat-batch') {
-      if (
-        !Array.isArray(b.sessions) ||
-        b.sessions.length === 0 ||
-        b.sessions.length > 100
-      )
-        throw Error('请选择 1 到 100 条对话。')
-      const entries = ['codex', 'claude','pi'].flatMap((provider) =>
-        localSessions(provider, root),
-      )
-      const selected = [...new Set(b.sessions)].map((key) =>
-        entries.find((entry) => entry.key === key),
-      )
-      if (selected.some((entry) => !entry))
-        throw Error('部分会话已移动，请刷新列表后重试。')
-      const chats = []
-      for (const entry of selected)
-        chats.push({ chat: await readSession(entry), local: true })
-      out = importChats(root, chats)
-      notify()
-    } else if (['/chat-preview', '/chat-import', '/chat-stage'].includes(url.pathname)) {
+    } else if (['/chat-preview', '/chat-stage'].includes(url.pathname)) {
       let chat
       if(b.archive)chat=getChat(root,b.archive)
       else if (b.key) {
@@ -2750,7 +2728,7 @@ const server = http.createServer(async (req, res) => {
           canResume: canResume(root, { ...chat, local: !!b.key }),
           messages: chat.messages.slice(-6),
         }
-      else if (url.pathname === '/chat-stage') {
+      else {
         const id = b.archive||saveChatRecord(root, chat, !!b.key)
         out = {
           id,
@@ -2760,9 +2738,6 @@ const server = http.createServer(async (req, res) => {
           brief,
           canResume: canResume(root, { ...chat, local: !!b.key }),
         }
-      } else {
-        out = { id: importChat(root, chat, !!b.key) }
-        notify()
       }
     } else if (url.pathname === '/chat-read') {
       let chat = getChat(root, b.id)
@@ -2802,18 +2777,6 @@ const server = http.createServer(async (req, res) => {
             .flatMap((run) => run.steps.map((step) => step.node.meta.run)),
         )
       out = saveDraft(root, b.base, b.text, protectedRuns)
-      notify()
-    } else if (url.pathname === '/move-task') {
-      const activeRuns = new Set(
-        [...engine.runs.values()]
-          .filter((r) =>
-            ['starting', 'running', 'needs_approval'].includes(r.status),
-          )
-          .flatMap((r) =>
-            r.steps.map((step) => step.node.meta.run).filter(Boolean),
-          ),
-      )
-      out = moveTask(root, b.revision, b.lines ?? b.line, b.group, activeRuns)
       notify()
     } else if (url.pathname === '/save') {
       savePlan(root, b.revision, b.text)
@@ -2865,14 +2828,6 @@ const server = http.createServer(async (req, res) => {
       } else if (b.op === 'schedule') {
         out = schedule(engine, b)
       } else if (b.op === 'outline-goal') {
-        if(b.smart && b.refine?.steps?.endsWith?.('\n调整要求：仅重新分配模型，逐字保留每一步和顺序。')){
-          const draft=json(path.join(root,'.agent-runs','goal-draft.json'),null)
-          if(draft?.title===b.title){
-            b.savedSteps=draft.steps
-            b.review=draft.review
-            b.readOnly=draft.readOnly
-          }
-        }
         const prev = activePlans.get(root)
         if(prev?.auto)throw Error('当前项目正在自动规划')
         if (prev) prev.abort?.()
@@ -3094,6 +3049,76 @@ const server = http.createServer(async (req, res) => {
         body: blocks.join('\n\n'),
         partial: base.partial || chatRows.some((c) => c.partial),
       }
+    } else if (url.pathname === '/project-checks') {
+      if (b.op === 'save') {
+        if (session) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ error: '检查命令仅允许在本机修改。' }))
+          return
+        }
+        const saved = saveProjectChecks(root, b.checks, home)
+        out = { checks: saved, suggestions: detectProjectChecks(root), readOnly: false }
+        notify()
+      } else {
+        out = {
+          checks: readProjectChecks(root, home),
+          suggestions: detectProjectChecks(root),
+          readOnly: !!session,
+        }
+      }
+    } else if (url.pathname === '/run-checks') {
+      const r = engine.runs.get(b.id)
+      if (!r) throw Error('任务不存在。')
+      if (['running', 'starting'].includes(r.status) || engine.live.has(r.id))
+        throw Error('请等待任务执行结束后再运行检查。')
+      const result = await runNativeChecks(root, r, { checkIds: b.checkIds, home })
+      r.nativeChecks = result
+      if (result.ok) {
+        delete r.verificationNote
+        if (
+          r.status === 'blocked' &&
+          (!r.verificationIssue || /缺少当前版本的测试证据|测试.*来自旧版本|文件已变更|存在未通过的测试命令|原生检查/.test(r.verificationIssue))
+        ) {
+          delete r.verificationIssue
+          r.verificationState = 'passed'
+          engine.status(r, 'review_ready')
+        } else {
+          delete r.verificationIssue
+          r.verificationState = 'passed'
+          engine.persist(r)
+        }
+      } else {
+        r.verificationState = 'failed'
+        engine.persist(r)
+      }
+      const approvedChecks = readProjectChecks(root, home)
+      try {
+        recordDeliveryLedger(root, r, { plans: engine.scheduler?.planSamples?.() || [], approvedChecks })
+      } catch {}
+      notify(r.id)
+      out = {
+        nativeChecks: result,
+        verificationSummary: evaluateVerificationState(r, { approvedChecks }),
+        status: r.status,
+      }
+    } else if (url.pathname === '/delivery-ledger') {
+      const roots = b.scope === 'all' ? [...engines.keys()] : [root]
+      const byId = new Map()
+      for (const dir of roots) {
+        for (const item of readDeliveryLedger(dir)) byId.set(item.runId, item)
+        const eng = engines.get(dir)
+        if (!eng) continue
+        const approvedChecks = readProjectChecks(dir, home)
+        const plans = eng.scheduler?.planSamples?.() || []
+        for (const r of eng.runs.values()) {
+          if (byId.has(r.id)) continue
+          if (!['review_ready', 'merged', 'completed', 'failed', 'blocked', 'discarded'].includes(r.status) && !r.restored) continue
+          const entry = buildLedgerEntry(r, { plans, root: dir, approvedChecks })
+          if (entry) byId.set(entry.runId, entry)
+        }
+      }
+      const entries = [...byId.values()].sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0))
+      out = { entries, summary: summarizeLedger(entries) }
     } else if (url.pathname === '/detail') {
       const r = engine.runs.get(b.id)
       if (!r) throw Error('未找到执行记录。')
@@ -3272,6 +3297,13 @@ const server = http.createServer(async (req, res) => {
           r.steps[r.index].context?.rows,
         followup: r.snapshots?.at(-1)?.kind === 'followup',
         verification: verification(r),
+        verificationSummary: evaluateVerificationState(r, { approvedChecks: readProjectChecks(root, home) }),
+        nativeChecks: r.nativeChecks || null,
+        ledgerEntry: buildLedgerEntry(r, {
+          plans: engine.scheduler?.planSamples?.() || [],
+          root,
+          approvedChecks: readProjectChecks(root, home),
+        }),
         layoutShots:r.layoutAudit?.results?.filter(v=>v.screenshotFile).map(v=>({width:v.width,
           url:'/preview-shot?t='+(session?'':encodeURIComponent(token))+'&root='+encodeURIComponent(root)+'&file='+encodeURIComponent(v.screenshotFile)})),
         routingSummary: routingSummary(r),

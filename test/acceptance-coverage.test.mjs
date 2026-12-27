@@ -33,21 +33,17 @@ test('交付清单不将输入、否定要求、备选方案和目录外路径�
   assert.deepEqual(declaredOutputs('生成 report.txt，读取 source.txt，禁止创建 x.md，生成 b.json'),['report.txt','b.json'])
   assert.deepEqual(declaredOutputs('生成 a.txt 和 b.md。生成 a.txt，参考 c.json'),['a.txt','b.md'])
 })
-test('中文文件名也验证报表内容、JSON 字段及文字替换',t=>{
+test('中文文件名支持交付文件存在性与通用 JSON 语法校验',t=>{
   const {write,evidence}=fixture(t)
-  write('订单.csv','item,amount\npear,3\napple,2')
-  write('汇总报告.txt','apple=2\npear=3\nTOTAL=8')
-  const report='读取订单.csv 按品名升序汇总生成汇总报告.txt，末行 TOTAL=总数'
-  assert.equal(evidence(report).coverage,'failed')
-  write('汇总报告.txt','apple=2\npear=3\nTOTAL=5')
-  assert.equal(evidence(report).checks[0].proof.total,5)
-  write('orders.csv','item,amount\npear,3')
-  write('report.txt','pear=3\nTOTAL=3')
-  assert.equal(evidence('使用orders.csv 按品名升序汇总生成report.txt，末行 TOTAL=总数').checks[0].proof.total,3)
-  write('配置.json','{"ok":false}')
-  assert.equal(evidence('将 配置.json 的 ok 设为 true').coverage,'failed')
-  write('文档.md','旧文案')
-  assert.equal(evidence('在 文档.md 中将“旧文案”改为“新文案”').coverage,'failed')
+  const req='生成 汇总报告.txt 和 配置.json'
+  assert.equal(evidence(req).coverage,'failed')
+  write('汇总报告.txt','ok\n')
+  write('配置.json','{broken')
+  assert.equal(evidence(req).coverage,'failed')
+  write('配置.json','{"ok":true}')
+  const ev=evidence(req)
+  assert.equal(ev.coverage,'checked')
+  assert.equal(ev.checks.some(c=>c.label==='配置.json JSON 格式'&&c.ok),true)
 })
 
 test('纠错的等价表达在识别、草稿、选模和验收中保持一致',()=>{

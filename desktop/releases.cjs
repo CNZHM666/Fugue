@@ -55,7 +55,7 @@ async function prepare(executable,current) {
     await download(info,path.join(txn,'package.nupkg'))
     await promisify(execFile)(helper,['prepare',info.sha],{windowsHide:true,timeout:180000,cwd:txn})
     const pkg=JSON.parse(fs.readFileSync(path.join(txn,'next','resources','app','package.json'),'utf8'))
-    if(pkg.name!=='fugue-outliner'||pkg.version!==info.version)throw Error('更新包版本不一致')
+    if(!['fugue-outliner','fugue'].includes(pkg.name)||pkg.version!==info.version)throw Error('更新包版本不一致')
     fs.unlinkSync(path.join(txn,'package.nupkg'))
     return {txn,version:info.version}
   } catch(e) {

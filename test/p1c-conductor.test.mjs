@@ -195,19 +195,7 @@ test('P1-C: 4 原语 Conductor MCP 端到端（额度查询、动态派发合入
   assert.equal(esc.target, '@codex:gpt-6-pro')
   assert.equal(esc.effort, 'high')
 
-  // 7. fugue_sync_outline 同步动态子任务与备注到 PLAN.md（且保持磁盘干净）
-  const syncRes = await bridge.callTool(token, 'fugue_sync_outline', {
-    operations: [
-      { op: 'add', title: '动态子任务：拆分模块' },
-      { op: 'note', title: '已合入 sub.txt' },
-    ],
-  })
-  assert.equal(syncRes.synced, 2)
-  const afterPlan = readPlan(root)
-  assert(afterPlan.nodes.some((n) => n.title === '动态子任务：拆分模块'))
-  assert(afterPlan.text.includes('摘要：已合入 sub.txt'))
-
-  // 8. 释放 token 后立即失效
+  // 7. 释放 token 后立即失效
   bridge.release(token)
   await assert.rejects(bridge.callTool(token, 'fugue_quota_pool', {}), /已失效/)
 })

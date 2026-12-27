@@ -52,21 +52,16 @@ test('策略参数限值、生效范围与历史重置',()=>{
   assert.equal(describe('将 names.tsv 去重并排序输出为 names.txt').level,'low')
   assert.notEqual(describe('多文件批量转换格式到 names.txt').level,'low')
 })
-test('中文明细、版本证据与不支持的源格式分开处理',t=>{
+test('中文交付物缺失与损坏 JSON 均被检出',t=>{
   const cwd=fixture(t)
-  const s={originalRequest:'汇总 orders.csv，品名升序生成 report.txt，末行 TOTAL=总数'}
+  const s={originalRequest:'生成 报告.txt 和 配置.json'}
   const evidence=()=>localEvidence({cwd,steps:[s]},s)
-  const csv=path.join(cwd,'orders.csv')
-  fs.writeFileSync(csv,'品名,数量\r\n苹果,2\r\n苹果,4\r\n香蕉,1')
-  fs.writeFileSync(path.join(cwd,'report.txt'),'苹果=6\n香蕉=1\nTOTAL=7')
-  const ok=evidence()
-  assert.equal(ok.coverage,'checked')
-  assert.equal(ok.checks[0].proof.total,7)
-  fs.writeFileSync(csv,'品名,数量\n苹果,8')
   assert.equal(evidence().coverage,'failed')
-  assert.notEqual(ok.checks[0].proof.inputHash,evidence().checks[0].proof.inputHash)
-  fs.writeFileSync(csv,'品名,数量\n"带,逗号",4')
-  assert.equal(evidence().coverage,'unsupported')
+  fs.writeFileSync(path.join(cwd,'报告.txt'),'ok')
+  fs.writeFileSync(path.join(cwd,'配置.json'),'{bad')
+  assert.equal(evidence().coverage,'failed')
+  fs.writeFileSync(path.join(cwd,'配置.json'),'{"ok":true}')
+  assert.equal(evidence().coverage,'checked')
 })
 test('脱离项目大纲后不污染原文，遇到外部变化拒绝覆盖',t=>{
   const root=fixture(t),file=path.join(root,'PLAN.md')

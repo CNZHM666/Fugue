@@ -129,7 +129,6 @@ export function usageView({
     document.querySelector('.workPlace').textContent = '总览'
     page.replaceChildren()
     entry.removeAttribute('aria-current')
-    document.querySelector('#planDesk').onresources?.()
   }
 
   const canLogin = (r) =>
@@ -1586,7 +1585,10 @@ export function usageView({
       const statsView = el('section', '', 'prefsSection')
       statsView.id = 'prefs-stats'
       statsView.hidden = true
-      main.append(section, statsView)
+      const ledgerView = el('section', '', 'prefsSection')
+      ledgerView.id = 'prefs-ledger'
+      ledgerView.hidden = true
+      main.append(section, statsView, ledgerView)
 
       const back = btn('', close, 'prefsBack usageBack', '返回工作区')
       back.setAttribute('aria-label', '返回工作区')
@@ -1594,22 +1596,149 @@ export function usageView({
       side.append(back, el('h1', '用量与额度'))
 
       const positions = new Map()
-      function selectTab(isStats) {
-        activeTab = isStats ? 'stats' : 'accounts'
-        if (isStats) clearTimeout(expiry)
-        else scheduleExpiry()
-        positions.set(section.hidden, main.scrollTop)
-        section.hidden = isStats
-        statsView.hidden = !isStats
-        const active = isStats ? trendsTab : quotaTab
-        const inactive = isStats ? quotaTab : trendsTab
-        inactive.removeAttribute('aria-current')
-        active.setAttribute('aria-current', 'page')
-        main.scrollTop = positions.get(isStats) || 0
-        if (!isStats) drawAccounts()
+      let ledgerScope = 'project'
+      let ledgerFilter = 'all'
+      const fmtDuration = (ms) => {
+        if (!Number.isFinite(ms) || ms <= 0) return '—'
+        const sec = Math.round(ms / 1000)
+        if (sec < 60) return sec + ' 秒'
+        const min = Math.floor(sec / 60), rem = sec % 60
+        return rem ? `${min} 分 ${rem} 秒` : `${min} 分钟`
+      }
+      const outcomeLabel = {
+        merged: ['直接合并', 'ok'],
+        merged_after_edit: ['修改后合并', 'ok'],
+        completed: ['已完成', 'ok'],
+        completed_after_edit: ['修改后完成', 'ok'],
+        review_ready: ['待验收', 'warn'],
+        undone: ['已撤销', 'muted'],
+        discarded: ['已放弃', 'muted'],
+        failed: ['执行失败', 'bad'],
+        blocked: ['已阻塞', 'bad'],
+        in_progress: ['进行中', 'muted'],
+      }
+      const verifBadgeText = {
+        passed: '🟢 通过',
+        unverified: '🟡 待验证',
+        failed: '🔴 失败',
+        needs_review: '🔵 待复核',
+      }
+      async function drawLedger() {
+        ledgerView.replaceChildren(el('div', '正在加载交付账本…', 'ledgerLoading'))
+        try {
+          const res = await api('delivery-ledger', { root: project, scope: ledgerScope })
+          const entries = Array.isArray(res?.entries) ? res.entries : []
+          const summary = res?.summary || {}
+          const head = el('div', '', 'ledgerHead')
+          head.append(
+            el('div', '', 'ledgerTitleBlock'),
+            el('div', '', 'ledgerScopeBtns'),
+          )
+          head.firstChild.append(
+            el('h2', '任务交付账本'),
+            el('p', '保留全部成功、失败、返工、接力与撤销记录；实测 5h 百分比与参考 API 折算分开呈现，不作为订阅账单。', 'ledgerNote'),
+          )
+          const mkScope = (val, text) => {
+            const b = btn(text, () => { ledgerScope = val; drawLedger() }, 'ledgerPill' + (ledgerScope === val ? ' active' : ''))
+            return b
+          }
+          head.lastChild.append(mkScope('project', '当前项目'), mkScope('all', '全部项目'))
+
+          const kpis = el('div', '', 'ledgerKpis')
+          const firstPassPct = summary.merged ? Math.round((summary.cleanFirstPass / summary.merged) * 100) + '%' : '—'
+          const cards = [
+            ['记录任务数', String(summary.total || 0), `合并 ${summary.merged || 0} · 失败/阻塞 ${(summary.failed || 0) + (summary.blocked || 0)}`],
+            ['一次通过率', firstPassPct, `零返工交付 ${summary.cleanFirstPass || 0} 次`],
+            ['实测 5h 额度消耗', (summary.measured5hPoints || 0) + ' 点', summary.overlapCount ? `另有 ${summary.overlapCount} 单并发未单独计量` : '基于平台返回百分比差值'],
+            ['参考 API 等价估算', '$' + Number(summary.totalApiEstimateUsd || 0).toFixed(2), '按参考公开单价折算，仅供横向对比'],
+          ]
+          for (const [k, v, sub] of cards) {
+            const c = el('div', '', 'ledgerKpiCard')
+            c.append(el('small', k), el('strong', v), el('span', sub))
+            kpis.append(c)
+          }
+
+          const filters = el('div', '', 'ledgerFilters')
+          const filterDefs = [
+            ['all', '全部'],
+            ['merged', '已交付'],
+            ['review_ready', '待验收'],
+            ['problem', '失败与阻塞'],
+            ['dropped', '撤销与放弃'],
+          ]
+          for (const [fid, label] of filterDefs) {
+            filters.append(btn(label, () => { ledgerFilter = fid; drawLedger() }, 'ledgerPill' + (ledgerFilter === fid ? ' active' : '')))
+          }
+
+          const filtered = entries.filter((e) => {
+            if (ledgerFilter === 'all') return true
+            if (ledgerFilter === 'merged') return ['merged', 'merged_after_edit', 'completed', 'completed_after_edit'].includes(e.finalOutcome)
+            if (ledgerFilter === 'review_ready') return e.finalOutcome === 'review_ready'
+            if (ledgerFilter === 'problem') return ['failed', 'blocked'].includes(e.finalOutcome)
+            if (ledgerFilter === 'dropped') return ['undone', 'discarded'].includes(e.finalOutcome)
+            return true
+          })
+
+          const list = el('div', '', 'ledgerList')
+          if (!filtered.length) {
+            list.append(el('div', '当前筛选条件下暂无交付记录。', 'ledgerEmpty'))
+          } else {
+            for (const item of filtered.slice(0, 120)) {
+              const rowEl = el('div', '', 'ledgerRow')
+              const top = el('div', '', 'ledgerRowTop')
+              const titleBtn = btn(item.title, () => {
+                close()
+                openRun?.(item.runId)
+              }, 'ledgerRowTitle')
+              const [outText, outTone] = outcomeLabel[item.finalOutcome] || [item.finalOutcome, 'muted']
+              const outTag = el('span', outText, 'ledgerOutcome ' + outTone)
+              const verTag = el('span', verifBadgeText[item.verificationState] || item.verificationState, 'ledgerVerif')
+              top.append(titleBtn, verTag, outTag)
+
+              const modelText = (item.models || []).map((m) => formatModelName(m.model) || m.agent).join(' → ') || '—'
+              const quotaText = item.quota?.measured?.['5h'] > 0
+                ? `5h −${item.quota.measured['5h']}%` + (item.quota.overlapTurns ? ' (含并发)' : '')
+                : item.quota?.overlapTurns ? '并发重叠未单独计量' : '未测额度'
+              const usdText = Number.isFinite(item.apiEstimateUsd) ? `参考 ~$${item.apiEstimateUsd.toFixed(2)}` : '无单价估算'
+              const metaBits = [
+                modelText,
+                item.relayCount > 0 ? `接力 ${item.relayCount} 次` : '',
+                `执行 ${fmtDuration(item.execMs)}`,
+                item.waitMs > 5000 ? `等待 ${fmtDuration(item.waitMs)}` : '',
+                quotaText,
+                usdText,
+                item.reworkCount > 0 ? `返工 ${item.reworkCount}` : '一次完成',
+                item.filesChanged ? `${item.filesChanged} 文件` : '',
+              ].filter(Boolean)
+              rowEl.append(top, el('div', metaBits.join(' · '), 'ledgerRowMeta'))
+              list.append(rowEl)
+            }
+          }
+          ledgerView.replaceChildren(head, kpis, filters, list)
+        } catch (err) {
+          ledgerView.replaceChildren(el('div', '加载交付账本失败：' + (err?.message || err), 'ledgerEmpty'))
+        }
       }
 
-      const quotaTab = btn('账号管理', () => selectTab(false), 'prefsTab')
+      function selectTab(nextTab) {
+        const target = typeof nextTab === 'boolean' ? (nextTab ? 'stats' : 'accounts') : nextTab
+        positions.set(activeTab, main.scrollTop)
+        activeTab = target
+        if (target === 'accounts') scheduleExpiry()
+        else clearTimeout(expiry)
+        section.hidden = target !== 'accounts'
+        statsView.hidden = target !== 'stats'
+        ledgerView.hidden = target !== 'ledger'
+        for (const [key, tabEl] of [['accounts', quotaTab], ['stats', trendsTab], ['ledger', ledgerTab]]) {
+          if (key === target) tabEl.setAttribute('aria-current', 'page')
+          else tabEl.removeAttribute('aria-current')
+        }
+        main.scrollTop = positions.get(target) || 0
+        if (target === 'accounts') drawAccounts()
+        if (target === 'ledger') drawLedger()
+      }
+
+      const quotaTab = btn('账号管理', () => selectTab('accounts'), 'prefsTab')
       quotaTab.dataset.tab = 'accounts'
       quotaTab.prepend(icon('usage', 17))
       quotaTab.setAttribute('aria-current', 'page')
@@ -1618,7 +1747,7 @@ export function usageView({
       const trendsTab = btn(
         document.documentElement.lang === 'en' ? 'Usage trends' : '使用趋势',
         () => {
-          selectTab(true)
+          selectTab('stats')
           statsController(statsView).resume()
         },
         'prefsTab',
@@ -1627,11 +1756,22 @@ export function usageView({
       trendsTab.prepend(icon('trend', 17))
       side.append(trendsTab)
 
+      const ledgerTab = btn(
+        document.documentElement.lang === 'en' ? 'Delivery ledger' : '交付账本',
+        () => selectTab('ledger'),
+        'prefsTab',
+      )
+      ledgerTab.dataset.tab = 'ledger'
+      ledgerTab.prepend(icon('check', 17))
+      side.append(ledgerTab)
+
       page.append(side, main)
     }
 
     if (activeTab === 'stats') {
       openTrendsFor(options.agent)
+    } else if (activeTab === 'ledger') {
+      page.querySelector('[data-tab="ledger"]')?.click()
     } else {
       drawAccounts()
     }
@@ -1687,7 +1827,7 @@ export function usageView({
     project = root()
     showMore = false
     selectedFamily = options.family || null
-    activeTab = options.tab === 'stats' ? 'stats' : 'accounts'
+    activeTab = options.tab === 'stats' ? 'stats' : options.tab === 'ledger' ? 'ledger' : 'accounts'
     filterQuery = ''
     filterStatus = 'all'
     sortBy = 'default'

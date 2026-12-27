@@ -176,24 +176,6 @@ test('节省模式只向规划器请求任务结构，本地分配实施和复�
   assert.equal(draft.preview.estimatedUncached, null)
 })
 
-test('现有客户端重新分配不再走模型，固定项与手动复核保留', async (t) => {
-  const { call } = fixture(t)
-  const draft = await call(
-    {
-      refine: {
-        steps:
-          '# 标题\n\n- [ ] @codex:standard 修复接口\n- [ ] 回归测试\n\n## 验收\n- 可运行\n调整要求：仅重新分配模型，逐字保留每一步和顺序。',
-        acceptance: '可运行',
-      },
-      review: { token: '@codex:standard' },
-    },
-    () => assert.fail(),
-  )
-  assert.equal(draft.review.token, '@codex:standard')
-  assert.equal(draft.hints[0].token, '@codex:standard')
-  assert.deepEqual(draft.hints[1].needs, [draft.hints[0].taskId])
-})
-
 test('滚动并行：慢任务等待下游信号，下游必须先看到前置合入', async (t) => {
   const { root, db } = fixture(t)
   const git = (...args) => execFileSync('git', args, { cwd: root })

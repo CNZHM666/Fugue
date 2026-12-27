@@ -1241,7 +1241,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    try{
      await api('dispatch-preferences',{patch})
      await sync()
-     document.querySelector('#planDesk')?.onresources?.()
    }catch(error){poolKey='';renderPool(current());restorePreferenceFields(current());report(error)}
    finally{members.inert=custom.inert=list.inert=learning.inert=false}
  }
@@ -1324,7 +1323,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        try{
          await api('learning-control',{root:state.root,group:r.group,value:r.value,action})
          await sync()
-         document.querySelector('#planDesk')?.onresources?.()
          historyList.querySelectorAll('select')[rules.indexOf(r)]?.focus({preventScroll:true})
        }catch(error){report(error)}
        finally{select.disabled=false}
@@ -1415,6 +1413,92 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }catch(e){report(e);refresh()}
  }
  const run=projectSection('execution','shield','权限与执行','Permissions & execution')
+ const checksBox=group(run,'原生检查命令','Native project checks')
+ const checksWrap=el('div','projectChecksPanel')
+ checksBox.append(checksWrap)
+ let checksRoot='', checksLoading=false
+ function renderProjectChecks(data){
+   checksWrap.replaceChildren()
+   const isEn=en()
+   const readOnly=!!data?.readOnly
+   const checks=Array.isArray(data?.checks)?data.checks:[]
+   const suggestions=(Array.isArray(data?.suggestions)?data.suggestions:[])
+     .filter(s=>!checks.some(c=>c.command===s.command))
+   const intro=el('div','projectChecksHint',readOnly
+     ?(isEn?'Check commands can only be edited on the local host. Remote devices may run approved checks.':'检查命令仅允许在本机修改，远程设备只能触发已批准检查。')
+     :(isEn?'Host-approved commands run directly in task worktrees with zero LLM tokens (also triggerable from mobile).':'由本机批准后，可在隔离工作区零 Token 一键复验（支持手机端触发）。'))
+   checksWrap.append(intro)
+   const saveList=async(nextChecks)=>{
+     const rootDir=current()?.root
+     if(!rootDir||readOnly)return
+     try{
+       const saved=await api('project-checks',{root:rootDir,op:'save',checks:nextChecks})
+       renderProjectChecks(saved)
+     }catch(err){report(err)}
+   }
+   if(checks.length){
+     const list=el('div','projectChecksList')
+     for(const item of checks){
+       const line=el('div','projectCheckItem')
+       const sw=el('button','prefsSwitch')
+       sw.type='button'
+       sw.setAttribute('role','switch')
+       sw.setAttribute('aria-checked',String(item.enabled!==false))
+       sw.disabled=readOnly
+       sw.onclick=()=>saveList(checks.map(c=>c.id===item.id?{...c,enabled:c.enabled===false}:c))
+       const info=el('div','projectCheckInfo')
+       info.append(el('strong','',item.name),el('code','',item.command))
+       const del=el('button','plainNoteCancel',isEn?'Remove':'删除')
+       del.type='button'
+       del.disabled=readOnly
+       del.onclick=()=>saveList(checks.filter(c=>c.id!==item.id))
+       line.append(sw,info,del)
+       list.append(line)
+     }
+     checksWrap.append(list)
+   }else{
+     checksWrap.append(el('div','projectChecksEmpty',isEn?'No approved checks yet.':'尚未批准任何检查命令。'))
+   }
+   if(!readOnly&&suggestions.length){
+     const sugRow=el('div','projectChecksSuggest')
+     sugRow.append(el('small','',isEn?'Detected scripts (click to approve):':'检测到项目脚本（点击批准）：'))
+     for(const s of suggestions){
+       const addBtn=el('button','plainNoteCancel',`+ ${s.name} (${s.command})`)
+       addBtn.type='button'
+       addBtn.onclick=()=>saveList([...checks,{name:s.name,command:s.command,enabled:true}])
+       sugRow.append(addBtn)
+     }
+     checksWrap.append(sugRow)
+   }
+   if(!readOnly){
+     const form=el('div','projectChecksAdd')
+     const nameIn=el('input'), cmdIn=el('input')
+     nameIn.placeholder=isEn?'Check name (e.g. Unit tests)':'名称（如：单元测试）'
+     cmdIn.placeholder=isEn?'Command (e.g. npm test)':'命令（如：npm test）'
+     const addBtn=el('button','plainNoteSave',isEn?'Approve & add':'批准添加')
+     addBtn.type='button'
+     addBtn.onclick=()=>{
+       const cmd=cmdIn.value.trim()
+       if(!cmd)return report(isEn?'Please enter a command':'请输入检查命令')
+       saveList([...checks,{name:nameIn.value.trim()||cmd,command:cmd,enabled:true}])
+     }
+     form.append(nameIn,cmdIn,addBtn)
+     checksWrap.append(form)
+   }
+ }
+ async function refreshProjectChecks(force=false){
+   const rootDir=current()?.root
+   if(!rootDir||checksLoading||(!force&&checksRoot===rootDir))return
+   checksLoading=true
+   try{
+     const data=await api('project-checks',{root:rootDir})
+     if(current()?.root===rootDir){
+       checksRoot=rootDir
+       renderProjectChecks(data)
+     }
+   }catch{}
+   finally{checksLoading=false}
+ }
  const storage=select('planStorage',[['project','同步 PLAN.md','Sync PLAN.md'],['local','仅本地','Local only']])
  row(run,'任务记录','Task records',storage,'仅本地时保存在 .agent-runs，保留原文件。切回同步将写入当前任务列表。','Local mode keeps the original file. Switching back writes the current task list.')
  storage.onchange=async()=>{
@@ -1803,6 +1887,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    enter.value=currentSendMode()
    page.setAttribute('aria-label',en()?'Settings':'设置')
    drawKeys()
+   refreshProjectChecks(false)
  }
  let previous
  function show(open){

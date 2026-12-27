@@ -36,7 +36,7 @@ const dark=()=>nativeTheme.themeSource==='system'?nativeTheme.shouldUseDarkColor
 const images=new Map()
 
 function brand(){
-  const name=dark()?'fugue-dark':'fugue-light'
+  const name=dark()?'fugue-dark':'fugue'
   if(images.has(name))return images.get(name)
   const file=ext=>path.join(__dirname,name+'.'+ext)
   const png=nativeImage.createFromBuffer(fs.readFileSync(file('png')))

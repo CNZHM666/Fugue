@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {readContract,contractSnapshot,boundaryFocus,reviewNavigation,testSources} from '../lib/contract-context.mjs'
+import {readContract,contractSnapshot,reviewNavigation,testSources} from '../lib/contract-context.mjs'
 import {dispatchPrompt,captureHandoff} from '../lib/handoff.mjs'
 import {correction,waveCheckPassed} from '../lib/adaptive.mjs'
 import {workspaceTree} from '../lib/git.mjs'
@@ -91,16 +91,11 @@ test('单步计划省略文档名时沿用目标的明确指示，独立分工�
   run.index=0
   const built=dispatchPrompt(run,step,[])
   assert.equal(built.metrics.contractFile,'contract.md')
-  assert.equal(built.metrics.boundaryFocus,false)
   run.steps.splice(1,0,{goal:step.goal})
   assert.equal(readContract(run,step),undefined)
 })
 
-test('复核定位独立于用例名和通过记录，退役旧 JS 原型特化提示',t=>{
-  const {step}=setup(t)
-  const spec={content:'函数接收普通记录数组，需要稳定排序'}
-  assert.equal(boundaryFocus(step,spec),'')
-  assert.equal(boundaryFocus({...step,review:true},spec,{}),'')
+test('复核定位独立于用例名和通过记录',()=>{
   assert.equal(reviewNavigation({mode:'full'}),'')
   assert.match(reviewNavigation({mode:'indexed'}),/索引行号/)
 })

@@ -12,7 +12,6 @@ import {
   saveChatRecord,
   chatReferenceBlock,
   getChat,
-  importChat,
   followChat,
 } from '../lib/chats.mjs'
 import { projectRules, guidance } from '../lib/guidance.mjs'
@@ -124,8 +123,7 @@ test('Phase 2: saveChatRecord 零污染归档、sessionBrief 结构化提炼、f
   assert.match(ref.block, /外部 Agent 会话承接/)
   assert.match(ref.block, /\.agent-runs\/chats\//)
 
-  const importedId = importChat(dir, chat, true)
-  followChat(dir, importedId, '@codex:gpt-6.2-sol~medium', '按上述结论完成流式导出', false)
+  followChat(dir, stagedId, '@codex:gpt-6.2-sol~medium', '按上述结论完成流式导出', false)
   const planAfter = readPlan(dir).text
   assert.match(planAfter, /- @codex:gpt-6\.2-sol~medium 按上述结论完成流式导出/)
 })
@@ -533,13 +531,6 @@ test('0.0.98: 零 Markdown 个人偏好与项目约定、纠偏习惯提炼、�
     assert.equal(codexUi.followups, 2)
     assert.equal(codexUi.discarded, 1)
 
-    recordRoutingOverride(
-      { fromAgent: 'codex', fromModel: 'gpt-6.2-sol', toAgent: 'claude', toModel: 'claude-sonnet-4-6', domain: 'ui', time: now },
-      fakeHome,
-    )
-    const overrides = readRoutingOverrides(fakeHome)
-    assert.equal(overrides.length, 1)
-
     const resources = [
       {
         agent: 'codex',
@@ -554,7 +545,6 @@ test('0.0.98: 零 Markdown 个人偏好与项目约定、纠偏习惯提炼、�
           [JSON.stringify(['codex', 'gpt-6.2-sol', 'ui'])]: codexUi,
         },
         modelStrengths: prefs.modelStrengths,
-        overrides,
       },
       {
         agent: 'claude',
@@ -564,7 +554,6 @@ test('0.0.98: 零 Markdown 个人偏好与项目约定、纠偏习惯提炼、�
         quota: { remaining: 80, at: now },
         stats: {},
         modelStrengths: prefs.modelStrengths,
-        overrides,
       },
     ]
 
@@ -589,7 +578,7 @@ test('0.0.98: 零 Markdown 个人偏好与项目约定、纠偏习惯提炼、�
     assert.equal(claudeRow.note, '复杂界面视觉优先')
 
     // buildModelProfiles exposes white-box manual / learned / prior status
-    const profiles = buildModelProfiles(resources, prefs, overrides, now)
+    const profiles = buildModelProfiles(resources, prefs, now)
     const claudeProf = profiles.find((p) => p.model === 'claude-sonnet-4-6')
     const codexProf = profiles.find((p) => p.model === 'gpt-6.2-sol')
     assert.equal(claudeProf.hasManual, true)

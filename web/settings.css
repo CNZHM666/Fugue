@@ -22,7 +22,6 @@
 }
 #shell{--sidebar-bg:light-dark(#f1eee8,#141518);--soft-line:light-dark(#e7e0d5,#34363a)}
 :root[data-density=compact] #outline .row{min-height:30px;padding-block:0}
-:root[data-density=compact] #planDesk .goalList .goalItem:not(.criterion){padding-block:10px}
 :root[data-density=compact] #projectList button{min-height:28px;padding-block:3px}
 :root[data-motion=reduce] *, :root[data-motion=reduce] *::before,:root[data-motion=reduce] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
@@ -380,6 +379,36 @@ body button .ui-back{flex:none;stroke-width:1.9}
   .remoteQrBox{align-self:center}
   .remoteActions{width:100%;justify-content:flex-end}
   #preferences .remotePanel .remoteActions button:is(.plainNoteCancel,.plainNoteSave){min-height:40px;line-height:40px}
+}
+.projectChecksPanel{display:flex;flex-direction:column;gap:10px;padding:10px 0 14px}
+.projectChecksHint,.projectChecksEmpty{font:400 12.5px/18px var(--sans);color:var(--muted)}
+.projectChecksList{display:flex;flex-direction:column;gap:8px}
+.projectCheckItem{
+  display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;
+  border:1px solid var(--soft-line);background:var(--paper)
+}
+.projectCheckInfo{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.projectCheckInfo strong{font:550 13px/18px var(--sans);color:var(--ink)}
+.projectCheckInfo code{font:400 12px/16px var(--mono);color:var(--muted);word-break:break-all}
+.projectChecksSuggest{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.projectChecksSuggest small{font:400 12px/18px var(--sans);color:var(--muted);margin-right:4px}
+.projectChecksAdd{display:grid;grid-template-columns:160px minmax(180px,1fr) auto;gap:8px;align-items:center}
+.projectChecksAdd input{
+  height:34px;padding:0 10px;border-radius:9px;border:1px solid var(--soft-line);
+  background:var(--surface);color:var(--ink);font:400 13px/34px var(--sans)
+}
+.projectChecksPanel button.plainNoteSave{
+  width:auto;height:34px;padding:0 16px;border:0;border-radius:999px;
+  background:var(--action-bg);color:#fff;font:500 13px/34px var(--sans);cursor:pointer;white-space:nowrap
+}
+.projectChecksPanel button.plainNoteSave:hover:not(:disabled){background:var(--action-hover)}
+.projectChecksPanel button.plainNoteCancel{
+  width:auto;min-height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--soft-line);
+  background:var(--soft);color:var(--ink);font:500 12.5px/28px var(--sans);cursor:pointer;white-space:nowrap
+}
+.projectChecksPanel button.plainNoteCancel:hover:not(:disabled){background:var(--line)}
+@media(max-width:640px){
+  .projectChecksAdd{grid-template-columns:1fr}
 }
 
 

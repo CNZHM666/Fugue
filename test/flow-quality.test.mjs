@@ -44,30 +44,23 @@ test('权限拒绝和漏交不记为成功，保留已发生的额度记录',()=
     }
   }
 })
-test('多文件验收核对同源 JSON 键和值，给复核者提供当前版本证据',t=>{
+test('多文件验收校验通用 JSON 语法，并抑制复核提示中的旧版本非测试命令',t=>{
   const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'fugue-cross-'))
   t.after(()=>fs.rmSync(cwd,{recursive:true,force:true}))
   const step={goal:'g',node:{title:request},modern:true},review={goal:'g',modern:true,review:true,node:{title:'复核'},prompt:'独立只读复核'}
   const run={cwd,steps:[step,review],index:1,snapshots:[{index:0,tree:'old',activities:[{kind:'命令',status:'failed',label:'generate-old-command'}]}]}
   const write=(name,v)=>fs.writeFileSync(path.join(cwd,name),v)
-  write('orders.csv','item,amount\npear,3\napple,2\npear,4\napple,1\n')
-  write('report.txt','apple=3\npear=7\nTOTAL=10\n')
-  for(const bad of ['{}','{"apple":3,"pear":8}','{"apple":3,"pear":7,"TOTAL":10}','{"apple":"3","pear":7}','[]','{']){
-    write('汇总.json',bad)
-    assert.equal(localEvidence(run,step).coverage,'failed',bad)
-  }
+  write('report.txt','ok\n')
+  write('汇总.json','{broken')
+  assert.equal(localEvidence(run,step).coverage,'failed')
   write('汇总.json','{"pear":7,"apple":3}')
   const ev=localEvidence(run,step)
   assert.equal(ev.coverage,'checked')
-  assert.deepEqual(ev.checks[0].proof.mapping,{apple:3,pear:7})
+  assert.equal(ev.checks.some(c=>c.label==='汇总.json JSON 格式'&&c.ok),true)
   run.localEvidence={...ev,tree:'new'}
   const prompt=dispatchPrompt(run,review,[],{reviewTree:'new',diff:'current change',head:'base',files:[]},'').prompt
-  assert.match(prompt,/mappingHash/)
   assert.match(prompt,/旧版本非测试命令/)
   assert.doesNotMatch(prompt,/generate-old-command/)
-  run.steps[0].node.title=request.split('，JSON')[0]
-  write('汇总.json','{"notAnOrder":1}')
-  assert.equal(localEvidence(run,step).checks.some(c=>c.label.includes('品名与合计')),false)
 })
 
 import {simpleAnalysis} from '../lib/intent.mjs'
@@ -78,13 +71,12 @@ import {costHistory} from '../lib/quota-cost.mjs'
 import {checkConflict,currentChecks} from '../lib/handoff.mjs'
 import {lowCostTestModel} from '../lib/agents.mjs'
 
-test('只读直达不吞掉规划、独立复核或执行请求，单源多输出可以本地成稿',()=>{
+test('只读直达不吞掉规划、独立复核或执行请求',()=>{
   for(const text of ['先分析一下报表，别生成任何文件','只读分析项目结构','帮我看看有哪些问题'])assert.ok(simpleAnalysis(text),text)
   for(const text of ['只读分析并给出编排草稿','只读分析后独立复核','请按方案执行 P0','先分析再修改报表'])assert.equal(simpleAnalysis(text),false,text)
   assert.equal(readIntent('实现 stock.mjs 中的 stock(events)，不改测试文件。',false,true),false)
   assert.equal(readIntent('只读分析 stock.mjs，不改测试文件。'),true)
   assert.equal(readIntent('实现 stock.mjs，不改代码。'),true)
-  assert.equal(localDraft({title:request}).steps.length,1)
   assert.equal(describe(request).level,'low')
   assert.notEqual(describe('读取 a.csv 和 b.csv 跨表汇总成 c.txt').level,'low')
   assert.equal(lowCostTestModel('gpt-6-luna','medium'),false)

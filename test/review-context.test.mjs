@@ -117,18 +117,20 @@ test('测试删改、跳过、未知输出、过期、风险、严格审计与�
   }
 })
 
-test('仅单一文件精确替换有本地证据时才免除可选的自动复核',()=>{
-  const work={goal:'g',node:{title:'修改文案'},goalTitle:'在 note.md 中把“草稿”改为“定稿”'}
+test('仅当最终版本真实测试全部通过且非高危时才免除可选的自动复核',()=>{
+  const work={goal:'g',node:{title:'实现工具函数并测试'},goalTitle:'更新 util.mjs 并运行 node --test util.test.mjs'}
   const review={modern:true,review:true,goal:'g',node:{meta:{review_policy:'adaptive',planned:'ai'}}}
-  const local={tree:'v',coverage:'checked',checks:[{label:'note.md 指定文本',ok:true}]}
-  const snapshot={reviewTree:'v',files:['note.md'],diff:'@@ -1,1 +1,1 @@\n-草稿内容\n+定稿内容\n'}
-  const run={auto:true,steps:[work,review],localEvidence:local,snapshots:[{index:0,tree:'v',exitCode:0,outcome:'ok'}]}
+  const snapshot={reviewTree:'v',files:['util.mjs','util.test.mjs'],diff:'@@ -1,1 +1,1 @@\n-old\n+new\n'}
+  const passAct={kind:'命令',status:'done',exitCode:0,label:'node --test util.test.mjs'}
+  const turn={index:0,tree:'v',exitCode:0,outcome:'ok',activities:[{kind:'文件变更',status:'done',label:'util.mjs'},passAct]}
+  const run={auto:true,steps:[work,review],snapshots:[turn]}
   const proof=()=>localReviewProof(run,work,review,snapshot)
   assert.equal(proof().tree,'v')
-  for(const [obj,key,val] of [[work,'criteria',['独立复核']],[work,'goalTitle',work.goalTitle+'，同时修改其他内容'],
+  for(const [obj,key,val] of [[work,'criteria',['独立复核']],[work,'goalTitle','修改数据库迁移与鉴权'],
     [review.node.meta,'planned','manual'],[review,'routing',{mode:'quality'}],[run,'fullAccess',true],
-    [snapshot,'reviewTree','different'],[snapshot,'files',['note.md','code.js']],[snapshot,'diff',snapshot.diff+'+无关改动\n'],
-    [local,'checks',[]],[local,'issues',['失败']],[run,'retries',1]]){
+    [snapshot,'reviewTree','different'],[turn,'activities',[passAct,{kind:'文件变更',status:'done',label:'util.mjs'}]],
+    [turn,'activities',[{kind:'命令',status:'failed',exitCode:1,label:'node --test util.test.mjs'}]],
+    [run,'retries',1]]){
     const prev=obj[key]
     obj[key]=val
     assert.equal(proof(),undefined,key)
@@ -152,27 +154,30 @@ test('针对明确失败项压缩自动生成的清单，保留约束、测试�
   assert.equal(repairChecklist(step,prompt),prompt)
 })
 
-for(const explicit of [false,true])test('普通目录端到端验证'+(explicit?'用户指定复核':'可选本地核对'),async t=>{
+for(const explicit of [false,true])test('普通目录端到端验证'+(explicit?'用户指定复核':'测试通过后免除可选复核'),async t=>{
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'fugue-proof-')))
   t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:4}))
   fs.writeFileSync(path.join(root,'PLAN.md'),'# Test\n')
-  fs.writeFileSync(path.join(root,'note.md'),'草稿内容\n')
+  fs.writeFileSync(path.join(root,'util.mjs'),'export const v = 1\n')
   const file=path.join(root,'.agent-runs','worker.cjs')
   fs.mkdirSync(path.dirname(file))
   fs.writeFileSync(file,[
     "const fs=require('node:fs'),prompt=fs.readFileSync(0,'utf8')",
     "const review=prompt.includes('VERDICT:')",
-    "if(!review)fs.writeFileSync('note.md','定稿内容\\n')",
+    "if(!review){",
+    "  fs.writeFileSync('util.mjs','export const v = 2\\n')",
+    "  console.log(JSON.stringify({type:'item.completed',item:{type:'command_execution',command:'node --test util.test.mjs',aggregated_output:'ok 1',exit_code:0,status:'completed'}}))",
+    "}",
     "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:review?'VERDICT: PASS':'完成'}}))"
   ].join('\n'))
   const engine=new Engine(root,()=>{},{codex:{command:process.execPath,protocol:'codex',transport:'exec',args:[file],models:['mini','second']}})
   engine.folder=true
   engine.scheduler=new Scheduler(engine,()=>({mode:'balanced',pool:[]}),()=>{},()=>({}))
   engine.scheduler.refresh=async()=>{}
-  const title='在 note.md 中把“草稿”改为“定稿”'+(explicit?'，独立复核':'')
+  const title='更新 util.mjs 并运行 node --test util.test.mjs'+(explicit?'，独立复核':'')
   const goal=await workflow(engine,{op:'goal',revision:readPlan(root).revision,title,mode:'balanced',smart:true,
     assignment:'@codex',pool:['codex'],steps:[{title,assignment:'@codex:mini'}],
-    review:{token:'@codex:second',reason:'可选检查',level:'low'},acceptance:['核对指定文本']})
+    review:{token:'@codex:second',reason:'可选检查',level:'low'},acceptance:['运行测试通过']})
   const run=engine.start(null,goal.revision,{auto:true,selection:[goal.line]})
   const end=Date.now()+20000
   while(['starting','running'].includes(run.status)&&Date.now()<end)await wait(50)

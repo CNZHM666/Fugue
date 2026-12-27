@@ -38,7 +38,6 @@ test('实现、同名测试和明确命令在本地合并，保存原始要求�
   assert.match(s.routing.reason,/省去模型规划/)
   assert.equal(s.node.meta.focused,'1')
   assert.equal(s.prompt.split(title).length,2)
-  assert.match(s.prompt,/空串.*首尾空白.*小数和越界整数.*输入不变/)
   assert.equal(localEvidence({cwd:e.root,steps:[s]},s).issues.length,2)
 })
 test('仅合并明确配对的本地任务，保留显式规划、风险、人工要求及依赖',()=>{
