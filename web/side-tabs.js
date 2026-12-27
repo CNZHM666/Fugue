@@ -1,8 +1,8 @@
 import {webAddress} from './workbench-data.js'
 import {icon,iconButton,sideEmpty,previewBounds,previewBlocked,actionMenu} from './ui.js'
 
-const labels={preferences:'项目设置',pages:'打开页面',files:'文件',git:'Git',summary:'摘要',terminal:'终端',preview:'页面',review:'审阅',new:'新标签页',url:'网页'}
-const icons={preferences:'outline',pages:'globe',files:'project',git:'branch',summary:'summary',terminal:'terminal',preview:'globe',review:'eye',new:'document',url:'globe'}
+const labels={preferences:'项目设置',pages:'打开页面',files:'文件',git:'Git',summary:'产物',terminal:'终端',preview:'页面',review:'审阅',new:'新标签页',url:'网页'}
+const icons={preferences:'outline',pages:'globe',files:'project',git:'branch',summary:'artifact',terminal:'terminal',preview:'globe',review:'eye',new:'document',url:'globe'}
 
 export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,report,exitDockFull,closePreview,data,addWebsite}){
   const aside=document.querySelector('#auxAside')
@@ -192,7 +192,7 @@ export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,
         links.append(b)
       }
       box.append(picker)
-    }else if(!pages)for(const type of ['files','git','summary','preview','terminal','review','preferences']){
+    }else if(!pages)for(const type of ['files','git','summary','preview','terminal','review']){
       if(type==='terminal'&&!window.fugueDesktop?.projectShell)continue
       const b=btn('',()=>show(type==='preview'?'pages':type,true),'',labels[type])
       b.dataset.openTab=type

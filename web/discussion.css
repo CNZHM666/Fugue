@@ -135,7 +135,7 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
   display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;min-width:30px;
   border:0;background:transparent;box-shadow:none;color:var(--muted);border-radius:8px;padding:0
 }
-.workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle):is(:hover,[aria-expanded=true]){background:var(--tint);color:var(--ink)}
+.workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle):is(:hover,[aria-expanded=true]){background:light-dark(#e9e3d9,#3a3c43);color:var(--ink)}
 .workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle) svg{width:18px;height:18px}
 .taskSignal:not([hidden]){position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
 #summaryPanel #sideTaskPane{padding:7px 12px 20px;overflow:auto;min-height:0}

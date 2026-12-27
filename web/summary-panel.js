@@ -18,7 +18,7 @@ export function summaryPanel(options){
   const taskId=()=>sourceContext()?.id||null
   const projectView=()=>!taskId()
   const sources=summarySources({...options,projectView})
-  body?.append(outputs,sources.related,sources.section)
+  body?.append(outputs)
   if(panel)enableResize(panel,true)
   let key,stamp,revision=0,expanded=false,projectFiles=[],artifacts=[],available
   function close(){
@@ -57,7 +57,7 @@ export function summaryPanel(options){
   function draw(){
     const ctx=sourceContext(),r=ctx?.run,task=taskId(),global=projectView()
     const title=el('div','','summaryHead')
-    title.append(el('span','输出内容'))
+    title.append(el('span','交付产物'))
     outputs.replaceChildren(title)
     const rows=[]
     function row(name,glyph,hint,open,pinned){
@@ -97,7 +97,7 @@ export function summaryPanel(options){
       row(path,page?'globe':'document',hint,missing?null:()=>page?openPage(path,global):openFile(path,task),pinned)
     }
     outputs.append(...rows.slice(0,expanded?rows.length:5))
-    if(!rows.length)outputs.append(sideEmpty('document','暂无输出内容'))
+    if(!rows.length)outputs.append(sideEmpty('artifact','暂无产物'))
     if(rows.length>5)outputs.append(btn(expanded?'收起':'查看全部 '+rows.length+' 项',()=>{expanded=!expanded;draw()},'summaryMore'))
   }
   function sync(force=false){

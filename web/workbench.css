@@ -277,6 +277,7 @@ dialog:has(.projectCreator){width:min(490px,calc(100vw - 32px))}
     grid-template-columns:minmax(0,1fr) clamp(320px,var(--summary-width,340px),calc(100% - 380px))
   }
   #auxAside #compactSummary{display:none}
+  #auxAside:not(.reviewExpanded) #close{display:none}
 }
 #summaryPanel.floating:not([hidden]){position:fixed;top:53px;right:var(--brief-right,10px);width:min(358px,var(--brief-max,360px));max-height:min(78dvh,660px);height:auto;border-radius:17px;border:1px solid var(--soft-line);box-shadow:0 6px 28px #16100f18,0 1px 3px #16100f07;z-index:15}
 @media(max-width:979px){

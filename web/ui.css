@@ -1143,8 +1143,8 @@ aside.reading #panel {
 #fileTree .treeFile:not(:hover):not(:focus-within) .treeAdd {width:0;padding:0;overflow:hidden}
 #indexMenu:not(:popover-open) {display:none}
 
-#toolsToggle,#toolsClose {display:grid;place-items:center;width:31px;height:31px;padding:0;border:none;border-radius:9px;background:none;color:var(--muted);box-shadow:none}
-#toolsToggle:is(:hover,[aria-expanded=true]),#toolsClose:hover {background:var(--tint);color:var(--ink)}
+#toolsToggle,#toolsClose {display:grid;place-items:center;width:31px;height:31px;padding:0;border:none;border-radius:8px;background:none;color:var(--muted);box-shadow:none}
+#toolsToggle:is(:hover,[aria-expanded=true]),#toolsClose:hover {background:light-dark(#e9e3d9,#3a3c43);color:var(--ink)}
 #fileTree .treeTools,#chatPane .filterBox {display:flex;align-items:center;gap:8px;background:var(--surface);padding:5px 9px;border-radius:10px;border:1px solid var(--line);margin:0 0 10px;position:sticky;top:0;z-index:1}
 #fileTree .treeTools:focus-within,#chatPane .filterBox:focus-within {border-color:var(--accent)}
 #fileTree .treeTools input,#chatPane .filterBox input {font:400 13px/22px var(--sans);background:none;padding:0 2px;min-width:0;flex:1;border:none;outline:0;box-shadow:none;height:27px}
@@ -1154,7 +1154,7 @@ aside.reading #panel {
 .sidebarFoot {display:flex;align-items:center;padding:12px 0 0;gap:4px;position:relative}
 #usageEntry {flex:1;padding:6px 10px;font:400 13px/22px var(--sans)}
 #settingsToggle {display:grid;place-items:center;border:0;box-shadow:none;padding:8px;border-radius:8px;background:none;color:var(--muted)}
-#settingsToggle:is(:hover,[aria-expanded=true]) {background:var(--tint);color:var(--ink)}
+#settingsToggle:is(:hover,[aria-expanded=true]) {background:light-dark(#e9e3d9,#3a3c43);color:var(--ink)}
 body:has(#usagePage:not([hidden])) :is(#shell,aside) { visibility: hidden; }
 #usagePage:not([hidden]) {
   position: fixed; inset: 0; z-index: 10;
