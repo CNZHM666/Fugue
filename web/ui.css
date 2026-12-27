@@ -6466,11 +6466,91 @@ html[data-desktop="win32"] .workHeader{
   }
 }
 html[data-desktop="win32"] :is(#preferences,#usagePage):not([hidden])::after{
-  content:"";position:fixed;top:0;left:0;right:var(--win-controls-w);height:48px;
+  content:"";position:fixed;top:0;left:clamp(210px,21vw,260px);right:var(--win-controls-w);height:48px;
   -webkit-app-region:drag;pointer-events:none;z-index:20
+}
+@media (max-width: 700px){
+  html[data-desktop="win32"] :is(#preferences,#usagePage):not([hidden])::after{display:none}
+}
+html[data-desktop] :is(#preferences,#usagePage) .prefsSide :is(.prefsBack,.prefsTab){
+  -webkit-app-region:no-drag;position:relative;z-index:25
 }
 html[data-desktop="win32"] :is(#preferences,#usagePage) .prefsMain{
   padding-top:56px
 }
 html[data-desktop="darwin"] #sidebar .sidebarBrand{padding-left:76px}
 html[data-desktop="darwin"] #shell.sidebarClosed .workHeader{padding-left:78px}
+
+/* ==========================================================================
+   Single-Focus Project Header + Auto Live-Tasks Capsule + Sidebar Hints
+   ========================================================================== */
+.workFocusBar{
+  display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:min(520px,46vw);
+  height:32px;padding:0 8px;border-radius:9px;color:var(--ink);
+  font:550 13.5px/20px var(--sans);-webkit-app-region:no-drag
+}
+.workFocusBar.taskFocus .workTabDot{flex:none}
+.workFocusBar .workFocusLabel{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+.workFocusBar.settingsFocus{gap:6px;padding-left:2px}
+.workFocusBack{
+  display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px 0 7px;
+  border:1px solid var(--soft-line);border-radius:8px;background:var(--surface);
+  color:var(--ink);font:500 12.5px/18px var(--sans);cursor:pointer;box-shadow:none
+}
+.workFocusBack:hover{background:var(--soft);border-color:var(--line)}
+.workFocusSep{color:var(--muted);opacity:.6;font-size:12px}
+.workFocusSettingsTitle{font:600 13.5px/20px var(--sans);color:var(--ink)}
+
+.liveTasksWrap{display:inline-flex;align-items:center;flex:none;margin-left:2px;-webkit-app-region:no-drag}
+.liveTasksWrap[hidden]{display:none}
+.liveTasksBtn{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+  border-radius:999px;border:1px solid var(--soft-line);background:var(--surface);
+  color:var(--ink);font:500 12px/18px var(--sans);cursor:pointer;box-shadow:none;
+  white-space:nowrap;transition:background-color .12s ease,border-color .12s ease
+}
+.liveTasksBtn:hover,.liveTasksBtn[aria-expanded=true]{background:var(--soft);border-color:var(--line)}
+.liveTasksBtn[data-state=review]{
+  background:light-dark(#fdf4e7,#342819);border-color:light-dark(#f0d4ad,#554022);
+  color:light-dark(#a46214,#f2ba66)
+}
+.liveTasksBtn[data-state=running]{
+  background:light-dark(#eaf6ee,#1a3126);border-color:light-dark(#c7e6d4,#284f3c);
+  color:light-dark(#226d47,#7bd5a3)
+}
+.liveTasksMenu{
+  position:fixed;inset:auto;margin:0;width:min(320px,calc(100vw - 24px));max-height:360px;
+  overflow:auto;padding:6px;border-radius:14px;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink);box-shadow:var(--popup-shadow)
+}
+.liveTasksHead{
+  padding:5px 9px 6px;font:600 11.5px/16px var(--sans);color:var(--muted)
+}
+.liveTaskOption{
+  display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 9px;
+  border:0;border-radius:9px;background:transparent;color:var(--ink);text-align:left;
+  font:450 13px/19px var(--sans);cursor:pointer;box-shadow:none
+}
+.liveTaskOption:hover{background:var(--soft)}
+.liveTaskTitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.liveTaskHint{flex:none;font:500 11px/16px var(--sans);color:var(--muted)}
+
+#projectList .recentTask .recentHint{
+  margin-left:auto;flex:none;padding:1px 6px;border-radius:999px;
+  font:500 10.5px/15px var(--sans);color:var(--muted);background:var(--soft);white-space:nowrap
+}
+#projectList .recentTask[data-status=running] .recentHint,
+#projectList .recentTask[data-status=starting] .recentHint{
+  background:light-dark(#eaf6ee,#1a3126);color:light-dark(#226d47,#7bd5a3)
+}
+#projectList .recentTask[data-status=needs_approval] .recentHint,
+#projectList .recentTask[data-status=review_ready] .recentHint,
+#projectList .recentTask[data-status=waiting] .recentHint{
+  background:light-dark(#fdf4e7,#342819);color:light-dark(#a46214,#f2ba66)
+}
+#projectList .recentTask[data-status=failed] .recentHint,
+#projectList .recentTask[data-status=blocked] .recentHint{
+  background:light-dark(#fdeceb,#371e1c);color:light-dark(#b93927,#ff8c7a)
+}

@@ -15,7 +15,7 @@ import {
   formatComboParts,
 } from './shortcuts.js'
 
-export function settingsPage({api,sync,report,current,icon,updateSend,playChime,getActiveAgent,getDirect,toggleDirect,openProjectSettings,resetProject}){
+export function settingsPage({api,sync,report,current,icon,updateSend,playChime,getActiveAgent,getDirect,toggleDirect,openProjectSettings,openLegacyManager,resetProject}){
  const $=s=>document.querySelector(s)
  const page=$('#preferences'),root=document.documentElement
  const el=(tag,cls,text)=>{
@@ -68,7 +68,8 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    return section
  }
  const general=tab('general','settings','常规','General','全局','Global')
- const routing=tab('routing','sparkle','调度与模型','Routing & models','全局默认','Global defaults')
+ const routing=tab('routing','sparkle','调度与额度','Routing & quota','全局默认','Global defaults')
+ const remoteTab=tab('remote','bell','远程与通知','Remote & alerts','全局','Global')
  const project=el('section','prefsSection')
  project.id='prefs-project'
  $('#projectSettings').append(project)
@@ -133,12 +134,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  look.append(themes)
  const language=select('language',[['zh-CN','简体中文','简体中文'],['en','English','English']])
  row(look,'界面语言','Language',language)
- const habits=group(general,'使用习惯','Preferences')
- const density=select('density',[['regular','标准','Standard'],['compact','紧凑','Compact']])
- row(habits,'任务列表间距','Task list spacing',density)
  const motion=select('motion',[['system','跟随系统','System'],['reduce','减少动态效果','Reduce motion']])
- row(habits,'动画效果','Animations',motion)
- for(const input of [language,density,motion])input.onchange=()=>appearance(input.id,input.value)
+ row(look,'动画效果','Animations',motion)
+ for(const input of [language,motion])input.onchange=()=>appearance(input.id,input.value)
 
  // Shared Dots-style plain-text note card helper (used by Personal instructions & Project instructions)
  function buildPlainNoteCard(host,{textValue,maxLen,placeholder,placeholderEn,helper,helperEn,disabled,onSave}){
@@ -231,7 +229,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }
  }
  const remotePanel=el('div','remotePanel')
- group(general,'远程与推送','Remote access & notifications').append(remotePanel)
+ group(remoteTab,'远程与推送','Remote access & notifications').append(remotePanel)
  let remoteData=null, remoteLang='', pairTimer=null
  function shortDeviceLabel(ua,t){
    const s=String(ua||'').trim()
@@ -609,7 +607,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    remoteData=await api('remote-settings')
    renderRemote(remoteData)
  }
- const alerts=group(general,'任务完成提醒','Completion notifications')
+ const alerts=group(remoteTab,'任务完成提醒','Completion notifications')
  const notifyMode=select('notifyMode',[
    ['background','仅切出后台时提醒（推荐）','Only when unfocused (Recommended)'],
    ['always','始终提醒','Always notify'],
@@ -688,16 +686,16 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    parent.append(box)
    return box
  }
- const globalStrategyGroup=group(routing,'调度策略','Routing')
+ const globalStrategyGroup=group(routing,'调度与接力','Routing & relay')
  const userPrefsGroup=fold(general,'个人说明','Personal instructions')
  const userPrefsHost=el('div','plainNoteHost')
  userPrefsGroup.append(userPrefsHost)
- habits.after(userPrefsGroup)
+ look.after(userPrefsGroup)
  const modelStrengthHost=group(routing,'模型偏好','Model preferences')
- const learning=fold(routing,'智能学习','Learning')
- learning.id='routingLearning'
  const globalAdvanced=fold(routing,'高级调度','Advanced routing')
  const globalContextGroup=globalAdvanced
+ const learning=fold(routing,'智能学习','Learning')
+ learning.id='routingLearning'
  let modelStrengthKey='',provider='',selectedModel='',providerScroll=0
  const fetching=new Set(), attempts=new Map()
  const notes=new Map()
@@ -1108,7 +1106,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      if(notesRoot!==state?.root){
        planningAccess.open=false
        pool.open=false
-       for(const panel of [models,run,environment,manage])panel.open=false
+       for(const panel of [models,run,manage])panel.open=false
        projConvGroup.open=true
        ruleList.replaceChildren()
      }
@@ -1160,12 +1158,10 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    b.id=id
    return b
  }
- const agent=el('button')
- agent.id='projectAgent'
  const projectPlanner=action('projectPlanner','选择模型','Choose model')
  row(models,'主 Agent','Main agent',projectPlanner,'可查阅当前项目源码、直接回答，或为自己和其他模型安排任务。','Can inspect the current project, answer questions, and assign tasks to itself or other models.')
  const linkMode=select('accountInheritance',[['follow','优先主 Agent 账号','Prefer main agent account'],['locked','锁定主 Agent 账号','Lock main agent account'],['pool','项目授权池','Project pool']])
- row(models,'智能分工范围','Automatic routing',linkMode,'优先模式允许限额时换号。锁定后本项目不自动换号，手动指定的分工仍有效。','Preferred accounts can relay on quota limits. Locking disables automatic account switches for this project. Explicit assignments remain valid.')
+ row(models,'账号与接力范围','Account & relay scope',linkMode,'优先模式允许限额时换号。锁定后本项目不自动换号，手动指定的分工仍有效。','Preferred accounts can relay on quota limits. Locking disables automatic account switches for this project. Explicit assignments remain valid.')
  linkMode.onchange=async()=>{
    const state=current(),planner=state.scheduling.planner||'',id=planner.slice(1).split(':')[0]
    const follow=linkMode.value!=='pool'
@@ -1175,7 +1171,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      await sync()
    }catch(e){report(e);refresh()}
  }
- row(models,'手动编排模型','Manual model',agent)
  const projectStrategy=select('projectStrategy',[['balanced','均衡','Balanced'],['economy','节省额度','Economy'],['quality','优先质量','Quality first'],['speed','优先速度','Speed first']])
  row(models,'调度策略','Routing strategy',projectStrategy,'控制本项目自动分工与多步规划时的成本、质量与速度倾向。','Balances cost, quality and speed for this project.')
  projectStrategy.onchange=async()=>{
@@ -1252,31 +1247,25 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }
  }
  const strategy=select('settingsStrategy',[['balanced','均衡','Balanced'],['economy','节省额度','Economy'],['quality','优先质量','Quality first'],['speed','优先速度','Speed first']])
- const strategyRow=row(globalStrategyGroup,'智能分工','Task allocation',strategy,'默认策略对所有项目生效，草稿可单独调整。','Default for all projects. Override in a draft.')
- const custom=el('details','routingPrefs')
- const customSummary=text('span','自定义权重偏好','Custom routing weights')
- const customToggle=el('summary')
- customToggle.append(customSummary,icon('down',14))
- custom.append(customToggle)
- globalAdvanced.append(custom)
- const fields={}
+ const strategyRow=row(globalStrategyGroup,'默认调度策略','Default routing',strategy,'默认策略对所有项目生效，可在项目设置中单独覆盖。','Default for all projects. Override per project in Project settings.')
+ const expiringSwitch=el('button','prefsSwitch')
+ expiringSwitch.id='routing-expiring'
+ expiringSwitch.type='button'
+ expiringSwitch.setAttribute('role','switch')
+ expiringSwitch.setAttribute('aria-checked','true')
+ row(globalStrategyGroup,'优先消耗临期 5h 额度','Use expiring 5h quota first',expiringSwitch,'自动调度与接力时，优先消耗即将重置的 5 小时窗口额度，减少额度浪费。','Prioritize soon-resetting 5-hour quota windows during auto scheduling and relay.')
+ expiringSwitch.onclick=()=>savePreferences({expiring:expiringSwitch.getAttribute('aria-checked')!=='true'})
  async function savePreferences(patch){
-   members.inert=custom.inert=list.inert=learning.inert=true
+   members.inert=globalAdvanced.inert=list.inert=learning.inert=true
    try{
      await api('dispatch-preferences',{patch})
      await sync()
    }catch(error){poolKey='';renderPool(current());restorePreferenceFields(current());report(error)}
-   finally{members.inert=custom.inert=list.inert=learning.inert=false}
+   finally{members.inert=globalAdvanced.inert=list.inert=learning.inert=false}
  }
  function restorePreferenceFields(state){
    const values={...defaultPreferences,...state?.scheduling?.preferences}
-   for(const [k,field] of Object.entries(fields))field.value=String(values[k])
- }
- for(const [key,zh,english] of [['quality','交付质量','Quality'],['cost','节省额度','Quota savings'],['speed','执行速度','Speed'],['continuity','上下文延续','Context continuity'],['expiring','优先使用即将重置的额度','Use expiring quota first']]){
-   const toggle=typeof defaultPreferences[key]==='boolean'
-   const control=fields[key]=select('routing-'+key,toggle?[['true','开启','On'],['false','关闭','Off']]:[['0','较低','Lower'],['1','标准','Normal'],['2','较高','Higher']])
-   row(custom,zh,english,control)
-   control.onchange=()=>savePreferences({[key]:toggle?control.value==='true':Number(control.value)})
+   expiringSwitch.setAttribute('aria-checked',String(values.expiring!==false))
  }
  const learningToggles={}
  for(const [key,zh,english] of [
@@ -1362,7 +1351,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      savePreferences({forget:true})
  }
  const reset=action('routingReset','恢复默认','Reset')
- row(custom,'调度偏好','Routing preferences',reset,'包括账号优先级和偏好模型，不改变接力权限。','Includes account and model preferences. Relay permissions are unchanged.')
+ row(globalAdvanced,'调度偏好','Routing preferences',reset,'包括账号优先级和偏好模型，不改变接力权限。','Includes account and model preferences. Relay permissions are unchanged.')
  reset.onclick=()=>savePreferences({reset:true})
  const reserve=select('settingsReserve',[['0','不预留','None'],['5','5%','5%'],['10','10%','10%'],['20','20%','20%']])
  row(globalStrategyGroup,'预留额度','Quota reserve',reserve,'全局生效。自动调度会跳过额度未知或达到预留线的账号。','Global. Auto scheduling skips accounts with unknown quota or at the reserve threshold.')
@@ -1523,19 +1512,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }catch{}
    finally{checksLoading=false}
  }
- const storage=select('planStorage',[['project','同步 PLAN.md','Sync PLAN.md'],['local','仅本地','Local only']])
- row(run,'任务记录','Task records',storage,'仅本地时保存在 .agent-runs，保留原文件。切回同步将写入当前任务列表。','Local mode keeps the original file. Switching back writes the current task list.')
- storage.onchange=async()=>{
-   const state=current()
-   storage.disabled=true
-   try{
-     await api('plan-storage',{root:state.root,local:storage.value==='local',revision:state.plan.revision})
-     await sync()
-   }catch(error){report(error);refresh()}finally{storage.disabled=false}
- }
  const planningAccess=el('details','planningAccess')
  const accessTitle=el('summary')
- accessTitle.append(text('span','审批规则与工作区','Advanced permissions'),icon('right',14))
+ accessTitle.append(text('span','已记住的审批规则','Remembered approval rules'),icon('right',14))
  planningAccess.append(accessTitle)
  const globalAccess=group(general,'权限默认值','Permission defaults')
  const routineAccess=[['default','请求批准','Request approval'],['auto','智能审批','Auto-approve']]
@@ -1686,24 +1665,38 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  planningAccess.ontoggle=()=>{if(planningAccess.open)loadRules().catch(report)}
  planningAccess.append(ruleList)
  run.append(planningAccess)
- const environment=projectSection('environment','monitor','项目环境','Project environment')
- const envInfo=el('div','envInformation')
- environment.append(envInfo)
- environment.ontoggle=async()=>{
-   if(!environment.open)return
-   const dir=current().root
-   try{
-     const result=await api('control',{root:dir,op:'diagnostic'})
-     if(dir===current()?.root)envInfo.textContent=result.message
-   }catch(e){report(e)}
- }
  const manage=projectSection('advanced','settings','高级设置','Advanced')
+ const storage=select('planStorage',[['project','同步 PLAN.md','Sync PLAN.md'],['local','仅本地','Local only']])
+ row(manage,'任务记录（PLAN.md 兼容）','Task records (PLAN.md)',storage,'仅本地时保存在 .agent-runs，保留原文件。切回同步将写入当前任务列表。','Local mode keeps the original file. Switching back writes the current task list.')
+ storage.onchange=async()=>{
+   const state=current()
+   storage.disabled=true
+   try{
+     await api('plan-storage',{root:state.root,local:storage.value==='local',revision:state.plan.revision})
+     await sync()
+   }catch(error){report(error);refresh()}finally{storage.disabled=false}
+ }
+ if (typeof openLegacyManager === 'function') {
+   const legacyBtn=action('openLegacyManager','打开清单','Open list')
+   row(manage,'旧版任务清单','Legacy task outline',legacyBtn,'查看已保存待办、已归档卡片或旧版大纲任务。','View saved backlog, archived cards, or legacy outline tasks.')
+   legacyBtn.onclick=()=>openLegacyManager()
+ }
  const clearRecords=action('clearProjectRecords','清空记录','Clear history')
  row(manage,'任务清单与记录','Task list and history',clearRecords)
  clearRecords.onclick=async()=>{
    const target=current().root
    if(!confirm('清空此项目的任务清单、草稿和执行记录？此操作无法撤销，项目源码将保留。'))return
    try{await resetProject(target)}catch(e){report(e)}
+ }
+ const envInfo=el('div','envInformation')
+ manage.append(envInfo)
+ manage.ontoggle=async()=>{
+   if(!manage.open)return
+   const dir=current().root
+   try{
+     const result=await api('control',{root:dir,op:'diagnostic'})
+     if(dir===current()?.root)envInfo.textContent=result.message
+   }catch(e){report(e)}
  }
  async function toggleAutoExecute(next){
    const state=current()
@@ -1723,11 +1716,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }catch(e){report(e);return false}
    finally{refresh()}
  }
- const direct=el('button','prefsSwitch')
- direct.id='modeSwitch'
- direct.setAttribute('role','switch')
- direct.setAttribute('aria-checked','false')
- row(planningAccess,'本次直写工作区','Write directly for this run',direct,'跳过隔离，仅对本次运行生效。','Bypass isolation for this run only.')
  const typing=group(keys,'输入与发送','Composer & attachments')
  const enter=select('enterPreference',[
    ['enter','Enter','Enter'],
@@ -1849,7 +1837,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    for(const apply of copy)apply()
    for(const b of themes.children)b.setAttribute('aria-pressed',String(root.dataset.theme===b.dataset.themeChoice))
    language.value=root.lang
-   density.value=root.dataset.density
    motion.value=root.dataset.motion
    const state=current()
    updatePermission()
@@ -1874,7 +1861,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }
    const hint=description[strategy.value]||description.balanced
    strategyRow.querySelector('small').textContent=en()?hint[1]:hint[0]
-   custom.hidden=strategyRow.hidden
    restorePreferenceFields(state)
    renderLearning(state)
    reserve.value=String(state?.scheduling?.reserve||0)
@@ -1897,7 +1883,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }else {projectPlanner.title='';projectPlanner.textContent=en()?'Choose model':'选择模型'}
    models.querySelector('.sectionHint').textContent=projectPlanner.textContent
    run.querySelector('.sectionHint').textContent=access.selectedOptions[0]?.textContent||''
-   environment.querySelector('.sectionHint').textContent=state?.folder?(en()?'Local folder':'本地文件夹'):'Git'
+   manage.querySelector('.sectionHint').textContent=state?.folder?(en()?'Local folder':'本地文件夹'):'Git'
    hoursNotice.hidden=!state?.relayHoursConflict
    advancedResume.hidden=!waiting && hoursNotice.hidden
    if(advancedResume.hidden)advancedResume.open=false
@@ -1908,8 +1894,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    maxSubtasks.value=String(state?.scheduling?.maxSubtasks??0)
    subtaskTokens.value=String(state?.scheduling?.subtaskTokens??0)
 
-   direct.disabled=!!state?.folder
-   direct.title=state?.folder?(en()?'Local folders use an isolated copy':'本地文件夹使用隔离副本'):''
    enter.value=currentSendMode()
    page.setAttribute('aria-label',en()?'Settings':'设置')
    drawKeys()

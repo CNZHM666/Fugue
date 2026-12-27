@@ -256,16 +256,16 @@ dialog:has(.projectCreator){width:min(490px,calc(100vw - 32px))}
 .briefTitle :is(small,select){font:400 12px/18px var(--sans);color:var(--muted)}
 .briefTitle select{max-width:52%;border:0;background-color:var(--soft);border-radius:8px;padding:5px 8px;box-shadow:none}
 .briefTitle select:disabled{appearance:none;background:none;opacity:1}
-#summaryPanel #sideSummaryPane{min-height:0;overflow:auto;padding:10px 12px 22px}
-#summaryPanel .summaryHead .uiMenu{margin-left:auto}
-#summaryPanel .summaryRelated:not(:empty){margin-top:22px}
-#summaryPanel button.summaryOption{width:100%;min-width:0;text-align:left}
-#summaryPanel .briefPath{font-size:11px;color:var(--muted)}
-#summaryPanel .summaryFile>span{flex:1}
-#summaryPanel .summaryFile>small{flex:0 1 auto;max-width:45%}
-#summaryPanel .summarySource>.summaryOption{flex:1}
-#summaryPanel .summaryOption:disabled{opacity:.55}
-#summaryPanel .fixedSource .uiIconButton,#summaryPanel .briefRow>.uiIconButton,.briefRow .uiIconButton[aria-pressed=true]{color:var(--accent)}
+:is(#summaryPanel,#sideSummaryHost) #sideSummaryPane{min-height:0;overflow:auto;padding:12px 14px 22px}
+:is(#summaryPanel,#sideSummaryHost) .summaryHead .uiMenu{margin-left:auto}
+:is(#summaryPanel,#sideSummaryHost) .summaryRelated:not(:empty){margin-top:22px}
+:is(#summaryPanel,#sideSummaryHost) button.summaryOption{width:100%;min-width:0;text-align:left}
+:is(#summaryPanel,#sideSummaryHost) .briefPath{font-size:11px;color:var(--muted)}
+:is(#summaryPanel,#sideSummaryHost) .summaryFile>span{flex:1}
+:is(#summaryPanel,#sideSummaryHost) .summaryFile>small{flex:0 1 auto;max-width:45%}
+:is(#summaryPanel,#sideSummaryHost) .summarySource>.summaryOption{flex:1}
+:is(#summaryPanel,#sideSummaryHost) .summaryOption:disabled{opacity:.55}
+:is(#summaryPanel,#sideSummaryHost) .fixedSource .uiIconButton,:is(#summaryPanel,#sideSummaryHost) .briefRow>.uiIconButton,.briefRow .uiIconButton[aria-pressed=true]{color:var(--accent)}
 .briefRow{display:flex;align-items:center;gap:3px;min-width:0}
 .briefRow>.summaryOption{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .briefRow>.uiIconButton,.summarySource>.uiIconButton{flex:none}

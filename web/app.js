@@ -133,7 +133,9 @@ let state,
   sideGit,
   activeSideTab = "new",
   activeWorkTab = "console",
+  lastTaskTab = null,
   openTaskTabs = [],
+  directWriteOnce = false,
   taskRefs = [],
   composerMode = "",
   projectFileCache = { root: null, files: [] },
@@ -787,7 +789,7 @@ async function renderState(next,prepared,keepHubProject=false,skipAutoDraft=fals
     if(next.skippedRuns)report("已跳过 "+next.skippedRuns+" 条损坏的任务记录，原文件已保留。")
   }
   const hasProject = state.listed || !!selected;
-  $("#toolsToggle").disabled = $("#summaryToggle").disabled = !hasProject;
+  $("#toolsToggle").disabled = !hasProject;
   $('#quickProjectSettings').hidden = !state.listed || !!starter
   $("#projectOptions").hidden = !state.listed
   const mainAgentBtn = $('#openProjectMainAgent')
@@ -1229,6 +1231,7 @@ async function switchTo(dir, options = {}) {
     sideGit?.reset()
     projectFileCache={root:null,files:[]}
     pendingLocation=selected=null
+    lastTaskTab=null
     openTaskTabs=[]
     activeWorkTab='console'
     if (keepHubProject) {
@@ -1346,6 +1349,7 @@ async function projectAction(target, operation, extras = {}) {
   if (["remove", "reset"].includes(operation) && target === root) leaveStarter()
   if (operation === "remove" && target === root) {
     selected = null;
+    lastTaskTab = null;
     openTaskTabs = [];
     activeWorkTab = "console";
     showSurface('console')
@@ -1361,6 +1365,7 @@ async function projectAction(target, operation, extras = {}) {
     restoreComposer()
     selectedLines=[]
     selected = null;
+    lastTaskTab = null;
     openTaskTabs = [];
     activeWorkTab = "console";
     showSurface('console')
@@ -1404,6 +1409,7 @@ function showProjectMenu(project, anchor, x, y) {
   }
   const target=project.root
   add('项目设置','settings',()=>openProjectSettings('instructions',target))
+  if(target===root)add('任务清单（兼容视图）','outline',()=>showManager())
   if(target===root)add('重置对话上下文','refresh',async()=>{
     if(sending||discussion.loading||!confirm('接下来的项目对话将从新上下文开始。历史消息、任务和已保存的记忆都会保留。'))return
     showPlanningHome()
@@ -1650,9 +1656,26 @@ function paintRecentSelection(){
   for(const item of document.querySelectorAll('#projectList .recentTask[data-run]'))paintRecent(item)
 }
 document.addEventListener('visibilitychange',paintRecentSelection)
+function recentStatusRank(r){
+  if(['needs_approval','review_ready','failed','blocked','interrupted'].includes(r.status))return 0
+  if(['running','starting'].includes(r.status))return 1
+  if(r.quotaWait)return 2
+  return 3
+}
+function recentHintText(r){
+  if(r.quotaWait)return '等待额度'
+  if(r.status==='needs_approval')return '需审批'
+  if(r.status==='review_ready')return r.hasChanges===false?'待确认':'待合并'
+  if(r.status==='running'||r.status==='starting')return '运行中'
+  if(r.status==='failed')return '失败'
+  if(r.status==='blocked')return '受阻'
+  if(r.status==='interrupted')return '已暂停'
+  return ''
+}
 function recentButton(r){
   const title=readable(r.title||'未命名任务').trim()
-  const label=title+' · '+(r.quotaWait?waitLabel(r):r.status==='review_ready'&&!r.hasChanges?'待确认':runLabel(r))
+  const hint=recentHintText(r)
+  const label=title+' · '+(r.quotaWait?waitLabel(r):hint||runLabel(r))
   const item=btn('',async()=>{
     if(!$('#projectFilter').hidden)toggleProjectSearch(false)
     if(root!==r.root)await switchTo(r.root,{skipAutoDraft:true})
@@ -1669,15 +1692,19 @@ function recentButton(r){
   const mark=el('i')
   if(r.quotaWait)mark.append(icon('clock',13))
   item.append(mark,el('span',title))
+  if(hint)item.append(el('small',hint,'recentHint'))
   paintRecent(item)
   return item
 }
 async function recentFor(host,p){
   const all=allRecent.has(p)
-  const {rows}=await api('sidebar-tasks',{root:p,all})
+  const {rows:rawRows}=await api('sidebar-tasks',{root:p,all})
   if(!host.isConnected)return
-  for(const r of all?rows:rows.slice(0,5))host.append(recentButton(r))
-  if(rows.length>5)host.append(btn(all?'收起':'展开显示',()=>{
+  const rows=[...(rawRows||[])].sort((a,b)=>recentStatusRank(a)-recentStatusRank(b)||(b.updated||0)-(a.updated||0))
+  const activeCount=rows.filter(r=>recentStatusRank(r)<3).length
+  const visibleCount=all?rows.length:Math.max(6,activeCount+2)
+  for(const r of rows.slice(0,visibleCount))host.append(recentButton(r))
+  if(rows.length>visibleCount||all&&rows.length>6)host.append(btn(all?'收起':`展开其余 ${rows.length-visibleCount} 项`,()=>{
     if(all)allRecent.delete(p)
     else allRecent.add(p)
     projectKey=null
@@ -2379,14 +2406,15 @@ async function openProjectMainAgent(targetRoot = root) {
 
 function ensureProjectTaskTab() {
   if (!state?.listed || starter) return
-  const existing = openTaskTabs.find((id) => id !== 'project-settings')
-  if (existing) {
-    if (activeWorkTab !== existing) switchWorkTab(existing)
-    return
+  if (lastTaskTab && lastTaskTab !== 'project-settings') {
+    const stillValid = (state.runs || []).some(r => r.id === lastTaskTab) || draftTaskTabs.has(lastTaskTab) || planningJobs.get(root)?.id === lastTaskTab
+    if (stillValid) {
+      if (activeWorkTab !== lastTaskTab) switchWorkTab(lastTaskTab)
+      return
+    }
   }
   const existingDraft = [...draftTaskTabs.values()].find((d) => d.root === root)
   if (existingDraft) {
-    if (!openTaskTabs.includes(existingDraft.id)) openTaskTabs.push(existingDraft.id)
     switchWorkTab(existingDraft.id)
     return
   }
@@ -2413,7 +2441,6 @@ function paintStarter(){
     activeSideTab='new'
     document.body.classList.toggle('hubView',open)
   }
-  $('#summaryToggle').disabled=open||!state.listed
   $('#toolsToggle').disabled=!open&&!state.listed
   $('#consoleStage').classList.toggle('startingTask',open)
   const computer=!!starter?.computer
@@ -2702,10 +2729,18 @@ document.addEventListener("pointerdown", (e) => {
 });
 const settings=settingsPage({
   api,sync,report,current:()=>state,icon,updateSend,playChime:playCompletionChime,openProjectSettings,
+  openLegacyManager:()=>showManager(),
   resetProject:target=>projectAction(target,'reset'),
   getActiveAgent:()=>composerAgent(),
   getDirect:()=>directMode(),
-  toggleDirect:()=>$("#modeSwitch")?.click(),
+  toggleDirect:()=>{
+    if(state.folder)return report("本地文件夹使用隔离副本，无需开启直写。")
+    preferences(false)
+    if(!directMode()&&!confirm(translate("本次运行将直接修改项目文件，不经过隔离工作区。继续吗？")))return
+    setDirect(!directMode())
+    if(compactSidebar.matches)setSidebar(false)
+    showComposer(true)
+  },
 })
 function preferences(open){settings.show(open)}
 $("#settingsToggle").prepend(icon("settings"));
@@ -2732,10 +2767,10 @@ function hideComposer() {
   attachMentions.close();
 }
 let sending = false, quickRequest;
-const directMode = () => $("#modeSwitch").getAttribute("aria-checked") === "true";
+const directMode = () => directWriteOnce;
 function setDirect(direct) {
-  $("#modeSwitch").setAttribute("aria-checked", String(direct));
-  $("#directNotice").hidden = !direct;
+  directWriteOnce = !!direct;
+  $("#directNotice").hidden = !directWriteOnce;
   updateSend();
 }
 $("#quickMode").append(icon("plus",18));
@@ -3078,7 +3113,6 @@ $("#enterPreference").onchange = async () => {
     await sync();
   } catch (e) { report(e); }
 };
-$("#modeSwitch").onclick = () => {if(state.folder)return report("本地文件夹使用隔离副本，无需开启直写。");preferences(false);if(!directMode()&&!confirm(translate("本次运行将直接修改项目文件，不经过隔离工作区。继续吗？")))return;setDirect(!directMode());if(compactSidebar.matches)setSidebar(false);showComposer(true)};
 function quickAnalysis(text){
   if(effectiveScheduling()?.planner&&launchMode(effectiveScheduling(),text)==='plan')return false
   return !directMode()&&!composerMode&&!taskRefs.length&&!uploads.items.length&&!uploads.refs.length&&
@@ -3300,17 +3334,7 @@ function toolbarRun() {
 }
 function paintToolbar() {
   if (!state) return;
-  const project = $("#projectAgent"),
-    button = $("#runPlan"),
-    value = projectAssignment() || "@" + state.agents[0];
-  const provider = value.slice(1).split(":")[0],
-    label = assignmentTitle(value, provider);
-  project.title = label;
-  project.replaceChildren(el("span",label),icon("down",16));
-  project.resetLabel = "跟随上次派发";
-  project.resetAgent = state.preference.pinned
-    ? () => saveProjectAgent("")
-    : null;
+  const button = $("#runPlan");
   const run = toolbarRun(),
     count = selectedLines.length;
   const pending=pendingGoals.length;
@@ -3527,6 +3551,30 @@ async function openNewTaskTab(targetRoot = root, initialText = '') {
   await planGoal.leave()
   revision.close()
   setManager(false)
+  // Reuse an existing empty draft for this project instead of piling up empty drafts.
+  const currentDraft = activeDraftTask()
+  if (currentDraft && !initialText && !currentDraft.text?.trim() && !currentDraft.plan && !currentDraft.planning) {
+    requestAnimationFrame(() => $("#quick").focus())
+    return
+  }
+  const reusable = [...draftTaskTabs.values()].find(d => d.root === root && !d.text?.trim() && !d.plan && !d.planning)
+  if (reusable && !initialText) {
+    selected = null
+    activeWorkTab = reusable.id
+    lastTaskTab = reusable.id
+    $("#quick").value = ''
+    composerMode = ''
+    taskRefs = []
+    uploads.restore()
+    renderTaskRefs()
+    showSurface('console')
+    syncDraftTaskView()
+    updateSend()
+    paintWorkTabs()
+    if (compactSidebar.matches) setSidebar(false)
+    requestAnimationFrame(() => $("#quick").focus())
+    return
+  }
   const id = 'draft-' + crypto.randomUUID()
   const defaultExec = state?.scheduling?.executor || state?.scheduling?.planner || projectAssignment() || (state?.agents?.[0] ? '@' + state.agents[0] : '')
   draftTaskTabs.set(id, {
@@ -3543,9 +3591,10 @@ async function openNewTaskTab(targetRoot = root, initialText = '') {
     planning: false,
     error: '',
   })
-  openTaskTabs.push(id)
+  openTaskTabs = [id]
   selected = null
   activeWorkTab = id
+  lastTaskTab = id
   $("#quick").value = initialText || ''
   composerMode = ''
   taskRefs = []
@@ -3906,6 +3955,58 @@ async function finishPlanning(job,data){
   if(focused)await openRun(result.id)
   else paintWorkTabs()
 }
+function leaveProjectSettings() {
+  if (activeWorkTab !== 'project-settings') return
+  const target = lastTaskTab && lastTaskTab !== 'project-settings' ? lastTaskTab : null
+  const valid = target && ((state?.runs || []).some(r => r.id === target) || draftTaskTabs.has(target) || planningJobs.get(root)?.id === target)
+  if (valid) switchWorkTab(target)
+  else ensureProjectTaskTab()
+}
+function paintLiveTasksCapsule(runs) {
+  const wrap = $('#liveTasksWrap')
+  const trigger = $('#liveTasksBtn')
+  const menu = $('#liveTasksMenu')
+  if (!wrap || !trigger || !menu) return
+  const activeStatuses = new Set(['running', 'starting', 'needs_approval', 'review_ready'])
+  const others = (runs || []).filter(r => r.id !== activeWorkTab && activeStatuses.has(r.status))
+  if (!state?.listed || starter || !others.length) {
+    wrap.hidden = true
+    if (menu.matches(':popover-open')) menu.hidePopover()
+    return
+  }
+  const attention = others.filter(r => ['needs_approval', 'review_ready'].includes(r.status))
+  const running = others.filter(r => ['running', 'starting'].includes(r.status))
+  const dotState = attention.length ? 'review' : 'running'
+  const parts = []
+  if (running.length) parts.push(`${running.length} 进行中`)
+  if (attention.length) parts.push(`${attention.length} 待处理`)
+  wrap.hidden = false
+  trigger.dataset.state = dotState
+  trigger.replaceChildren(el('i', '', 'workTabDot'), el('span', parts.join(' · ')), icon('down', 12))
+  trigger.firstChild.dataset.state = dotState
+  trigger.title = '查看本项目其他后台活跃任务'
+  trigger.onclick = () => {
+    if (menu.matches(':popover-open')) return menu.hidePopover()
+    menu.replaceChildren()
+    menu.append(el('div', '本项目活跃任务', 'liveTasksHead'))
+    for (const r of [...attention, ...running]) {
+      const title = readable(r.goalCaption || r.goalTitle || r.title || '任务').trim()
+      const st = runTabState(r)
+      const hint = r.status === 'needs_approval' ? '需审批' : r.status === 'review_ready' ? (r.files?.length === 0 ? '待确认' : '待合并') : '运行中'
+      const item = btn('', () => {
+        menu.hidePopover()
+        openRun(r.id).catch(report)
+      }, 'liveTaskOption', title)
+      const dot = el('i', '', 'workTabDot')
+      dot.dataset.state = st
+      item.append(dot, el('span', title, 'liveTaskTitle'), el('small', hint, 'liveTaskHint'))
+      menu.append(item)
+    }
+    menu.showPopover()
+    anchorPopover(menu, trigger)
+  }
+  menu.ontoggle = () => trigger.setAttribute('aria-expanded', String(menu.matches(':popover-open')))
+}
 function paintWorkTabs() {
   sideGit?.syncSources()
   paintRecentSelection()
@@ -3922,15 +4023,20 @@ function paintWorkTabs() {
   }
   const newTabBtn=$('#newTaskTab')
   if(newTabBtn){
-    newTabBtn.hidden=!state?.listed||!!starter
+    newTabBtn.hidden=!state?.listed||!!starter||activeWorkTab==='project-settings'
     if(!newTabBtn.childElementCount)newTabBtn.append(icon('plus',15))
     newTabBtn.onclick=()=>openNewTaskTab(root).catch(report)
   }
-  openTaskTabs = openTaskTabs.filter((id) => byId.has(id));
   if (activeWorkTab !== "console" && activeWorkTab !== "chat" && activeWorkTab !== "task-preview" && !byId.has(activeWorkTab)) {
     activeWorkTab = "console";
     selected = null;
     showSurface('console')
+  }
+  if (activeWorkTab && activeWorkTab !== 'project-settings' && activeWorkTab !== 'console' && byId.has(activeWorkTab)) {
+    lastTaskTab = activeWorkTab
+    openTaskTabs = [activeWorkTab]
+  } else {
+    openTaskTabs = activeWorkTab === 'project-settings' ? ['project-settings'] : []
   }
   $("#projectSettings").hidden=activeWorkTab!=='project-settings'
   settings.placeProject()
@@ -3961,57 +4067,30 @@ function paintWorkTabs() {
       badge.hidden = true;
     }
   }
-  const existing = new Map(Array.from(list.children,node=>[node.dataset.runId,node]))
-  const previous = list.querySelector('.active')?.dataset.runId
-  for (const [id,node] of existing) if(!openTaskTabs.includes(id))node.remove()
-  for (const id of openTaskTabs) {
-    const r = byId.get(id);
-    if (!r) continue;
-    const isCurrent = activeWorkTab === id;
-    const st = id==='project-settings'?'settings':runTabState(r);
-    const title = readable(r.goalCaption || r.goalTitle || r.title || "任务").trim();
-    const current = existing.get(id)
-    if(current){
-      current.classList.toggle("active",isCurrent)
-      current.dataset.state=st
-      if(st!=='settings'&&st!=='draft'){
-        const dotEl=current.querySelector(".workTabDot")
-        if(dotEl)dotEl.dataset.state=st
-      }
-      const button=current.querySelector(".workTabBtn")
-      button.setAttribute("aria-selected",String(isCurrent))
-      if(button.title!==title){
-        button.title=title
-        current.querySelector(".workTabLabel").textContent=title
-        current.querySelector(".workTabClose").setAttribute("aria-label","关闭标签页 "+title)
-      }
-      continue
-    }
-    const wrap = el("div", "", "workTab taskTab" + (isCurrent ? " active" : ""));
-    wrap.dataset.runId = id;
-    wrap.dataset.state = st;
-    const tabBtn = btn("", () => switchWorkTab(id), "workTabBtn", title);
-    tabBtn.setAttribute("role", "tab");
-    tabBtn.setAttribute("aria-selected", String(isCurrent));
-    const dot = el("i", "", "workTabDot");
-    dot.dataset.state = st;
-    tabBtn.append(st==='settings'?icon('settings',15):st==='draft'?icon('edit',14):dot, el("span", title, "workTabLabel"));
-    const closeBtn = btn("", (e) => {
-      e?.stopPropagation?.();
-      closeTaskTab(id);
-    }, "workTabClose", "关闭标签页，任务仍会在后台运行");
-    if(st==='settings')closeBtn.title='关闭项目设置'
-    closeBtn.setAttribute("aria-label", "关闭标签页 " + title);
-    closeBtn.append(icon("close", 12));
-    wrap.append(tabBtn, closeBtn);
-    list.append(wrap);
+  // Single-focus header: show only the current active task/draft title or a clean Project Settings back header (no accumulating tabs).
+  const activeItem = byId.get(activeWorkTab)
+  if (!activeItem) {
+    list.replaceChildren()
+  } else if (activeWorkTab === 'project-settings') {
+    const wrap = el('div', '', 'workFocusBar settingsFocus')
+    const back = btn('', leaveProjectSettings, 'workFocusBack', english ? 'Back to task' : '返回任务')
+    back.append(icon('back', 14), el('span', english ? 'Back' : '返回'))
+    const label = el('span', english ? 'Project settings' : '项目设置', 'workFocusSettingsTitle')
+    wrap.append(back, el('span', '/', 'workFocusSep'), label)
+    list.replaceChildren(wrap)
+  } else {
+    const st = runTabState(activeItem)
+    const title = readable(activeItem.goalCaption || activeItem.goalTitle || activeItem.title || '任务').trim()
+    const focus = el('div', '', 'workFocusBar taskFocus active')
+    focus.dataset.runId = activeItem.id
+    focus.dataset.state = st
+    focus.title = title
+    const dot = el('i', '', 'workTabDot')
+    dot.dataset.state = st
+    focus.append(st === 'draft' ? icon('edit', 14) : dot, el('span', title, 'workFocusLabel'))
+    list.replaceChildren(focus)
   }
-  const active = list.querySelector(".active")
-  if(active && previous!==active.dataset.runId){
-    const bounds=list.getBoundingClientRect(), tab=active.getBoundingClientRect()
-    if(tab.left<bounds.left)list.scrollLeft+=tab.left-bounds.left-4
-    else if(tab.right>bounds.right)list.scrollLeft+=tab.right-bounds.right+4
-  }
+  paintLiveTasksCapsule(runs)
 }
 async function openProjectSettings(section='',target=root){
   if(sending||!state?.projects.some(p=>p.root===target))return
@@ -4025,8 +4104,7 @@ async function openProjectSettings(section='',target=root){
   await notebook.flush()
   if(root!==target)return
   if(activeWorkTab!=='project-settings'){
-    switchWorkTab('console')
-    if(!openTaskTabs.includes('project-settings'))openTaskTabs.push('project-settings')
+    if (activeWorkTab && activeWorkTab !== 'console') lastTaskTab = activeWorkTab
     activeWorkTab='project-settings'
     showSurface('settings')
     $('#inbox').hidden=true
@@ -4094,17 +4172,15 @@ function switchWorkTab(tabId) {
   openRun(tabId).catch(report);
 }
 function closeTaskTab(id) {
+  if (id === 'project-settings') return leaveProjectSettings()
   if(draftTaskTabs.has(id))draftTaskTabs.delete(id)
   if(planningJobs.get(root)?.id===id)planningJobs.get(root).closed=true
-  const idx = openTaskTabs.indexOf(id);
-  if (idx >= 0) openTaskTabs.splice(idx, 1);
   if (activeWorkTab === id) {
     terminal?.dispose();
     terminal = null;
     terminalText = "";
     const parent=state?.runs?.find(r=>r.id===id)?.handoffFrom
-    const fallback = (openTaskTabs.includes(parent)&&parent) || openTaskTabs[idx] || openTaskTabs[idx - 1];
-    if (fallback) switchWorkTab(fallback);
+    if (parent && (state?.runs || []).some(r => r.id === parent)) switchWorkTab(parent);
     else if (state?.listed && !starter) openNewTaskTab(root).catch(report);
     else switchWorkTab("console");
   } else {
@@ -4121,14 +4197,6 @@ async function saveProjectAgent(value) {
     report(e);
   }
 }
-attachMentions($("#projectAgent"), (_, token) => {
-  saveProjectAgent(token.trim());
-  return true;
-});
-$("#projectAgent").onclick = () => {
-  const value = projectAssignment() || "@" + state.agents[0];
-  attachMentions.open($("#projectAgent"), value.slice(1).split(":")[0], value);
-};
 async function runSavedGoals(lines, text) {
   if (startingPlan) return;
   const project = root;
@@ -5205,7 +5273,6 @@ function showManager(line){
   if(starter||!state?.listed)return
   switchWorkTab('console')
   setManager(true)
-  if($('#taskListToggle').getAttribute('aria-expanded')==='true')sideGit.summary.close()
   updateSend()
   paintConversationSelection()
   if(line!=null)notebook.locate(line)
@@ -5215,8 +5282,6 @@ function showPlanningHome(){
   openProjectMainAgent(root).catch(report)
 }
 function paintConversationSelection(){
-  const visible=state?.listed&&!starter
-  $('#taskListToggle').hidden=!visible
 }
 $('#backToPlan').append(icon('back',16))
 $('#backToPlan').onclick=showPlanningHome
@@ -5361,7 +5426,7 @@ async function submitQuick() {
   if(save&&!discussion.active&&!planGoal.currentDraft()&&!uploads.items.length&&!directMode()&&!revision.active()){$("#quick").value=save[1];return $("#saveQuick").click()}
   sending = true;
   const project = root;
-  const direct = $("#modeSwitch").getAttribute("aria-checked") === "true";
+  const direct = directMode();
   updateSend();
   try {
     await notebook.flush();
@@ -6040,10 +6105,13 @@ function setSideTabVisual(tab, readingFile = false,entry,existing) {
   $("#sidePagesPane").hidden=tab!=='pages'
   $("#sideWebPane").hidden=tab!=='url'
   $("#sidePreferencesPane").hidden=tab!=='preferences'
+  const summaryHost = $("#sideSummaryHost");
+  if (summaryHost) summaryHost.hidden = tab !== "summary";
   if(!aside.hidden){
     dock.track(tab,entry,existing)
     if(tab==='preferences')settings.quick()
     else settings.placeProject()
+    if(tab==='summary')sideGit.summary.sync(true)
   }
   const reviewPane = $("#sideReviewPane");
   const filesPane = $("#sideFilesPane");
@@ -6078,7 +6146,7 @@ function switchSideTab(tab, forceTree = false, entry, existing) {
   aside.classList.add("reviewWide");
   aside.hidden = false;
   $("#expandReview").hidden = false;
-  if(['preferences','pages','new','review','url'].includes(tab)){
+  if(['preferences','pages','new','review','url','summary'].includes(tab)){
     setSideTabVisual(tab,false,entry,existing)
     return
   }
@@ -6180,10 +6248,15 @@ async function openRun(id, anchor) {
   terminal?.dispose();
   terminal = null;
   terminalText = "";
-  if (!openTaskTabs.includes(id)) openTaskTabs.push(id);
   const changingTask=selected!==id
   selected = id;
   activeWorkTab = id;
+  lastTaskTab = id;
+  openTaskTabs = [id];
+  // Clean up any empty unused drafts for this project when switching to a task.
+  for (const [did, d] of draftTaskTabs) {
+    if (d.root === root && !d.text?.trim() && !d.plan && !d.planning) draftTaskTabs.delete(did)
+  }
   if(changingTask)dock.changeTask()
   selectedChange = null;
   drawerRoot = root;

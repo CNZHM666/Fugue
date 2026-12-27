@@ -63,7 +63,7 @@ export function createSideGit(options) {
     document.body.append(panel)
     const anchor=title==='切换分支'?host.querySelector('.gitBranchToggle'):
       title==='选择工作树'?host.querySelector('.gitTopBar .uiMenu'):
-      ['添加来源','引用其他任务'].includes(title)?document.querySelector('#summaryPanel:not([hidden]) .briefTitle'):null
+      ['添加来源','引用其他任务'].includes(title)?document.querySelector('#auxAside:not([hidden]) .drawerhead'):null
     if(anchor){
       panel.classList.add('briefSheet')
       const place=()=>{
