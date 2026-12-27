@@ -1176,6 +1176,30 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }catch(e){report(e);refresh()}
  }
  row(models,'手动编排模型','Manual model',agent)
+ const projectStrategy=select('projectStrategy',[['balanced','均衡','Balanced'],['economy','节省额度','Economy'],['quality','优先质量','Quality first'],['speed','优先速度','Speed first']])
+ row(models,'调度策略','Routing strategy',projectStrategy,'控制本项目自动分工与多步规划时的成本、质量与速度倾向。','Balances cost, quality and speed for this project.')
+ projectStrategy.onchange=async()=>{
+   const st=current()
+   if(!st?.root)return
+   projectStrategy.disabled=true
+   try{
+     await api('dispatch-mode',{root:st.root,mode:projectStrategy.value})
+     await sync()
+     updateSend()
+   }catch(e){report(e);refresh()}
+   finally{projectStrategy.disabled=false}
+ }
+ const projectAutoExecute=el('button','prefsSwitch')
+ projectAutoExecute.id='projectAutoExecute'
+ projectAutoExecute.type='button'
+ projectAutoExecute.setAttribute('role','switch')
+ projectAutoExecute.setAttribute('aria-checked','false')
+ row(models,'自主执行','Auto-execute',projectAutoExecute,'开启后，明确要求执行时可跳过方案确认卡片，在隔离工作区直接开工（合并前仍需你确认）。','Skip the plan confirmation card on explicit execution requests; merging still requires approval.')
+ projectAutoExecute.onclick=async()=>{
+   projectAutoExecute.disabled=true
+   try{await toggleAutoExecute()}
+   finally{projectAutoExecute.disabled=false}
+ }
  const pool=el('details','projectPool')
  const poolHead=el('summary'),poolCount=el('span','poolCount')
  poolHead.append(text('span','项目分工授权','Project routing access'),poolCount,icon('down',15))
@@ -1861,6 +1885,8 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    relayScope.value=state?.scheduling?.relayScope||'exact'
    relayScope.disabled=!['auto','pool-wait'].includes(mode)
    linkMode.value=state?.scheduling?.lockAccount?'locked':state?.scheduling?.inheritAccount===false?'pool':'follow'
+   projectStrategy.value=state?.scheduling?.mode||'balanced'
+   projectAutoExecute.setAttribute('aria-checked',String(!!state?.scheduling?.autoExecute))
    const planner=state?.scheduling?.planner
    if(planner){
      const [id,spec]=planner.slice(1).split(':')

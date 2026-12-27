@@ -1537,7 +1537,7 @@ body button.primary, #modalBody button.primary, #panel button.primary, .bar #run
 #inbox #dispatchOptions button:disabled{opacity:.5;cursor:default}
 #inbox #dispatchOptions button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
 #dispatchOptions button .ui-check{margin-left:auto;flex:none}
-#dispatchOptions .plannerGrid{display:grid;grid-template-columns:48px 1fr;max-height:clamp(150px,30vh,250px);grid-template-rows:minmax(0,1fr);border-top:1px solid var(--soft-line);margin-top:8px;padding-top:8px}
+#dispatchOptions .plannerGrid{display:grid;grid-template-columns:42px minmax(0,1fr);max-height:clamp(160px,34vh,268px);grid-template-rows:minmax(0,1fr);border-top:0;margin-top:0;padding-top:0}
 .providerRail,.plannerModels .modelList{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
 .providerRail::-webkit-scrollbar,.plannerModels .modelList::-webkit-scrollbar{width:5px}
 .providerRail::-webkit-scrollbar-thumb,.plannerModels .modelList::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
@@ -2732,41 +2732,42 @@ aside.reviewWide > .drawerhead{
   border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);
   box-shadow:0 14px 36px rgb(0 0 0 / .16);font:400 13px/1.45 var(--sans)
 }
-#followupModelMenu .unifiedPickerTitle{
+:is(#dispatchOptions,#followupModelMenu) .unifiedPickerTitle{
   padding:2px 4px 8px;margin-bottom:6px;border-bottom:1px solid var(--soft-line);
   font:600 12.5px/18px var(--sans);color:var(--muted)
 }
 #followupModelMenu .plannerGrid{display:grid;grid-template-columns:46px minmax(0,1fr);gap:8px;min-height:170px}
-#followupModelMenu .plannerGrid.singleCol{grid-template-columns:minmax(0,1fr)}
+:is(#dispatchOptions,#followupModelMenu) .plannerGrid.singleCol{grid-template-columns:minmax(0,1fr)}
 #followupModelMenu .providerRail{
   display:flex;flex-direction:column;gap:4px;padding-right:8px;border-right:1px solid var(--soft-line)
 }
-#followupModelMenu .providerTab{
+:is(#dispatchOptions,#followupModelMenu) .providerTab{
   display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:10px;
   background:transparent;cursor:pointer;box-shadow:none
 }
-#followupModelMenu .providerTab:hover{background:var(--soft)}
-#followupModelMenu .providerTab[aria-pressed=true]{background:var(--tint)}
-#followupModelMenu .plannerModels{min-height:200px;max-height:240px;overflow-y:auto;scrollbar-width:thin;display:grid;gap:2px;align-content:start}
+:is(#dispatchOptions,#followupModelMenu) .providerTab:hover{background:var(--soft)}
+:is(#dispatchOptions,#followupModelMenu) .providerTab[aria-pressed=true]{background:var(--tint)}
+:is(#dispatchOptions,#followupModelMenu) .plannerModels{min-height:200px;max-height:240px;overflow-y:auto;scrollbar-width:thin;display:grid;gap:2px;align-content:start;padding-left:6px}
 #dispatchOptions{overflow-y:auto;scrollbar-width:thin}
 #dispatchOptions .modelList{min-height:190px}
-#followupModelMenu .plannerAgentHead{
-  display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:2px 6px 6px
+:is(#dispatchOptions,#followupModelMenu) .plannerAgentHead{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 6px 6px
 }
-#followupModelMenu .plannerAgentHead strong{font:600 13.5px/20px var(--sans);color:var(--ink)}
-#followupModelMenu .plannerQuotaHint{font:400 12px/16px var(--sans);color:var(--muted)}
-#followupModelMenu .modelOption{
+:is(#dispatchOptions,#followupModelMenu) .plannerAgentHead strong{font:600 13.5px/20px var(--sans);color:var(--ink)}
+:is(#dispatchOptions,#followupModelMenu) .plannerQuotaHint{font:400 12px/16px var(--sans);color:var(--muted)}
+:is(#dispatchOptions,#followupModelMenu) .modelOption{
   display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:8px;
   background:transparent;color:var(--ink);font:450 13px/18px var(--sans);text-align:left;cursor:pointer;box-shadow:none
 }
-#followupModelMenu .modelOption:hover{background:var(--soft)}
-#followupModelMenu .modelOption.selected{background:var(--tint);color:var(--accent);font-weight:600}
-#followupModelMenu .modelCostTag{
+:is(#dispatchOptions,#followupModelMenu) .modelOption:hover{background:var(--soft)}
+:is(#dispatchOptions,#followupModelMenu) .modelOption.selected{background:var(--tint);color:var(--accent);font-weight:600}
+:is(#dispatchOptions,#followupModelMenu) .modelCostTag{
   padding:1px 6px;border-radius:999px;background:var(--soft);color:var(--muted);font:500 10.5px/15px var(--sans)
 }
-#followupModelMenu .effortBar{
+:is(#dispatchOptions,#followupModelMenu) .effortBar{
   display:flex;align-items:center;gap:14px;padding:10px 6px 4px;margin-top:8px;border-top:1px solid var(--soft-line)
 }
+:is(#dispatchOptions,#followupModelMenu) .effortBar[hidden]{display:none!important}
 
 /* 4. Console Goal Card + Integrated Acceptance Criteria (Unified Seamless Card, Zero Drag Grip) */
 #consoleStage .workspace .bar{padding-inline:2px}
@@ -3483,16 +3484,19 @@ body.hubView .workArea #consoleStage.startingTask #inbox:focus-within{
   border-color:color-mix(in srgb,var(--accent) 42%,var(--line));box-shadow:var(--focus)
 }
 #consoleStage.projectHubMode #discussion{flex:1;min-height:0;width:100%}
-#consoleStage.projectHubMode:has(.discussionEmpty){
+body.hubView .workArea #consoleStage.startingTask.projectHubMode:not(:has(#discussion > .discussionFeed > .discussionEmpty)) #inbox{
+  max-width:var(--project-composer-width,760px)
+}
+body.hubView .workArea #consoleStage.startingTask.projectHubMode:has(#discussion > .discussionFeed > .discussionEmpty){
   justify-content:center;padding-block:clamp(16px,4vh,36px) clamp(24px,11vh,96px)
 }
-#consoleStage.projectHubMode:has(.discussionEmpty) #discussion{
+#consoleStage.projectHubMode:has(#discussion > .discussionFeed > .discussionEmpty) #discussion{
   flex:none;height:auto;margin-bottom:22px
 }
-#consoleStage.projectHubMode:has(.discussionEmpty) #discussion .discussionFeed{
-  flex:none;min-height:0;overflow:visible;padding:0
+#consoleStage.projectHubMode:has(#discussion > .discussionFeed > .discussionEmpty) #discussion .discussionFeed{
+  flex:none;min-height:0;overflow:visible;padding-block:0
 }
-#consoleStage.projectHubMode:has(.discussionEmpty) .discussionEmpty{
+#consoleStage.projectHubMode:has(#discussion > .discussionFeed > .discussionEmpty) .discussionEmpty{
   margin:0;padding:0;min-height:0;gap:6px
 }
 #consoleStage.projectHubMode #controlHub{display:none!important}
@@ -3975,39 +3979,31 @@ body:has(#auxAside:not([hidden]) #sideReviewPane:not([hidden]) [data-merge-base-
   transition:background .12s ease
 }
 .modelRow:hover{background:color-mix(in srgb,var(--soft) 72%,transparent)}
-#inbox #dispatchOptions .modelList .modelRow .modelPickBtn,
-#followupModelMenu .modelRow .modelPickBtn{
+:is(#inbox #dispatchOptions,#followupModelMenu) .modelRow .modelPickBtn{
   flex:1;min-width:0;display:flex;align-items:center;gap:6px;text-align:left;
   min-height:33px;padding:4px 6px 4px 8px;border:0;border-radius:8px;background:transparent
 }
-#inbox #dispatchOptions .modelList .modelRow .modelPickBtn .agentMark,
-#followupModelMenu .modelRow .modelPickBtn .agentMark{width:15px;height:15px;flex:none}
-#inbox #dispatchOptions .modelList .modelRow .modelPickBtn .agentMark img,
-#followupModelMenu .modelRow .modelPickBtn .agentMark img{width:15px;height:15px}
+:is(#inbox #dispatchOptions,#followupModelMenu) .modelRow .modelPickBtn .agentMark{width:15px;height:15px;flex:none}
+:is(#inbox #dispatchOptions,#followupModelMenu) .modelRow .modelPickBtn .agentMark img{width:15px;height:15px}
 .modelFavBtn,
-#inbox #dispatchOptions .modelList .modelFavBtn,
-#followupModelMenu .modelFavBtn{
+:is(#inbox #dispatchOptions,#followupModelMenu) .modelFavBtn{
   flex:none;width:26px;height:26px;min-height:26px;padding:0;margin:0 3px 0 0;
   border:0;border-radius:7px;background:transparent;color:var(--muted);
   display:inline-grid;place-items:center;cursor:pointer;box-shadow:none;
   opacity:.24;transition:opacity .14s ease,background .14s ease,color .14s ease,transform .12s ease
 }
 .modelRow:hover .modelFavBtn,
-#inbox #dispatchOptions .modelList .modelRow:hover .modelFavBtn,
-#followupModelMenu .modelRow:hover .modelFavBtn,
+:is(#inbox #dispatchOptions,#followupModelMenu) .modelRow:hover .modelFavBtn,
 .modelFavBtn:focus-visible,
 .modelFavBtn.starred,
-#inbox #dispatchOptions .modelList .modelFavBtn.starred,
-#followupModelMenu .modelFavBtn.starred{opacity:1}
+:is(#inbox #dispatchOptions,#followupModelMenu) .modelFavBtn.starred{opacity:1}
 .modelFavBtn:hover,
-#inbox #dispatchOptions .modelList .modelFavBtn:hover,
-#followupModelMenu .modelFavBtn:hover{
+:is(#inbox #dispatchOptions,#followupModelMenu) .modelFavBtn:hover{
   background:light-dark(#f8eedb,#352c1c);color:light-dark(#c98114,#f5bf4f)
 }
 .modelFavBtn:active{transform:scale(.88)}
 .modelFavBtn.starred,
-#inbox #dispatchOptions .modelList .modelFavBtn.starred,
-#followupModelMenu .modelFavBtn.starred{
+:is(#inbox #dispatchOptions,#followupModelMenu) .modelFavBtn.starred{
   background:transparent;color:light-dark(#d4880f,#f7c14d)
 }
 .modelFavBtn.starred:hover,
@@ -4726,28 +4722,53 @@ dialog:has(.importSheet){width:min(540px,calc(100vw - 32px))}
 #taskStage #panel .drawerFeedback .drawerFollowup[hidden]{display:none!important}
 
 /* CLI Brand Logo next to Header Name inside Model Pickers */
-#dispatchOptions .plannerHeader,
-#followupModelMenu .plannerAgentHead{
+:is(#dispatchOptions,#followupModelMenu) :is(.plannerHeader,.plannerAgentHead){
   display:flex;align-items:center;justify-content:flex-start;gap:6px;min-width:0
 }
 :is(.plannerHeader,.plannerAgentHead) > strong{
   min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
-#inbox #dispatchOptions .plannerHeader .modelRefresh,
-#followupModelMenu .plannerAgentHead .modelRefresh{
+:is(#inbox #dispatchOptions,#followupModelMenu) :is(.plannerHeader,.plannerAgentHead) .modelRefresh{
   flex:0 0 28px;width:28px;min-height:28px;height:28px;padding:0;justify-content:center
 }
-#dispatchOptions .plannerHeader .agentMark,
-#dispatchOptions .plannerHeader .agentMark img,
-#followupModelMenu .plannerAgentHead .agentMark,
-#followupModelMenu .plannerAgentHead .agentMark img{
+:is(#dispatchOptions,#followupModelMenu) :is(.plannerHeader,.plannerAgentHead) .agentMark,
+:is(#dispatchOptions,#followupModelMenu) :is(.plannerHeader,.plannerAgentHead) .agentMark img{
   width:15px;height:15px;flex:none
 }
 
 
 #followupModelMenu .effortBar[hidden]{display:none!important}
-:is(#dispatchOptions,#followupModelMenu) .effortLabel{font:500 12px/18px var(--sans);color:var(--muted)}
-:is(#dispatchOptions,#followupModelMenu) .compactEffort .effortLabel{display:none}
+:is(#dispatchOptions,#followupModelMenu) .effortLabel{font:500 12.5px/18px var(--sans);color:var(--muted);flex:none}
+:is(#dispatchOptions,#followupModelMenu) .compactEffort{justify-content:space-between}
+:is(#dispatchOptions,#followupModelMenu) .compactEffort .effortLabel{display:inline}
+:is(#dispatchOptions,#followupModelMenu) .effortSelect{
+  height:28px;min-width:96px;max-width:150px;padding:0 10px;
+  border:1px solid var(--soft-line);border-radius:9px;background:var(--soft);color:var(--ink);
+  font:500 12.5px/18px var(--sans);cursor:pointer;outline:none
+}
+:is(#dispatchOptions,#followupModelMenu) .effortSelect:hover{border-color:var(--line)}
+:is(#dispatchOptions,#followupModelMenu) .effortSelect:focus-visible{border-color:var(--accent)}
+:is(#dispatchOptions,#followupModelMenu) .autoRouteBtn{
+  display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:6px 10px;margin:0 0 8px;
+  border:1px solid var(--soft-line);border-radius:10px;background:var(--soft);color:var(--ink);
+  font:500 13px/18px var(--sans);text-align:left;cursor:pointer;box-shadow:none;
+  transition:background .12s ease,border-color .12s ease
+}
+:is(#dispatchOptions,#followupModelMenu) .autoRouteBtn:hover{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 28%,var(--line))}
+:is(#dispatchOptions,#followupModelMenu) .autoRouteBtn.selected{
+  background:var(--tint);border-color:color-mix(in srgb,var(--accent) 36%,var(--line));color:var(--accent)
+}
+:is(#dispatchOptions,#followupModelMenu) .autoRouteBtn > svg{flex:none;color:var(--accent)}
+.autoRouteCopy{display:flex;align-items:baseline;gap:6px;flex:1;min-width:0;overflow:hidden}
+.autoRouteCopy strong{font:600 13px/18px var(--sans);color:inherit;flex:none}
+.autoRouteCopy small{font:400 11.5px/16px var(--sans);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.accountPicker.singleAccount{display:inline-flex;align-items:center;min-width:0;flex:1}
+.singleAccountInfo{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%}
+.singleAccountInfo .accountName{font:600 13px/19px var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.accountRemaining:empty{display:none}
+.accountRemaining[data-expiring="true"]{
+  background:var(--tint)!important;color:var(--accent)!important;font-weight:600
+}
 :is(#dispatchOptions,#followupModelMenu) .effortTrack{
   flex:1;min-width:0;display:flex;align-items:center;background:var(--soft);padding:2px;border-radius:9px;overflow-x:auto
 }
@@ -6019,10 +6040,17 @@ body button:is(.primary:not(.welcomeCard),.pillPrimary,.runAction,.ctxCompactPri
 #followupModelMenu .plannerGrid.compactModels.singleCol{grid-template-columns:minmax(0,1fr)}
 :is(#inbox #dispatchOptions,#followupModelMenu) .plannerGrid.compactModels{
   grid-template-columns:42px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
-  gap:0;min-height:118px;max-height:clamp(160px,32dvh,260px)
+  gap:0;min-height:158px;max-height:clamp(176px,34dvh,268px)
 }
-:is(#dispatchOptions,#followupModelMenu):has(.launchHeader) .plannerGrid.compactModels{
-  margin-top:6px;padding-top:6px;border-top:1px solid var(--soft-line);min-height:125px
+:is(#dispatchOptions,#followupModelMenu):has(.autoRouteBtn) .plannerGrid.compactModels{
+  margin-top:0;padding-top:8px;border-top:1px solid var(--soft-line);min-height:158px
+}
+#dispatchOptions:popover-open:has(.compactModels),
+#followupModelMenu:popover-open:has(.compactModels){display:flex;flex-direction:column}
+:is(#dispatchOptions,#followupModelMenu):has(.compactModels)>:not(.plannerGrid){flex:none}
+:is(#inbox #dispatchOptions,#followupModelMenu) .compactModels .providerTab,
+:is(#inbox #dispatchOptions,#followupModelMenu) .compactModels .providerButton{
+  width:34px;height:34px;min-height:34px;flex:none
 }
 :is(#dispatchOptions,#followupModelMenu) .compactModels .providerRail{
   contain:size;min-height:0;max-height:none;overflow-y:auto;scrollbar-width:none;gap:3px;padding-right:6px

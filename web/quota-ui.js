@@ -219,10 +219,16 @@ const clientSnapshots = new Map()
 export function updateClientQuotaSnapshots(list) {
   if (!Array.isArray(list)) return
   for (const group of accountRows(list.filter(r=>r?.agent))) {
+    const now = Date.now()
+    const h5Wins = freshWindows(group)
+      .filter((w) => classifyWindow(w) === '5h' && w.reset && w.reset > now)
+      .sort((a, b) => a.reset - b.reset)
+    const h5Reset = h5Wins.length ? h5Wins[0].reset : null
     for(const r of group.profiles||[group]){
       clientSnapshots.set(r.agent, {
         remaining: r.login==='signed-out'?null:worstRemaining(group),
         h5: r.login==='signed-out'?null:windowRemaining(group, '5h'),
+        h5Reset: r.login==='signed-out'?null:h5Reset,
         weekly: r.login==='signed-out'?null:windowRemaining(group, 'weekly'),
         email: r.login==='signed-out'?'':accountIdentity(r),
         plan: formatPlanLabel(r.plan),

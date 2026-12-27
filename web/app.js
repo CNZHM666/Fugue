@@ -4323,51 +4323,6 @@ async function saveLaunch(mode,executor,picked=false){
   updateSend()
   return true
 }
-function launchHeader(mode,popup,strategies){
-  const header=el('div','','launchHeader')
-  if(strategies)header.append(strategies)
-  const manual=mode==='direct'
-  const option=btn(manual?'返回主 Agent':'指定分工',async()=>{
-    if(manual&&(effectiveScheduling()?.launchMode==='direct'||directMode())&&!await saveLaunch('plan'))return
-    popup.hidePopover()
-    openLaunchPicker(!manual)
-  })
-  option.type='button'
-  option.title=manual?'由主 Agent 自主决定执行和委派':'为下一项任务指定执行模型，选择后生效'
-  option.prepend(icon(manual?'sparkle':'sliders',15))
-  option.dataset.launch=manual?'plan':'direct'
-  header.append(option)
-  return header
-}
-function plannerControls(project){
-  const bar=el('div','','launchTabs planStrategies')
-  for(const [mode,label] of [['economy','节省'],['balanced','均衡'],['quality','质量'],['speed','速度']]){
-    const item=btn(label,async()=>{
-      if(root!==project)return
-      await api('dispatch-mode',{root:project,mode})
-      if(root!==project)return
-      state.scheduling.mode=mode
-      for(const b of bar.children)b.setAttribute('aria-pressed',String(b===item))
-    })
-    item.type='button'
-    item.dataset.strategy=mode
-    item.setAttribute('aria-pressed',String(mode===(state.scheduling.mode||'balanced')))
-    bar.append(item)
-  }
-  const {bar:auto,sw}=buildModelSwitch('自主执行','launch')
-  sw.classList.add('launchAuto')
-  sw.setAttribute('aria-checked',String(!!state.scheduling.autoExecute))
-  sw.onclick=async()=>{
-    if(root!==project)return
-    sw.disabled=true
-    try{
-      await settings.toggleAutoExecute()
-      if(root===project)sw.setAttribute('aria-checked',String(!!state.scheduling.autoExecute))
-    } catch(error){report(error)}
-    finally{sw.disabled=false}
-  }
-  return {bar,auto}
-}
 const shortEffort=level=>!level?(document.documentElement.lang==='en'?'Auto':'默认'):document.documentElement.lang==='en'?({none:'Off',minimal:'Min',low:'Low',medium:'Med',high:'High',xhigh:'XHigh',max:'Max',ultra:'Ultra',persistent:'Max+'}[level]||level):effortLabel(level)
 function effortSlider(bar,stops,index,pick){
   const planner=bar.classList.contains('plannerEffort')
@@ -4375,8 +4330,33 @@ function effortSlider(bar,stops,index,pick){
   bar.replaceChildren()
   bar.hidden=stops.length<2||!available.length
   if(bar.hidden)return
-  const value=el('span',document.documentElement.lang==='en'?'Effort':'强度','effortLabel')
-  bar.classList.toggle('compactEffort',stops.length>7)
+  const isEn=document.documentElement.lang==='en'
+  const value=el('span',isEn?'Effort':'思考强度','effortLabel')
+  const compact=stops.length>5
+  bar.classList.toggle('compactEffort',compact)
+  if(compact){
+    const select=el('select','','effortSelect')
+    select.setAttribute('aria-label',isEn?'Thinking effort':'思考强度')
+    const current=available.includes(index)?index:available[0]
+    stops.forEach((s,i)=>{
+      const opt=new Option(s.label,String(i),false,i===current)
+      opt.disabled=!!s.disabled
+      if(s.title)opt.title=s.title
+      select.add(opt)
+    })
+    select.value=String(current)
+    select.onclick=e=>e.stopPropagation()
+    select.onchange=e=>{
+      e.stopPropagation()
+      const next=Number(select.value)
+      if(Number.isInteger(next)&&stops[next]&&!stops[next].disabled&&next!==index){
+        index=next
+        pick(stops[next])
+      }
+    }
+    bar.append(value,select)
+    return
+  }
   const track=el('div','','effortTrack')
   track.style.touchAction='none'
   track.style.userSelect='none'
@@ -4467,24 +4447,6 @@ function addModelRow(list,row,agent,model,refresh,planner=false,chat=false){
   const indicator=el('span','','modelSelection')
   if(selected)indicator.append(icon('check',15))
   row.append(indicator)
-  if(!model||chat){list.append(row);return}
-  const title=excluded?'恢复自动选择':'排除自动选择'
-  const trigger=btn('',async()=>{
-    const project=root
-    trigger.disabled=true
-    try{
-      const {preferences}=await api('dispatch-preferences',{patch:{exclusion:{key:protocol+':'+model,exclude:!excluded}}})
-      if(project!==root)return
-      state.scheduling.preferences=preferences
-      if(row.isConnected)await refresh()
-      updateSend()
-    }catch(error){report(error)}
-    finally{trigger.disabled=false}
-  },'modelExclude',title)
-  trigger.type='button'
-  trigger.setAttribute('aria-label',title+' '+model)
-  trigger.append(icon(excluded?'restoreModel':'excludeModel',14))
-  indicator.before(trigger)
   if(!excluded){list.append(row);return}
   row.classList.add('excludedModel')
   let group=list.querySelector('.excludedModels')
@@ -4534,13 +4496,34 @@ function positionModelMenu(menu,anchor,estimate,live){
   },{once:true})
 }
 function openLaunchPicker(manual=false){
-  // The picker follows the selected launch mode, independent of the draft or thread.
-  if(manual===true||effectiveScheduling()?.launchMode==='direct'||directMode()){
-    const popup=$('#followupModelMenu')
-    plannerButton.setAttribute('aria-controls',popup.id)
-    popup.addEventListener('toggle',()=>plannerButton.setAttribute('aria-expanded',String(popup.matches(':popover-open'))),{once:true})
-    return openUnifiedModelPicker({anchor:plannerButton,currentToken:activeManualAssignment()||'@'+composerAgent(),
-      controls:launchHeader('direct',popup),onSelect:token=>saveLaunch('direct',token,true).catch(report)})
+  const draft=activeDraftTask()
+  const inProjectTask=!!draft||directMode()
+  if(manual===true||inProjectTask){
+    plannerButton.setAttribute('aria-controls',dispatchOptions.id)
+    const isAuto=!directMode()&&draft?.launchMode==='plan'
+    let autoRow=null
+    if(draft&&!directMode()&&state?.scheduling?.planner){
+      autoRow=btn('',async()=>{
+        await saveLaunch('plan')
+        dispatchOptions.hidePopover()
+      },'autoRouteBtn'+(isAuto?' selected':''))
+      autoRow.type='button'
+      autoRow.setAttribute('aria-pressed',String(isAuto))
+      autoRow.title='由主 Agent 结合任务复杂度与 5h 临期额度自动选择模型与账号'
+      const copy=el('span','','autoRouteCopy')
+      copy.append(el('strong','自动调度'),el('small','按能力与临期额度选模'))
+      autoRow.append(icon('sparkle',14),copy)
+      if(isAuto)autoRow.append(el('span','','modelSelection'))
+      if(isAuto)autoRow.lastChild.append(icon('check',15))
+    }
+    return openUnifiedModelPicker({
+      anchor:plannerButton,
+      popoverEl:dispatchOptions,
+      currentToken:isAuto?'':(activeManualAssignment()||'@'+composerAgent()),
+      controls:autoRow,
+      stayOpenForEffort:true,
+      onSelect:token=>saveLaunch('direct',token,true).catch(report),
+    })
   }
   plannerButton.setAttribute('aria-controls',dispatchOptions.id)
   const project=root
@@ -4808,13 +4791,12 @@ function openLaunchPicker(manual=false){
     renderCurrent()
     if(scroll)body.querySelector('.modelList').scrollTop=scroll
   }
-  const {bar,auto}=plannerControls(project)
-  dispatchOptions.replaceChildren(launchHeader('plan',dispatchOptions,bar),grid,effortBar,auto,fastCtrl.bar)
+  dispatchOptions.replaceChildren(grid,effortBar,fastCtrl.bar)
   dispatchOptions.style.visibility='hidden'
   dispatchOptions.showPopover()
-  positionModelMenu(dispatchOptions,plannerButton,380,live)
+  positionModelMenu(dispatchOptions,plannerButton,340,live)
   show(owner)
-  dispatchOptions.querySelector('[data-launch=plan],.providerButton')?.focus({preventScroll:true})
+  dispatchOptions.querySelector('.providerButton')?.focus({preventScroll:true})
 }
 let dismissedSuggestion
 function suggestResult(text){
@@ -5692,7 +5674,7 @@ sidePreview = createSidePreview({
     field.setSelectionRange(field.value.length,field.value.length)
   },
 });
-function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), currentToken = "", fixedAgent = "", title = "", automatic, pinned, allowedAgents, resources, controls, plannerOnly=false, chat=false, localFast, onSelect }) {
+function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), currentToken = "", fixedAgent = "", title = "", automatic, pinned, allowedAgents, resources, controls, stayOpenForEffort=false, plannerOnly=false, chat=false, localFast, onSelect }) {
   if (!popoverEl || !anchor || !state) return;
   if (popoverEl.matches(":popover-open") && popoverEl._anchor === anchor) {
     popoverEl.hidePopover();
@@ -5719,8 +5701,7 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
   const headerBar = title ? el("div", title, "unifiedPickerTitle") : null;
   const rail = el("div", "", "providerRail");
   const body = el("div", "", "plannerModels");
-  const grid = el("div", "", "plannerGrid");
-  if(chat||controls)grid.classList.add('compactModels')
+  const grid = el("div", "", "plannerGrid compactModels");
   if (!fixedAgent) grid.append(rail, body);
   else {
     grid.classList.add("singleCol");
@@ -5753,7 +5734,7 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
       if(!live())return
       const tok=tokenFor(agent,modelItem.id,s.value)
       cur=parseTok(tok)
-      if(!controls)popoverEl.hidePopover()
+      if(!controls&&!stayOpenForEffort)popoverEl.hidePopover()
       onSelect(tok)
     })
   }
@@ -5782,7 +5763,7 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
         const eff = active ? cur.effort : "";
         const tok = tokenFor(f.agent,f.model,eff);
         cur = parseTok(tok);
-        if(controls)showProvider(f.agent)
+        if(controls||stayOpenForEffort)showProvider(f.agent)
         else popoverEl.hidePopover();
         onSelect(tok);
       }, "modelOption modelPickBtn" + (active ? " selected" : ""));
@@ -5868,7 +5849,7 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
       const opt = btn("", () => {
         const tok=tokenFor(agent,m.id,active?cur.effort:'')
         cur=parseTok(tok)
-        if(controls && !active && m.efforts?.length){
+        if((controls||stayOpenForEffort) && !active && m.efforts?.length){
           showProvider(agent)
         }else popoverEl.hidePopover()
         onSelect(tok);
@@ -5886,7 +5867,7 @@ function openUnifiedModelPicker({ anchor, popoverEl = $("#followupModelMenu"), c
       }
       if(!opt.disabled)firstAvailable??=m
       if(active&&!opt.disabled)pickedItem=m
-      if(!chat&&!opt.disabled&&!controls){
+      if(!chat&&!opt.disabled&&!controls&&!stayOpenForEffort){
         let timer
         opt.onmouseenter=()=>{timer=setTimeout(()=>{
           if(live()&&opt.isConnected&&opt.matches(':hover'))renderEffort(agent,m)

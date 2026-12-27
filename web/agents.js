@@ -36,17 +36,31 @@ export function brandAccounts(ids, current) {
   }
   return [...brands.values()]
 }
+function formatShortReset(ts) {
+  if (!ts) return ''
+  const diff = ts - Date.now()
+  if (diff <= 0 || diff > 2.5 * 3600000) return ''
+  const mins = Math.max(1, Math.round(diff / 60000))
+  if (mins < 60) return `${mins}m`
+  const h = Math.floor(mins / 60), m = mins % 60
+  return m >= 10 ? `${h}h${m}m` : `${h}h`
+}
 function paintAccount(node) {
   const {account,alias,fallback,brand}=node.dataset
-  const {email,remaining,nickname}=getClientQuotaSnapshot(account)||{}
+  const {email,remaining,h5Reset,nickname}=getClientQuotaSnapshot(account)||{}
   const primary=nickname||alias||email||fallback
   const pct=Number.isFinite(remaining)?Math.round(remaining)+'%':''
+  const expiring=pct&&remaining>0?formatShortReset(h5Reset):''
   const quota=node.querySelector('.accountRemaining')
-  node.querySelector('.accountName').textContent=primary
-  quota.dataset.level=quotaState(remaining)
-  quota.textContent=pct
-  quota.title=pct?'最低剩余额度 '+pct:''
-  node.title=[...new Set([primary,email,quota.title].filter(Boolean))].join(' · ')
+  const nameEl=node.querySelector('.accountName')
+  if(nameEl)nameEl.textContent=primary
+  if(quota){
+    quota.dataset.level=quotaState(remaining)
+    quota.dataset.expiring=expiring?'true':'false'
+    quota.textContent=expiring?`${pct} · ${expiring}`:pct
+    quota.title=pct?(expiring?`最低剩余额度 ${pct} · 5h 窗口 ${expiring} 后重置（临期优先）`:`最低剩余额度 ${pct}`):''
+  }
+  node.title=[...new Set([primary,email,quota?.title].filter(Boolean))].join(' · ')
   if(brand)node.setAttribute('aria-label',brand+' 账号 · '+node.title)
 }
 function showAccounts(wrapper) {
@@ -65,15 +79,27 @@ function showAccounts(wrapper) {
   if(button.disabled&&wrapper.lastChild.matches(':popover-open'))wrapper.lastChild.hidePopover()
 }
 document.addEventListener('fugue:quota-updated',()=>{
-  for(const node of document.querySelectorAll('.accountPicker button[data-account]'))paintAccount(node)
-  for(const wrapper of document.querySelectorAll('.accountPicker'))showAccounts(wrapper)
+  for(const node of document.querySelectorAll('.accountPicker [data-account]'))paintAccount(node)
+  for(const wrapper of document.querySelectorAll('.accountPicker:has([role=option])'))showAccounts(wrapper)
 })
 export function accountControl(ids, current, change) {
   const group = ids.filter(id => brandOf(id) === brandOf(current))
   if (group.length < 2) {
+    const wrap = document.createElement('div')
+    wrap.className = 'accountPicker singleAccount'
+    const row = document.createElement('div')
+    row.className = 'singleAccountInfo'
+    const label = agentLabel(current)
+    Object.assign(row.dataset, { account: current, alias: label, fallback: label })
     const name = document.createElement('strong')
-    name.textContent = agentLabel(current)
-    return name
+    name.className = 'accountName'
+    name.textContent = label
+    const quota = document.createElement('small')
+    quota.className = 'accountRemaining'
+    row.append(name, quota)
+    paintAccount(row)
+    wrap.append(row)
+    return wrap
   }
   const brand = brandOf(current)
   const brandName = brands[brand]?.[0] || agentLabel(brand)
