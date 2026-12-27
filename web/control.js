@@ -375,8 +375,8 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
     }
     if(!rows.length)feed.append(el('small','还没有操作记录'))
   }
-  async function perform(row,action){
-    await api('action',{fromControl:true,root:row.root,id:row.id,action,input:row.approval?.nonce})
+  async function perform(row,action,extra={}){
+    await api('action',{fromControl:true,root:row.root,id:row.id,action,input:row.approval?.nonce,...extra})
     urgentPrev=''
     await Promise.all([refresh(),sync().catch(()=>{})])
     refreshUrgent()
@@ -503,12 +503,12 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
           .map(r=>`${String(r.pr.repo).toLowerCase()}#${r.pr.number}`),
       )
       const urgent=allRows
-        .filter(r=>r.approval?.nonce||['needs_approval','review_ready','blocked','failed'].includes(r.status)||(r.status==='merged'&&r.pr?.remoteState==='failing'))
+        .filter(r=>r.approval?.nonce||r.quotaWait||r.relayOffer?.candidates?.length||['needs_approval','review_ready','blocked','failed'].includes(r.status)||(r.status==='merged'&&r.pr?.remoteState==='failing'))
         .sort((a,b)=>rank(a)-rank(b)||b.updated-a.updated)
       const pendingPRs=(hubPrData.prs||[]).filter(p=>!activePrKeys.has(`${String(p.repo).toLowerCase()}#${p.number}`))
       const totalCount=urgent.length+pendingPRs.length
       const key=JSON.stringify([
-        urgent.slice(0,4).map(r=>[r.root,r.id,r.status,r.approval?.nonce,r.pr?.remoteState,r.pr?.remoteSummary]),
+        urgent.slice(0,4).map(r=>[r.root,r.id,r.status,r.approval?.nonce,!!r.quotaWait,r.relayOffer?.candidates?.map(c=>[c.token,c.remaining]),r.pr?.remoteState,r.pr?.remoteSummary]),
         pendingPRs.map(p=>[p.repo,p.number,p.fingerprint]),
         hubPrData.hiddenDraftCount,prIncludeDrafts,prExpanded,prDispatching,current().hubAccess,
       ])
@@ -541,13 +541,31 @@ export function controlHub({$,el,btn,icon,api,sync,report,current,enter,active,o
           const info=el('div','','hubUrgentInfo')
           info.append(el('small',name(row.root)))
           if(row.pr?.number)info.append(el('span',`PR #${row.pr.number}`,'hubPrBadge'))
-          info.append(el('strong',row.title),el('small',row.status==='merged'&&row.pr?.remoteSummary?row.pr.remoteSummary:labels[row.status]||row.status))
+          const statusMeta=row.quotaWait
+            ?`等待额度 · ${row.relayOffer?.candidates?.length?'可一键接力':'自动检测中'}`
+            :row.relayOffer?.candidates?.length
+              ?`额度受限 · 可接力 (${row.relayOffer.candidates.length})`
+              :row.status==='merged'&&row.pr?.remoteSummary?row.pr.remoteSummary:labels[row.status]||row.status
+          info.append(el('strong',row.title),el('small',statusMeta))
           info.onclick=()=>enter(row.root,row.id)
           const acts=el('div','','hubUrgentActions')
           if(row.approval?.nonce&&current().hubAccess!=='readonly'){
             acts.append(
               action('允许一次',async()=>{await perform(row,'approveOnce');urgentPrev='';refreshUrgent()},'fgPillBtn primary'),
               action('拒绝',async()=>{await perform(row,'declineOnce');urgentPrev='';refreshUrgent()},'fgPillBtn'),
+            )
+          }else if(row.relayOffer?.candidates?.length&&current().hubAccess!=='readonly'){
+            const top=row.relayOffer.candidates[0]
+            const relayText=(top.crossVendor?'授权接力 · ':'接力 · ')+top.label+(top.remaining!=null?` (${top.remaining}%)`:'')
+            acts.append(
+              action(relayText,async()=>{await perform(row,'relay',{assignment:top.token});report(`已接力至 ${top.label}`);urgentPrev='';refreshUrgent()},'fgPillBtn primary'),
+              ...(row.quotaWait?[action('取消等待',async()=>{await perform(row,'cancelQuota');urgentPrev='';refreshUrgent()},'fgPillBtn')]:[]),
+              action('详情',()=>enter(row.root,row.id),'fgPillBtn'),
+            )
+          }else if(row.quotaWait&&current().hubAccess!=='readonly'){
+            acts.append(
+              action('取消等待',async()=>{await perform(row,'cancelQuota');urgentPrev='';refreshUrgent()},'fgPillBtn'),
+              action('查看',()=>enter(row.root,row.id),'fgPillBtn'),
             )
           }else{
             const ctaLabel=row.status==='review_ready'?(row.pr?'审阅并推回':'查看变更'):row.pr?.remoteState==='failing'?'查看并续修':'去处理'

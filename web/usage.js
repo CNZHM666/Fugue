@@ -1842,6 +1842,9 @@ export function usageView({
 
     try {
       await render({ initial: true, agent: options.agent })
+      if (options.tab && options.tab !== 'accounts') {
+        page.querySelector(`[data-tab="${options.tab}"]`)?.click()
+      }
     } catch (e) {
       page.textContent = '读取失败，请重新打开用量。'
       report(e)

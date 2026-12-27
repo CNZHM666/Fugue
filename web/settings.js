@@ -1353,7 +1353,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    ['effort','允许同模型调整强度','Allow another effort'],
    ['provider','允许同平台更换模型','Allow other models on this provider'],
    ['any','允许跨平台接力','Allow other providers']])
- row(globalStrategyGroup,'自动接力范围','Relay scope',relayScope,'优先使用独立额度的授权账号，保持模型和强度。放宽范围后逐级查找。手动指定、自己完成和复核只换账号。','First try authorized accounts with separate quotas, keeping the model and effort. Broader options add fallbacks. Pinned models, self-only work and reviews keep both.')
+ row(globalStrategyGroup,'自动接力范围','Relay scope',relayScope,'优先消耗 2.5 小时内即将重置的临期 5h 额度；固定模型默认仅在同模型授权账号间自动续跑，跨平台接力可在此放开或随时在桌面/手机端一键授权。','Prioritize soon-expiring 5h quota first. Pinned models auto-resume across same-model authorized accounts; cross-vendor relay can be enabled here or authorized per task from desktop/mobile.')
  relayScope.onchange=async()=>{
    relayScope.disabled=true
    try{await api('planning-policy',{relayScope:relayScope.value});await sync();updateSend()}

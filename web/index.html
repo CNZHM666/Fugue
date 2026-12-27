@@ -87,12 +87,15 @@
               <span id="consoleRunBadge" class="workTabBadge" hidden></span>
               <span id="projectOptions" aria-hidden="true" hidden></span>
             </button>
-            <button type="button" id="quickProjectSettings" hidden aria-label="项目设置" title="项目设置"></button>
             <div id="taskTabList" class="taskTabList"></div>
             <button id="newTaskTab" type="button" class="iconButton newTaskTabBtn" aria-label="新建独立任务 (Ctrl+T)" title="新建独立任务 (Ctrl+T)" hidden></button>
           </div>
+          <div id="hubAgentSwitcher" class="hubAgentSwitcher" hidden role="tablist" aria-label="切换主 Agent"></div>
           <span class="workPlace" hidden>总览</span>
           <span class="spacer"></span>
+          <div id="hubHeaderActions" class="hubHeaderActions" hidden></div>
+          <button type="button" id="openProjectMainAgent" class="projectMainAgentBtn" hidden aria-label="打开本项目主 Agent" title="切到总览中的「项目主 Agent」"></button>
+          <button type="button" id="quickProjectSettings" class="iconButton" hidden aria-label="项目设置" title="项目设置"></button>
           <button id="hubTasksToggle" class="iconButton" aria-label="跨项目任务" title="跨项目任务" aria-expanded="false" aria-controls="summaryPanel" hidden></button>
           <button id="taskListToggle" class="iconButton" aria-label="项目任务" title="项目任务" aria-expanded="false" aria-controls="summaryPanel" hidden></button>
           <button disabled id="summaryToggle" class="iconButton" aria-label="摘要" title="摘要" aria-controls="summaryPanel" aria-expanded="false"></button>

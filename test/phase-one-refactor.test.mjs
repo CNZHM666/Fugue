@@ -240,7 +240,7 @@ test('交付账本（Ledger v1）：完整留存成功、返工、接力、失�
   assert.equal(e1.quota.overlapTurns, 1)
   assert.equal(e1.tokens.unpricedApproval, 5000)
   assert.ok(e1.apiEstimateUsd > 0)
-  assert.equal(e1.relayCount, 2) // 1 recovery + 1 additional account
+  assert.equal(e1.relayCount, 1) // single failover to second account is counted once
   assert.equal(e2.finalOutcome, 'failed')
 
   // Undo updates the same ledger entry instead of duplicating

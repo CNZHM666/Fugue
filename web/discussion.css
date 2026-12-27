@@ -174,8 +174,8 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
 }
 
 
-body.hubView .workArea #consoleStage.startingTask:not(.hubChat,[hidden]){padding-block:0 clamp(14px,3vh,24px);justify-content:flex-start}
-body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #starterTitle{display:grid;place-content:center;grid-auto-flow:column;align-items:center;flex:1;margin:0}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat,[hidden]){padding-block:clamp(16px,4vh,36px) clamp(24px,11vh,96px);justify-content:center}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #starterTitle{display:flex;justify-content:center;align-items:center;gap:8px;flex:none;margin:0 0 22px}
 #consoleStage.restoringHub #starterTitle{visibility:hidden}
 .workArea[data-loading-project] .workHeader::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--accent);opacity:.45}
 .workArea[data-loading-project] .workHeader{position:relative}
@@ -200,10 +200,12 @@ body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #starterTitle{di
 
 
 
-body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #inbox{order:3}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #inbox{order:2;margin-top:0}
 body.hubView .workArea #consoleStage.startingTask:not(.hubChat):has(#controlResponse:not(:empty)) #starterTitle{display:none}
-body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #controlHub{margin:0 auto 14px;max-height:calc(100dvh - 300px);overflow:auto}
-body.hubView .workArea #consoleStage.startingTask:not(.hubChat):has(#controlResponse:not(:empty)) #inbox{margin-top:auto}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #controlHub{order:3;margin:16px auto 0;max-height:calc(100dvh - 340px);overflow:auto}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat):has(#controlResponse:not(:empty)){justify-content:flex-start;padding-block:12px clamp(14px,3vh,24px)}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat):has(#controlResponse:not(:empty)) #controlHub{order:1;margin:0 auto 14px}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat):has(#controlResponse:not(:empty)) #inbox{order:2;margin-top:auto}
 body.hubView .workArea #consoleStage.startingTask #quick{min-height:36px}
 
 

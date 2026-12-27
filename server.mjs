@@ -940,6 +940,7 @@ function publicRun(r) {
     local: r.local,
     canFollowUp: continuationIndex(r) >= 0,
     quotaWait: r.quotaWait,
+    relayOffer: r.relayOffer || undefined,
     canRerun: !r.quotaWait&&canRerun(r),
     canRetry: canRetry(r),
     overlap: r.overlap || [],
@@ -1501,7 +1502,9 @@ const server = http.createServer(async (req, res) => {
           rows.push({root:project,id:r.id,title:caption||r.goalTitle||r.title,status:r.status,
             pr:cached?.pr||r.pr,
             approval:b.hub&&r.status==='needs_approval'&&r.approval?{command:r.approval.command,protocol:r.approval.protocol,host:r.approval.host,reason:r.approval.reason,cwd:r.approval.cwd,nonce:r.approval.nonce,session:r.approval.session,rule:!!r.approval.rule}:undefined,
-            quotaWait:r.quotaWait,agent:cached?.agent||r.steps[r.index].agent,updated:runTime(r),hasChanges:!!r.files?.length})
+            quotaWait:r.quotaWait,
+            relayOffer:b.hub&&r.relayOffer?r.relayOffer:undefined,
+            agent:cached?.agent||r.steps[r.index].agent,updated:runTime(r),hasChanges:!!r.files?.length})
           if(rows.length>=(query?100:b.all?Infinity:6))break
         }
         if(query&&rows.length>=100)break
@@ -2904,8 +2907,11 @@ const server = http.createServer(async (req, res) => {
       out=publicRun(run)
     } else if (url.pathname === '/action') {
       if(b.fromControl&&(!visible.some(p=>p.root===root)||resolveAccess(readControl,root).hubAccess==='readonly'||
-        !['stop','approveOnce','approveSession','approveProject','declineOnce'].includes(b.action)))throw Error('请在项目中处理此任务。')
+        !['stop','approveOnce','approveSession','approveProject','declineOnce','relay','cancelQuota'].includes(b.action)))throw Error('请在项目中处理此任务。')
       let recoveryNote
+      if(b.action==='relay'&&remote.enabled&&remote.lookup(req)){
+        recoveryNote={remoteStrict:true}
+      }
       if(b.action==='recover'){
         const run=engine.runs.get(b.id)
         if(!run||!['blocked','failed'].includes(run.status)||runTime(run)!==b.updated||
@@ -2925,7 +2931,7 @@ const server = http.createServer(async (req, res) => {
       }
       engine.action(b.id, b.action, b.input, b.revision, b.assignment, b.local, b.files, recoveryNote)
       if (['complete', 'merge', 'discard'].includes(b.action)) advance(engine)
-      if (delivering || b.action === 'review') out = publicRun(engine.runs.get(b.id))
+      if (delivering || ['review', 'relay', 'cancelQuota'].includes(b.action)) out = publicRun(engine.runs.get(b.id))
     } else if (url.pathname === '/preview' || url.pathname === '/references') {
       const r = engine.runs.get(b.id)
       if (b.id && !r) throw Error('未找到执行记录。')
