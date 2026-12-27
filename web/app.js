@@ -136,6 +136,7 @@ let state,
   lastTaskTab = null,
   openTaskTabs = [],
   directWriteOnce = false,
+  activeReviewStats = { enabled: false, files: 0, added: 0, removed: 0 },
   taskRefs = [],
   composerMode = "",
   projectFileCache = { root: null, files: [] },
@@ -1232,6 +1233,7 @@ async function switchTo(dir, options = {}) {
     projectFileCache={root:null,files:[]}
     pendingLocation=selected=null
     lastTaskTab=null
+    activeReviewStats={enabled:false,files:0,added:0,removed:0}
     openTaskTabs=[]
     activeWorkTab='console'
     if (keepHubProject) {
@@ -1693,9 +1695,82 @@ function recentButton(r){
   if(r.quotaWait)mark.append(icon('clock',13))
   item.append(mark,el('span',title))
   if(hint)item.append(el('small',hint,'recentHint'))
+  item.oncontextmenu = (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    showTaskContextMenu(r, item, e.clientX, e.clientY)
+  }
+  item.onkeydown = (e) => {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault()
+      const b = item.getBoundingClientRect()
+      showTaskContextMenu(r, item, b.left + 12, b.bottom + 2)
+    }
+  }
   paintRecent(item)
   return item
 }
+const taskContextMenu = el('div', '', 'menu');
+taskContextMenu.id = 'taskContextMenu';
+taskContextMenu.hidden = true;
+document.body.append(taskContextMenu);
+function hideTaskContextMenu() {
+  taskContextMenu.hidden = true;
+}
+function showTaskContextMenu(r, anchor, x, y) {
+  hideProjectMenu();
+  hideDockHover();
+  const entries = [];
+  const addItem = (name, glyph, handle, cls = '') => {
+    const b = btn(name, async () => {
+      hideTaskContextMenu();
+      await handle();
+    }, cls);
+    b.prepend(icon(glyph, 15));
+    entries.push(b);
+  };
+  const isLive = ['running', 'starting'].includes(r.status);
+  const isDelivered = ['merged', 'completed'].includes(r.status);
+  if (isLive) {
+    addItem('停止任务', 'stop', async () => {
+      try {
+        await api('action', { root: r.root, id: r.id, action: 'stop' });
+        await sync();
+        report('已请求停止任务');
+      } catch (err) { report(err); }
+    }, 'removeProject');
+  } else {
+    addItem('归档任务', 'archiveRun', async () => {
+      if (!isDelivered && !(await confirmArchive('归档此任务并清理未合并的隔离工作区？'))) return;
+      try {
+        await api('action', { root: r.root, id: r.id, action: 'archive' });
+        if (selected === r.id && root === r.root) {
+          selected = null;
+          lastTaskTab = null;
+          openNewTaskTab(root).catch(report);
+        }
+        projectKey = null;
+        await sync();
+        renderProjects();
+        report('任务已归档');
+      } catch (err) { report(err); }
+    }, isDelivered ? '' : 'removeProject');
+  }
+  taskContextMenu.replaceChildren(...entries);
+  taskContextMenu.hidden = false;
+  taskContextMenu.style.left = Math.max(8, Math.min(x, innerWidth - taskContextMenu.offsetWidth - 8)) + 'px';
+  taskContextMenu.style.top = Math.max(8, Math.min(y, innerHeight - taskContextMenu.offsetHeight - 8)) + 'px';
+  entries[0]?.focus();
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!taskContextMenu.hidden && !taskContextMenu.contains(e.target)) hideTaskContextMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !taskContextMenu.hidden) {
+    hideTaskContextMenu();
+    e.stopPropagation();
+  }
+});
 async function recentFor(host,p){
   const all=allRecent.has(p)
   const {rows:rawRows}=await api('sidebar-tasks',{root:p,all})
@@ -6094,7 +6169,77 @@ sideGit = createSideGit({
 });
 import {shells} from "/shells.js"
 import {sideTabs} from '/side-tabs.js'
-const dock=sideTabs({el,btn,api,report,openGeneral:()=>settings.openTab("general"),exitDockFull,data:workspaceData,addWebsite:sideGit.summary.addWebsite,project:()=>root,task:()=>selected,show:switchSideTab,onEmpty:()=>{$('#close').click();setSideTabVisual('new')},closePreview:(entry,global)=>sidePreview.close(entry,global),read:(path,id)=>docs.open(path,id,root)})
+const isDeliverablePath = p => /\.(?:html?|md|pdf|docx?|xlsx?|pptx?|csv|png|webp|jpe?g|gif|svg|mp[34]|webm|wav|zip|exe)$/i.test(p || '')
+const isHtmlPage = p => /\.html?$/i.test(p || '')
+function countDiffLines(diffText = '') {
+  let added = 0, removed = 0
+  for (const line of String(diffText || '').split('\n')) {
+    if (line.startsWith('+++') || line.startsWith('---')) continue
+    if (line.startsWith('+')) added++
+    else if (line.startsWith('-')) removed++
+  }
+  return { added, removed }
+}
+async function listDeliverables() {
+  if (!state?.listed || !root || starter) return []
+  const targetRoot = root
+  const taskId = selected && activeWorkTab === selected ? selected : null
+  const r = taskId ? (state?.runs || []).find(x => x.id === taskId) : null
+  const [refsRes, outputsRes] = await Promise.all([
+    api('references', { root: targetRoot, id: taskId }).catch(() => ({ files: [] })),
+    taskId ? Promise.resolve([]) : api('project-outputs', { root: targetRoot }).catch(() => []),
+  ])
+  const available = new Set(refsRes?.files || [])
+  const rows = []
+  const seen = new Set()
+  const validRun = !r?.buildBlocked && !r?.restored && ['completed', 'merged', 'review_ready'].includes(r?.status)
+  for (const a of taskId ? (r?.artifacts || []) : (Array.isArray(outputsRes) ? outputsRes : [])) {
+    const name = a.outputName || a.name
+    if (!name || seen.has('art:' + name)) continue
+    seen.add('art:' + name)
+    const expired = taskId ? !validRun : a.state === 'expired'
+    if (expired) continue
+    const saved = a.state === 'saved'
+    rows.push({
+      label: name,
+      glyph: 'launch',
+      hint: saved ? '已保存' : '产物',
+      open: async () => {
+        if (saved && window.fugueDesktop?.revealOutput) return window.fugueDesktop.revealOutput(targetRoot, name)
+        if (!taskId && a.id) await openRun(a.id)
+        const target = [...document.querySelectorAll('.artifactRow')].find(n => n.textContent.includes(a.name))
+        target?.scrollIntoView({ block: 'center' })
+      },
+    })
+  }
+  const pins = workspaceData.get('output').filter(x => (x.task || null) === (taskId || null))
+  const runFiles = taskId
+    ? (r?.restored ? [] : (r?.files || []).filter(isDeliverablePath))
+    : [
+        ...(refsRes?.files || []).filter(isHtmlPage),
+        ...(state?.runs || [])
+          .filter(x => ['completed', 'merged'].includes(x.status) && !x.restored)
+          .flatMap(x => x.files || [])
+          .filter(isDeliverablePath),
+      ]
+  const paths = [...new Set([...pins.map(x => x.value), ...runFiles.toSorted((a, b) => Number(isHtmlPage(b)) - Number(isHtmlPage(a)))])]
+  for (const p of paths) {
+    if (!p || seen.has(p)) continue
+    if (available.size && !available.has(p)) continue
+    seen.add(p)
+    const page = isHtmlPage(p)
+    const base = p.split('/').pop() || p
+    rows.push({
+      label: base,
+      title: p,
+      glyph: page ? 'globe' : 'document',
+      hint: page ? '预览' : '',
+      open: () => (page ? switchSideTab('preview', false, p, { global: !taskId }) : docs.open(p, taskId, targetRoot)),
+    })
+  }
+  return rows
+}
+const dock=sideTabs({el,btn,api,report,openGeneral:()=>settings.openTab("general"),exitDockFull,data:workspaceData,addWebsite:sideGit.summary.addWebsite,listArtifacts:listDeliverables,project:()=>root,task:()=>selected,show:switchSideTab,onEmpty:()=>{$('#close').click();setSideTabVisual('new')},closePreview:(entry,global)=>sidePreview.close(entry,global),read:(path,id)=>docs.open(path,id,root)})
 const openShell=shells({el,btn,project:()=>starter?"@computer":root,task:()=>!starter&&drawerRoot===root&&selected&&!state?.runs?.find(r=>r.id===selected)?.direct?selected:null,report})
 function setSideTabVisual(tab, readingFile = false,entry,existing) {
   if(starter&&!['new','terminal'].includes(tab))return
@@ -7625,6 +7770,8 @@ async function detail(initialData, fresh) {
   } else {
     review("", [], null, { title: "", isGit: false, canCommit: false, selectable: false });
   }
+  const diffCounts = hasReviewDiff ? countDiffLines(r.diff) : { added: 0, removed: 0 };
+  activeReviewStats = { enabled: hasReviewDiff, files: r.files?.length || 0, ...diffCounts };
   dock.review(hasReviewDiff,r.files?.length||0)
   if (!hasReviewDiff && activeSideTab === "review") setSideTabVisual("new")
   if(activeSideTab==="terminal")openShell.syncTask()
@@ -8537,8 +8684,7 @@ async function detail(initialData, fresh) {
     target.append(control);
   }
   if (active) {
-    if (r.auto && r.index + 1 < r.steps)
-      action(r.pauseAfter ? "取消暂停" : "本步结束后暂停", "pauseAfter");
+    // Keep the running task header clean (archive/stop controls live in the sidebar task context menu).
   } else if (!["merged", "completed", "discarded"].includes(r.status)) {
     if (r.conflict) action(r.upstreamChanged?"复查上游变更":"生成冲突修复方案", "resolve");
     if (r.status === "review_ready") {
@@ -8611,15 +8757,6 @@ async function detail(initialData, fresh) {
       r.status !== "failed"
     )
       action("继续执行", "resume");
-    if (r.canRerun)
-      taskActions.append(decorate(btn("", () => confirmRerun(id, drawerRoot)), "refresh", "重新执行"));
-    action(
-      "归档任务",
-      "discard",
-      r.direct
-        ? "归档执行记录并保留当前目录中的改动？"
-        : "删除此任务的隔离工作区及未合并的改动？",
-    );
   }
   if (next)
     controls.append(
@@ -8636,7 +8773,7 @@ async function detail(initialData, fresh) {
       ),
     );
   p.removeAttribute("aria-busy")
-  $(".taskStageActions")?.replaceChildren(taskActions);
+  $(".taskStageActions")?.replaceChildren();
 }
 function warmAgents(){
   if(remoteMode!=='readonly'&&state?.root&&!document.hidden)api('usage-warm',{root}).catch(()=>{})
@@ -8767,12 +8904,123 @@ function showFilesDock() {
   switchSideTab("files", true);
 }
 toolsToggle.onclick = () => {
+  hideDockHover();
   if (!$("aside").hidden) {
     $("#close").click();
   } else {
     dock.resume().catch(report);
   }
 };
+const dockHoverMenu = el('div', '', 'dockHoverMenu');
+dockHoverMenu.id = 'dockHoverMenu';
+dockHoverMenu.hidden = true;
+document.body.append(dockHoverMenu);
+let dockHoverOpenTimer = null, dockHoverCloseTimer = null, dockHoverSeq = 0;
+function hideDockHover() {
+  clearTimeout(dockHoverOpenTimer);
+  clearTimeout(dockHoverCloseTimer);
+  dockHoverMenu.hidden = true;
+}
+function scheduleHideDockHover() {
+  clearTimeout(dockHoverOpenTimer);
+  clearTimeout(dockHoverCloseTimer);
+  dockHoverCloseTimer = setTimeout(() => { dockHoverMenu.hidden = true }, 170);
+}
+async function openDockHover() {
+  if (toolsToggle.disabled || document.querySelector('dialog[open], :popover-open') || !$('#preferences').hidden || !$('#usagePage').hidden) return;
+  const seq = ++dockHoverSeq;
+  const isHub = !!starter;
+  const renderMenu = (artifacts = null) => {
+    if (seq !== dockHoverSeq) return;
+    dockHoverMenu.replaceChildren();
+    dockHoverMenu.append(el('div', '概览', 'dockHoverHead'));
+    const mkRow = (glyph, label, onClick, opts = {}) => {
+      const b = btn('', () => { hideDockHover(); onClick(); }, 'dockHoverRow' + (opts.active ? ' active' : ''));
+      if (opts.disabled) b.disabled = true;
+      b.append(icon(glyph, 16), el('span', label, 'dockHoverLabel'));
+      if (opts.extra) b.append(opts.extra);
+      return b;
+    };
+    if (isHub) {
+      dockHoverMenu.append(
+        mkRow('project', '文件', () => switchSideTab('new', true)),
+        ...(window.fugueDesktop?.projectShell ? [mkRow('terminal', '终端', () => switchSideTab('terminal', true))] : []),
+        mkRow('settings', '设置', () => settings.openTab('general')),
+      );
+    } else {
+      const revExtra = activeReviewStats.enabled
+        ? (() => {
+            const box = el('span', '', 'dockHoverDiff');
+            if (activeReviewStats.added || activeReviewStats.removed) {
+              box.append(el('em', '+' + activeReviewStats.added, 'dockHoverDiffAdd'), el('em', '-' + activeReviewStats.removed, 'dockHoverDiffDel'));
+            } else if (activeReviewStats.files) {
+              box.append(el('em', activeReviewStats.files + ' 文件', 'dockHoverCount'));
+            }
+            return box;
+          })()
+        : null;
+      dockHoverMenu.append(
+        mkRow('eye', '审查', () => switchSideTab('review', true), { disabled: !activeReviewStats.enabled, active: !$('aside').hidden && activeSideTab === 'review', extra: revExtra }),
+        mkRow('document', '文件', () => switchSideTab('files', true), { active: !$('aside').hidden && activeSideTab === 'files' }),
+        mkRow('branch', 'Git', () => switchSideTab('git', true), { active: !$('aside').hidden && activeSideTab === 'git' }),
+        ...(window.fugueDesktop?.projectShell ? [mkRow('terminal', '终端', () => switchSideTab('terminal', true), { active: !$('aside').hidden && activeSideTab === 'terminal' })] : []),
+        mkRow('globe', '浏览器', () => switchSideTab('pages', true), { active: !$('aside').hidden && (activeSideTab === 'pages' || activeSideTab === 'preview') }),
+      );
+      const runs = state?.runs || [];
+      const liveRuns = runs.filter(r => ['running', 'starting', 'needs_approval', 'review_ready'].includes(r.status));
+      dockHoverMenu.append(el('div', '', 'dockHoverSep'));
+      const bgHead = el('div', '', 'dockHoverSectionHead');
+      bgHead.append(el('span', '后台任务'), el('em', String(liveRuns.length), 'dockHoverCount'));
+      dockHoverMenu.append(bgHead);
+      for (const r of liveRuns.slice(0, 3)) {
+        const title = readable(r.goalCaption || r.goalTitle || r.title || '任务').trim();
+        const st = runTabState(r);
+        const item = btn('', () => { hideDockHover(); openRun(r.id).catch(report); }, 'dockHoverRow compact');
+        const dot = el('i', '', 'workTabDot');
+        dot.dataset.state = st;
+        item.append(dot, el('span', title, 'dockHoverLabel'));
+        dockHoverMenu.append(item);
+      }
+      dockHoverMenu.append(el('div', '', 'dockHoverSep'));
+      const artHead = el('div', '', 'dockHoverSectionHead');
+      artHead.append(el('span', '产物'), el('em', String(artifacts ? artifacts.length : 0), 'dockHoverCount'));
+      dockHoverMenu.append(artHead);
+      if (artifacts === null) {
+        dockHoverMenu.append(el('div', '加载中…', 'dockHoverEmpty'));
+      } else if (artifacts.length) {
+        for (const a of artifacts.slice(0, 6)) {
+          dockHoverMenu.append(mkRow(a.glyph || 'document', a.label, () => a.open(), { extra: a.hint ? el('small', a.hint, 'dockHoverHint') : null }));
+        }
+      } else {
+        dockHoverMenu.append(el('div', '暂无产物', 'dockHoverEmpty'));
+      }
+    }
+    const r = toolsToggle.getBoundingClientRect();
+    dockHoverMenu.hidden = false;
+    const rightGap = Math.max(10, innerWidth - r.right);
+    dockHoverMenu.style.top = Math.min(innerHeight - 120, r.bottom + 6) + 'px';
+    dockHoverMenu.style.right = rightGap + 'px';
+  };
+  renderMenu(isHub ? [] : null);
+  if (!isHub) {
+    const list = await listDeliverables().catch(() => []);
+    if (!dockHoverMenu.hidden && seq === dockHoverSeq) renderMenu(list);
+  }
+}
+toolsToggle.addEventListener('mouseenter', () => {
+  clearTimeout(dockHoverCloseTimer);
+  clearTimeout(dockHoverOpenTimer);
+  dockHoverOpenTimer = setTimeout(() => { openDockHover().catch(() => {}) }, 90);
+});
+toolsToggle.addEventListener('mouseleave', scheduleHideDockHover);
+dockHoverMenu.addEventListener('mouseenter', () => { clearTimeout(dockHoverCloseTimer); });
+dockHoverMenu.addEventListener('mouseleave', scheduleHideDockHover);
+document.addEventListener('pointerdown', (e) => {
+  if (!dockHoverMenu.hidden && !dockHoverMenu.contains(e.target) && !toolsToggle.contains(e.target)) hideDockHover();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !dockHoverMenu.hidden) hideDockHover();
+});
 $("#usageEntry").onclick = async () => {
   if (!$("#usagePage").hidden) return usage.close();
   await planGoal.leave()

@@ -1488,7 +1488,7 @@ const server = http.createServer(async (req, res) => {
         if(b.hub&&activePlans.get(project)?.auto)rows.push({root:project,title:activePlans.get(project).title,status:'planning',updated:Date.now()})
         const seen=new Set()
         const rank=r=>['running','starting'].includes(r.status)?0:['needs_approval','blocked','interrupted','review_ready','failed'].includes(r.status)?1:2
-        const sorted=[...source.runs.values()].filter(r=>r.status!=='discarded')
+        const sorted=[...source.runs.values()].filter(r=>r.status!=='discarded'&&!r.archived)
           .sort((a,b)=>rank(a)-rank(b)||runTime(b)-runTime(a))
         for(const r of sorted){
           const cached=overview(r)

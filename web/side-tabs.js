@@ -4,7 +4,7 @@ import {icon,iconButton,sideEmpty,previewBounds,previewBlocked,actionMenu} from 
 const labels={preferences:'项目设置',pages:'打开页面',files:'文件',git:'Git',summary:'产物',terminal:'终端',preview:'页面',review:'审阅',new:'新标签页',url:'网页'}
 const icons={preferences:'outline',pages:'globe',files:'project',git:'branch',summary:'artifact',terminal:'terminal',preview:'globe',review:'eye',new:'document',url:'globe'}
 
-export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,report,exitDockFull,closePreview,data,addWebsite}){
+export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,report,exitDockFull,closePreview,data,addWebsite,listArtifacts}){
   const aside=document.querySelector('#auxAside')
   const bar=aside.querySelector('#sideTabBar'),pane=aside.querySelector('#sideNewPane')
   const native=window.fugueDesktop?.preview
@@ -192,7 +192,7 @@ export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,
         links.append(b)
       }
       box.append(picker)
-    }else if(!pages)for(const type of ['files','git','summary','preview','terminal','review']){
+    }else if(!pages)for(const type of ['files','git','preview','terminal','review']){
       if(type==='terminal'&&!window.fugueDesktop?.projectShell)continue
       const b=btn('',()=>show(type==='preview'?'pages':type,true),'',labels[type])
       b.dataset.openTab=type
@@ -203,7 +203,7 @@ export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,
     const results=el('div','','dockResults')
     box.append(search,links,results)
     host.replaceChildren(box)
-    let files=[],info,chosen=-1
+    let files=[],info,artifacts=[],artifactsLoaded=false,chosen=-1
     const active=()=>version===revision&&current===t
     function render(){
       if(!active())return
@@ -233,13 +233,17 @@ export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,
           if(info?.scripts?.length||info?.session)item(info.session?'返回应用':'启动项目服务','play',()=>show('preview',false),'本地应用')
           for(const path of info?.htmlEntries||[])item(path,'globe',()=>file(path),'本地预览')
           if(info&&!info.htmlEntries.length&&!info.scripts.length&&!info.session)results.append(sideEmpty('globe','暂无项目页面'))
+          return
         }
-        const rows=data.get('recent').filter(x=>x.type==='url'||(!x.task||x.task===task())&&(!pages||x.type==='preview'))
-        if(rows.length)results.append(recentHeading(()=>data.clearRecent()))
-        for(const {value,type,task:id} of rows.slice(0,6)){
-          if(pages&&type==='preview'&&info?.htmlEntries?.includes(value))continue
-          item(value,type==='file'?'document':'globe',()=>type==='file'?read(value,id||null):show(type,true,value,type==='preview'&&!id&&task()?{global:true}:undefined),
-            type==='url'?'网站':type==='file'?'文件':'本地预览')
+        const head=el('div','','dockArtifactsHead')
+        head.append(el('span','产物'),el('em',String(artifacts.length),'dockArtifactsCount'))
+        results.append(head)
+        if(artifacts.length){
+          for(const a of artifacts.slice(0,12)){
+            item(a.label,a.glyph||'document',()=>a.open(),a.hint||'')
+          }
+        }else if(artifactsLoaded){
+          results.append(el('p','暂无产物','dockArtifactsEmpty'))
         }
         return
       }
@@ -274,8 +278,16 @@ export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,
       files=pages?res.htmlEntries:res.files
       render()
     }).catch(report)
+    if(!pages&&typeof listArtifacts==='function'){
+      listArtifacts().then(list=>{
+        if(!active())return
+        artifacts=Array.isArray(list)?list:[]
+        artifactsLoaded=true
+        render()
+      }).catch(()=>{if(active()){artifactsLoaded=true;render()}})
+    }
   }
-  data.onUpdate(kind=>{if(kind==='recent')current?.render?.()})
+  data.onUpdate(kind=>{if(kind==='output'||!kind)current?.render?.()})
   async function openWebsite(t){
     if(!native){
       document.querySelector('#sideWebPane').replaceChildren(btn('在浏览器中打开网页',()=>window.open(t.url,'_blank','noopener,noreferrer')))

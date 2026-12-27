@@ -6554,3 +6554,78 @@ html[data-desktop="darwin"] #shell.sidebarClosed .workHeader{padding-left:78px}
 #projectList .recentTask[data-status=blocked] .recentHint{
   background:light-dark(#fdeceb,#371e1c);color:light-dark(#b93927,#ff8c7a)
 }
+
+/* ==========================================================================
+   Direct Artifacts in Side Launcher + Hover Quick-Menu on #toolsToggle
+   ========================================================================== */
+.dockArtifactsHead{
+  display:flex;align-items:center;gap:7px;padding:10px 8px 6px;
+  font:500 12px/16px var(--sans);color:var(--muted)
+}
+.dockArtifactsCount{
+  display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;
+  padding:0 5px;border-radius:999px;font:550 11px/16px var(--sans);font-style:normal;
+  background:var(--soft);color:var(--muted);font-variant-numeric:tabular-nums
+}
+.dockArtifactsEmpty{
+  margin:2px 8px 8px;font:400 12.5px/18px var(--sans);color:var(--muted);opacity:.78
+}
+.dockHoverMenu{
+  position:fixed;z-index:115;width:258px;max-height:min(76vh,540px);overflow-y:auto;
+  padding:8px 6px;border-radius:14px;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink);
+  box-shadow:light-dark(0 12px 34px rgba(38,30,22,.13),0 14px 40px rgba(0,0,0,.48));
+  font:450 13.5px/20px var(--sans);-webkit-app-region:no-drag
+}
+.dockHoverMenu[hidden]{display:none}
+.dockHoverHead{
+  padding:4px 10px 7px;font:500 12px/16px var(--sans);color:var(--muted)
+}
+.dockHoverRow{
+  display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:6px 10px;
+  border:0;border-radius:9px;background:transparent;color:var(--ink);text-align:left;
+  font:450 13.5px/20px var(--sans);cursor:pointer;box-shadow:none;
+  transition:background-color .11s ease,color .11s ease
+}
+.dockHoverRow.compact{min-height:32px;font-size:13px}
+.dockHoverRow:hover:not(:disabled),.dockHoverRow.active{
+  background:light-dark(#e9e3d9,#2f3239);color:var(--ink)
+}
+.dockHoverRow:disabled{opacity:.42;cursor:default}
+.dockHoverRow > svg{flex:none;color:var(--muted)}
+.dockHoverRow:hover:not(:disabled) > svg,.dockHoverRow.active > svg{color:var(--ink)}
+.dockHoverLabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dockHoverDiff{
+  display:inline-flex;align-items:center;gap:5px;flex:none;
+  font:550 12px/16px var(--mono);font-variant-numeric:tabular-nums
+}
+.dockHoverDiffAdd{font-style:normal;color:light-dark(#1f7d4d,#69d198)}
+.dockHoverDiffDel{font-style:normal;color:light-dark(#c6372c,#f2786d)}
+.dockHoverSep{height:1px;background:var(--soft-line);margin:7px 4px}
+.dockHoverSectionHead{
+  display:flex;align-items:center;gap:7px;padding:4px 10px 6px;
+  font:500 12px/16px var(--sans);color:var(--muted)
+}
+.dockHoverCount{
+  display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:18px;
+  padding:0 6px;border-radius:999px;font:550 11px/16px var(--sans);font-style:normal;
+  background:var(--soft);color:var(--muted);font-variant-numeric:tabular-nums
+}
+.dockHoverHint{flex:none;font:400 11.5px/16px var(--sans);color:var(--muted)}
+.dockHoverEmpty{padding:4px 10px 6px;font:400 12px/18px var(--sans);color:var(--muted);opacity:.75}
+
+#taskContextMenu{
+  position:fixed;z-index:125;min-width:152px;padding:5px;border-radius:12px;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  box-shadow:var(--popup-shadow);display:grid;gap:2px;-webkit-app-region:no-drag
+}
+#taskContextMenu[hidden]{display:none}
+#taskContextMenu button{
+  display:flex;align-items:center;gap:9px;width:100%;min-height:33px;padding:6px 10px;
+  border:0;border-radius:8px;background:transparent;color:var(--ink);text-align:left;
+  font:450 13px/19px var(--sans);cursor:pointer;box-shadow:none
+}
+#taskContextMenu button:hover,#taskContextMenu button:focus-visible{background:var(--soft);outline:none}
+#taskContextMenu button svg{flex:none;color:var(--muted)}
+#taskContextMenu button.removeProject{color:var(--danger,#c93b2b)}
+#taskContextMenu button.removeProject svg{color:currentColor}
