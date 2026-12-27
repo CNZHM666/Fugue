@@ -1601,10 +1601,28 @@ export function usageView({
       const fmtDuration = (ms) => {
         if (!Number.isFinite(ms) || ms <= 0) return '—'
         const sec = Math.round(ms / 1000)
-        if (sec < 60) return sec + ' 秒'
-        const min = Math.floor(sec / 60), rem = sec % 60
-        return rem ? `${min} 分 ${rem} 秒` : `${min} 分钟`
+        if (sec < 60) return `${sec}秒`
+        const totalMin = Math.floor(sec / 60), remSec = sec % 60
+        if (totalMin < 60) return remSec ? `${totalMin}分${remSec}秒` : `${totalMin}分`
+        const totalHr = Math.floor(totalMin / 60), remMin = totalMin % 60
+        if (totalHr < 24) return remMin ? `${totalHr}小时${remMin}分` : `${totalHr}小时`
+        const days = Math.floor(totalHr / 24), remHr = totalHr % 24
+        return remHr ? `${days}天${remHr}小时` : `${days}天`
       }
+      const fmtLedgerDate = (ts) => {
+        if (!Number.isFinite(ts) || ts <= 0) return ''
+        const d = new Date(ts), now = new Date()
+        const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+        const pad = (n) => String(n).padStart(2, '0')
+        if (sameDay) return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+        if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}/${d.getDate()}`
+        return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
+      }
+      const cleanLedgerTitle = (raw) => {
+        const s = String(raw || '').replace(/^\s*@[a-z0-9_.-]+(?::[^\s]+)?\s+/i, '').replace(/\s+/g, ' ').trim()
+        return s || String(raw || '未命名任务').trim()
+      }
+      const projectBaseName = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
       const outcomeLabel = {
         merged: ['直接合并', 'ok'],
         merged_after_edit: ['修改后合并', 'ok'],
@@ -1617,11 +1635,19 @@ export function usageView({
         blocked: ['已阻塞', 'bad'],
         in_progress: ['进行中', 'muted'],
       }
-      const verifBadgeText = {
-        passed: '🟢 通过',
-        unverified: '🟡 待验证',
-        failed: '🔴 失败',
-        needs_review: '🔵 待复核',
+      const verifMeta = {
+        passed: ['已验证通过', 'ok'],
+        unverified: ['待验证', 'warn'],
+        failed: ['验证失败', 'bad'],
+        needs_review: ['待复核', 'info'],
+      }
+      const matchFilter = (e, fid) => {
+        if (fid === 'all') return true
+        if (fid === 'merged') return ['merged', 'merged_after_edit', 'completed', 'completed_after_edit'].includes(e.finalOutcome)
+        if (fid === 'review_ready') return e.finalOutcome === 'review_ready'
+        if (fid === 'problem') return ['failed', 'blocked'].includes(e.finalOutcome)
+        if (fid === 'dropped') return ['undone', 'discarded'].includes(e.finalOutcome)
+        return true
       }
       async function drawLedger() {
         ledgerView.replaceChildren(el('div', '正在加载交付账本…', 'ledgerLoading'))
@@ -1629,92 +1655,160 @@ export function usageView({
           const res = await api('delivery-ledger', { root: project, scope: ledgerScope })
           const entries = Array.isArray(res?.entries) ? res.entries : []
           const summary = res?.summary || {}
-          const head = el('div', '', 'ledgerHead')
-          head.append(
-            el('div', '', 'ledgerTitleBlock'),
-            el('div', '', 'ledgerScopeBtns'),
-          )
-          head.firstChild.append(
-            el('h2', '任务交付账本'),
-            el('p', '保留全部成功、失败、返工、接力与撤销记录；实测 5h 百分比与参考 API 折算分开呈现，不作为订阅账单。', 'ledgerNote'),
-          )
+
+          const head = el('div', '', 'usageHeaderRow ledgerHead')
+          const scopeBar = el('div', '', 'level2FilterBar ledgerScopeBar')
           const mkScope = (val, text) => {
-            const b = btn(text, () => { ledgerScope = val; drawLedger() }, 'ledgerPill' + (ledgerScope === val ? ' active' : ''))
+            const b = btn(text, () => {
+              if (ledgerScope === val) return
+              ledgerScope = val
+              drawLedger()
+            }, 'level2FilterPill')
+            b.setAttribute('aria-pressed', String(ledgerScope === val))
             return b
           }
-          head.lastChild.append(mkScope('project', '当前项目'), mkScope('all', '全部项目'))
+          scopeBar.append(mkScope('project', '当前项目'), mkScope('all', '全部项目'))
+          head.append(el('h2', '交付账本'), scopeBar)
 
           const kpis = el('div', '', 'ledgerKpis')
-          const firstPassPct = summary.merged ? Math.round((summary.cleanFirstPass / summary.merged) * 100) + '%' : '—'
+          const firstPassNum = summary.merged ? Math.round((summary.cleanFirstPass / summary.merged) * 100) : null
+          const firstPassPct = firstPassNum != null ? firstPassNum + '%' : '—'
+          const problemCount = (summary.failed || 0) + (summary.blocked || 0)
+          const quota5h = Number(summary.measured5hPoints || 0)
+          const apiTotal = Number(summary.totalApiEstimateUsd || 0)
+          const deliveredSub = [
+            `已交付 ${summary.merged || 0}`,
+            problemCount ? `失败 ${problemCount}` : (summary.reviewReady ? `待验收 ${summary.reviewReady}` : '失败 0'),
+          ].join(' · ')
           const cards = [
-            ['记录任务数', String(summary.total || 0), `合并 ${summary.merged || 0} · 失败/阻塞 ${(summary.failed || 0) + (summary.blocked || 0)}`],
-            ['一次通过率', firstPassPct, `零返工交付 ${summary.cleanFirstPass || 0} 次`],
-            ['实测 5h 额度消耗', (summary.measured5hPoints || 0) + ' 点', summary.overlapCount ? `另有 ${summary.overlapCount} 单并发未单独计量` : '基于平台返回百分比差值'],
-            ['参考 API 等价估算', '$' + Number(summary.totalApiEstimateUsd || 0).toFixed(2), '按参考公开单价折算，仅供横向对比'],
+            { label: '交付任务', value: String(summary.total || 0), sub: deliveredSub },
+            { label: '一次通过', value: firstPassPct, sub: `零返工 ${summary.cleanFirstPass || 0} 次`, tone: firstPassNum != null && firstPassNum >= 80 ? 'good' : '' },
+            { label: '5h 额度消耗', value: quota5h > 0 ? `−${quota5h}%` : '0%', sub: summary.overlapCount ? `含 ${summary.overlapCount} 单并发` : '实测差值', tone: quota5h > 0 ? 'warm' : '' },
+            { label: 'API 参考估算', value: '$' + apiTotal.toFixed(2), sub: '公开单价折算', tip: '按参考公开 API 单价折算，仅供横向对比，非订阅账单' },
           ]
-          for (const [k, v, sub] of cards) {
-            const c = el('div', '', 'ledgerKpiCard')
-            c.append(el('small', k), el('strong', v), el('span', sub))
+          for (const card of cards) {
+            const c = el('div', '', 'ledgerKpiCard' + (card.tone ? ' ' + card.tone : ''))
+            if (card.tip) c.title = card.tip
+            c.append(el('small', card.label), el('strong', card.value), el('span', card.sub))
             kpis.append(c)
           }
 
-          const filters = el('div', '', 'ledgerFilters')
+          const toolbar = el('div', '', 'ledgerToolbar')
+          const filters = el('div', '', 'level2FilterBar ledgerFilters')
           const filterDefs = [
             ['all', '全部'],
             ['merged', '已交付'],
             ['review_ready', '待验收'],
-            ['problem', '失败与阻塞'],
-            ['dropped', '撤销与放弃'],
+            ['problem', '失败'],
+            ['dropped', '已撤销'],
           ]
           for (const [fid, label] of filterDefs) {
-            filters.append(btn(label, () => { ledgerFilter = fid; drawLedger() }, 'ledgerPill' + (ledgerFilter === fid ? ' active' : '')))
+            const count = entries.filter((e) => matchFilter(e, fid)).length
+            const b = btn('', () => {
+              if (ledgerFilter === fid) return
+              ledgerFilter = fid
+              drawLedger()
+            }, 'level2FilterPill ledgerFilterPill')
+            b.setAttribute('aria-pressed', String(ledgerFilter === fid))
+            b.append(el('span', label))
+            if (count > 0 || fid === 'all') b.append(el('em', String(count), 'ledgerFilterCount'))
+            filters.append(b)
           }
+          toolbar.append(filters)
 
-          const filtered = entries.filter((e) => {
-            if (ledgerFilter === 'all') return true
-            if (ledgerFilter === 'merged') return ['merged', 'merged_after_edit', 'completed', 'completed_after_edit'].includes(e.finalOutcome)
-            if (ledgerFilter === 'review_ready') return e.finalOutcome === 'review_ready'
-            if (ledgerFilter === 'problem') return ['failed', 'blocked'].includes(e.finalOutcome)
-            if (ledgerFilter === 'dropped') return ['undone', 'discarded'].includes(e.finalOutcome)
-            return true
-          })
-
+          const filtered = entries.filter((e) => matchFilter(e, ledgerFilter))
           const list = el('div', '', 'ledgerList')
           if (!filtered.length) {
-            list.append(el('div', '当前筛选条件下暂无交付记录。', 'ledgerEmpty'))
+            list.append(el('div', '暂无符合条件的交付记录', 'ledgerEmpty'))
           } else {
             for (const item of filtered.slice(0, 120)) {
               const rowEl = el('div', '', 'ledgerRow')
-              const top = el('div', '', 'ledgerRowTop')
-              const titleBtn = btn(item.title, () => {
+              const openItem = () => {
                 close()
                 openRun?.(item.runId)
-              }, 'ledgerRowTitle')
-              const [outText, outTone] = outcomeLabel[item.finalOutcome] || [item.finalOutcome, 'muted']
-              const outTag = el('span', outText, 'ledgerOutcome ' + outTone)
-              const verTag = el('span', verifBadgeText[item.verificationState] || item.verificationState, 'ledgerVerif')
-              top.append(titleBtn, verTag, outTag)
+              }
+              rowEl.onclick = (ev) => {
+                if (ev.target.closest('button')) return
+                openItem()
+              }
 
-              const modelText = (item.models || []).map((m) => formatModelName(m.model) || m.agent).join(' → ') || '—'
-              const quotaText = item.quota?.measured?.['5h'] > 0
-                ? `5h −${item.quota.measured['5h']}%` + (item.quota.overlapTurns ? ' (含并发)' : '')
-                : item.quota?.overlapTurns ? '并发重叠未单独计量' : '未测额度'
-              const usdText = Number.isFinite(item.apiEstimateUsd) ? `参考 ~$${item.apiEstimateUsd.toFixed(2)}` : '无单价估算'
-              const metaBits = [
-                modelText,
-                item.relayCount > 0 ? `接力 ${item.relayCount} 次` : '',
-                `执行 ${fmtDuration(item.execMs)}`,
-                item.waitMs > 5000 ? `等待 ${fmtDuration(item.waitMs)}` : '',
-                quotaText,
-                usdText,
-                item.reworkCount > 0 ? `返工 ${item.reworkCount}` : '一次完成',
-                item.filesChanged ? `${item.filesChanged} 文件` : '',
-              ].filter(Boolean)
-              rowEl.append(top, el('div', metaBits.join(' · '), 'ledgerRowMeta'))
+              const top = el('div', '', 'ledgerRowTop')
+              const cleanTitle = cleanLedgerTitle(item.title)
+              const titleBtn = btn(cleanTitle, openItem, 'ledgerRowTitle')
+              titleBtn.title = item.title || cleanTitle
+
+              const badges = el('div', '', 'ledgerRowBadges')
+              const [outText, outTone] = outcomeLabel[item.finalOutcome] || [item.finalOutcome || '已完成', 'muted']
+              const [verText, verTone] = verifMeta[item.verificationState] || []
+              const showExtraVerif = verText && (
+                item.verificationState === 'unverified' ||
+                item.verificationState === 'needs_review' ||
+                (item.verificationState === 'failed' && outTone !== 'bad')
+              )
+              if (showExtraVerif) {
+                const vPill = el('span', verText, 'ledgerVerifPill ' + verTone)
+                if (item.verificationDetail) vPill.title = item.verificationDetail
+                badges.append(vPill)
+              }
+              const dotTone = item.verificationState === 'passed' && outTone === 'ok' ? 'ok' : outTone
+              const outTag = el('span', outText, 'ledgerOutcome ' + dotTone)
+              if (verText) outTag.title = item.verificationDetail || verText
+              badges.append(outTag)
+
+              const chev = el('span', '', 'ledgerRowArrow')
+              chev.append(icon('right', 14))
+              top.append(titleBtn, badges, chev)
+
+              const metaRow = el('div', '', 'ledgerRowMeta')
+              const metaMain = el('div', '', 'ledgerMetaMain')
+              const primaryAgent = item.models?.[0]?.agent || item.accounts?.[0] || ''
+              const modelNames = (item.models || []).map((m) => formatModelName(m.model) || m.agent).filter(Boolean)
+              const uniqueModels = modelNames.filter((name, idx) => idx === 0 || name !== modelNames[idx - 1])
+              const modelChip = el('span', '', 'ledgerModel')
+              if (primaryAgent) {
+                const mIcon = mark(primaryAgent)
+                if (mIcon) modelChip.append(mIcon)
+              }
+              modelChip.append(el('span', uniqueModels.join(' → ') || '—'))
+              metaMain.append(modelChip)
+
+              const infoBits = []
+              if (ledgerScope === 'all') {
+                const projName = projectBaseName(item.project)
+                if (projName) infoBits.push(projName)
+              }
+              if (item.execMs > 0) infoBits.push(`执行 ${fmtDuration(item.execMs)}`)
+              if (item.waitMs >= 60000) infoBits.push(`等待 ${fmtDuration(item.waitMs)}`)
+              if (item.filesChanged > 0) infoBits.push(`${item.filesChanged} 文件`)
+              if (infoBits.length) {
+                metaMain.append(el('span', infoBits.join(' · '), 'ledgerMetaBits'))
+              }
+
+              const metaTags = el('div', '', 'ledgerMetaTags')
+              if (item.quota?.measured?.['5h'] > 0) {
+                const qText = `5h −${item.quota.measured['5h']}%`
+                const qChip = el('span', qText, 'ledgerChip warm')
+                if (item.quota.overlapTurns) qChip.title = '含并发重叠轮次'
+                metaTags.append(qChip)
+              }
+              if (Number.isFinite(item.apiEstimateUsd) && item.apiEstimateUsd > 0) {
+                metaTags.append(el('span', `~$${item.apiEstimateUsd.toFixed(2)}`, 'ledgerChip'))
+              }
+              if (item.reworkCount > 0) {
+                metaTags.append(el('span', `返工 ${item.reworkCount}`, 'ledgerChip warn'))
+              }
+              if (item.relayCount > 0) {
+                metaTags.append(el('span', `接力 ${item.relayCount}`, 'ledgerChip accent'))
+              }
+              const stamp = fmtLedgerDate(item.updated || item.created)
+              if (stamp) metaTags.append(el('span', stamp, 'ledgerDate'))
+
+              metaRow.append(metaMain, metaTags)
+              rowEl.append(top, metaRow)
               list.append(rowEl)
             }
           }
-          ledgerView.replaceChildren(head, kpis, filters, list)
+          ledgerView.replaceChildren(head, kpis, toolbar, list)
         } catch (err) {
           ledgerView.replaceChildren(el('div', '加载交付账本失败：' + (err?.message || err), 'ledgerEmpty'))
         }

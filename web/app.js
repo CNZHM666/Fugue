@@ -47,7 +47,54 @@ css.rel = "stylesheet";
 css.href = "/xterm.css";
 document.head.append(css);
 const $ = (s) => document.querySelector(s);
-if (window.fugueDesktop?.platform) document.documentElement.dataset.desktop = window.fugueDesktop.platform;
+if (window.fugueDesktop?.platform) {
+  document.documentElement.dataset.desktop = window.fugueDesktop.platform;
+  if (window.fugueDesktop.platform === "win32" && window.fugueDesktop.windowControl && !document.getElementById("winControls")) {
+    const bar = document.createElement("div");
+    bar.id = "winControls";
+    bar.className = "winControls";
+    bar.setAttribute("role", "group");
+    bar.setAttribute("aria-label", "窗口控制");
+    const svgNS = "http://www.w3.org/2000/svg";
+    const mkSvg = (markup) => {
+      const s = document.createElementNS(svgNS, "svg");
+      s.setAttribute("viewBox", "0 0 12 12");
+      s.setAttribute("width", "12");
+      s.setAttribute("height", "12");
+      s.setAttribute("fill", "none");
+      s.setAttribute("aria-hidden", "true");
+      s.innerHTML = markup;
+      return s;
+    };
+    const minSvg = '<path d="M2 6h8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>';
+    const maxSvg = '<rect x="2.25" y="2.25" width="7.5" height="7.5" rx="1.2" stroke="currentColor" stroke-width="1.3"/>';
+    const restoreSvg = '<rect x="2" y="3.5" width="6.2" height="6.2" rx="1" stroke="currentColor" stroke-width="1.25"/><path d="M4.1 3.5V2.8c0-.55.45-1 1-1h4.1c.55 0 1 .45 1 1v4.1c0 .55-.45 1-1 1h-.95" stroke="currentColor" stroke-width="1.25"/>';
+    const closeSvg = '<path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>';
+    const mkBtn = (cls, label, markup, action) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "winCtrlBtn " + cls;
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.append(mkSvg(markup));
+      b.onclick = () => window.fugueDesktop.windowControl(action).then(syncMax).catch(() => {});
+      return b;
+    };
+    const minBtn = mkBtn("min", "最小化", minSvg, "minimize");
+    const maxBtn = mkBtn("max", "最大化", maxSvg, "toggle-maximize");
+    const closeBtn = mkBtn("close", "关闭", closeSvg, "close");
+    const syncMax = (info) => {
+      const maxed = !!info?.maximized;
+      maxBtn.replaceChildren(mkSvg(maxed ? restoreSvg : maxSvg));
+      maxBtn.title = maxed ? "向下还原" : "最大化";
+      maxBtn.setAttribute("aria-label", maxBtn.title);
+    };
+    bar.append(minBtn, maxBtn, closeBtn);
+    document.body.append(bar);
+    window.fugueDesktop.onWindowState?.(syncMax);
+    window.fugueDesktop.windowControl("state").then(syncMax).catch(() => {});
+  }
+}
 installScrollRail($('#conversationSurface'))
 let terminal,
   terminalText = "",

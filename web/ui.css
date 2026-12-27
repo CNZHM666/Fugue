@@ -6409,38 +6409,64 @@ dialog.mediaZoom::backdrop{background:#10131899}
    ========================================================================== */
 html[data-desktop] .sidebarBrand,
 html[data-desktop] .workHeader,
+html[data-desktop] #summaryPanel .briefTitle,
 html[data-desktop] #auxAside .drawerhead,
 html[data-desktop] #auxAside .sideTabBar,
 html[data-desktop] #preferences .prefsSide,
 html[data-desktop] #usagePage .prefsSide{
   -webkit-app-region:drag
 }
-html[data-desktop] :is(.sidebarBrand,.workHeader,#auxAside .drawerhead,#auxAside .sideTabBar,#preferences .prefsSide,#usagePage .prefsSide) :is(button,a,input,select,summary,[role="tab"],.workTab,.hubAvatarItem,.hubHeaderActions,.drawerHeadActions,.sideTab){
+html[data-desktop] :is(.sidebarBrand,.workHeader,#summaryPanel .briefTitle,#auxAside .drawerhead,#auxAside .sideTabBar,#preferences .prefsSide,#usagePage .prefsSide) :is(button,a,input,select,summary,[role="tab"],.workTab,.hubAvatarItem,.hubHeaderActions,.drawerHeadActions,.sideTab){
   -webkit-app-region:no-drag
 }
 html[data-desktop="win32"]{
-  --win-controls-w:max(142px,calc(100vw - env(titlebar-area-width,100vw) + 6px))
+  --win-controls-w:122px
+}
+.winControls{
+  position:fixed;top:0;right:10px;height:var(--workspace-header,55px);
+  display:flex;align-items:center;gap:4px;z-index:120;
+  -webkit-app-region:no-drag;pointer-events:auto
+}
+.winCtrlBtn{
+  width:31px;height:31px;min-width:31px;min-height:31px;padding:0;margin:0;
+  border:0;border-radius:8px;background:transparent;box-shadow:none;
+  color:light-dark(#75695e,#bebbb7);display:inline-grid;place-items:center;
+  cursor:pointer;transition:background-color .12s ease,color .12s ease
+}
+.winCtrlBtn:is(:hover,:focus-visible){
+  background:light-dark(#e9e3d9,#3a3c43);color:var(--ink)
+}
+.winCtrlBtn:active{
+  background:light-dark(#dfd7cb,#464952);color:var(--ink)
+}
+.winCtrlBtn.close:is(:hover,:focus-visible){
+  background:light-dark(#e04338,#d6453b);color:#fff
+}
+.winCtrlBtn.close:active{
+  background:light-dark(#c6342a,#be352c);color:#fff
 }
 html[data-desktop="win32"] .workHeader{
-  padding-right:calc(var(--win-controls-w) + 6px)
+  padding-right:calc(var(--win-controls-w) + 4px)
 }
 @media (min-width: 980px){
-  html[data-desktop="win32"] #shell:has(> #auxAside:not([hidden])) .workHeader{
+  html[data-desktop="win32"] #shell:has(> :is(#auxAside,#summaryPanel):not([hidden])) .workHeader{
     padding-right:12px
   }
+  html[data-desktop="win32"] #shell:has(> #summaryPanel:not([hidden])):has(> #auxAside[hidden]) #summaryPanel .briefTitle,
   html[data-desktop="win32"] #shell:has(> #auxAside:not([hidden])) #auxAside .drawerhead,
   html[data-desktop="win32"] #shell:has(> #auxAside:not([hidden])) #auxAside .sideTabBar{
     padding-right:calc(var(--win-controls-w) + 4px)
   }
 }
 @media (max-width: 979px){
+  html[data-desktop="win32"] #summaryPanel:not([hidden]) .briefTitle,
   html[data-desktop="win32"] #auxAside:not([hidden]) .drawerhead,
   html[data-desktop="win32"] #auxAside:not([hidden]) .sideTabBar{
     padding-right:calc(var(--win-controls-w) + 4px)
   }
 }
 html[data-desktop="win32"] :is(#preferences,#usagePage):not([hidden])::after{
-  content:"";position:fixed;top:0;left:0;right:var(--win-controls-w);height:44px;
+  content:"";position:fixed;top:0;left:0;right:var(--win-controls-w);height:48px;
   -webkit-app-region:drag;pointer-events:none;z-index:20
 }
 html[data-desktop="win32"] :is(#preferences,#usagePage) .prefsMain{

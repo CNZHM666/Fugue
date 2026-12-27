@@ -44,15 +44,6 @@ function syncThemeChrome() {
   const dark = isDarkTheme()
   if (window && !window.isDestroyed()) {
     try { window.setBackgroundColor(dark ? '#191a1d' : '#faf8f4') } catch {}
-    if (isWin && typeof window.setTitleBarOverlay === 'function') {
-      try {
-        window.setTitleBarOverlay({
-          color: '#00000000',
-          symbolColor: dark ? '#dedad3' : '#433d38',
-          height: 54,
-        })
-      } catch {}
-    }
     applyBrand(window)
     for(const child of window.getChildWindows())applyBrand(child)
   }
@@ -205,13 +196,7 @@ function show() {
       show: false,
       autoHideMenuBar: true,
       titleBarStyle: 'hidden',
-      ...(isWin ? {
-        titleBarOverlay: {
-          color: '#00000000',
-          symbolColor: isDarkTheme() ? '#dedad3' : '#433d38',
-          height: 54,
-        },
-      } : {}),
+      ...(isWin ? { titleBarOverlay: false } : {}),
       ...(isMac ? { trafficLightPosition: { x: 16, y: 19 } } : {}),
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),
@@ -221,7 +206,15 @@ function show() {
       },
     })
     applyBrand(window)
-    window.webContents.on('did-finish-load',syncThemeChrome)
+    const sendWindowState = () => {
+      if (!window || window.isDestroyed() || window.webContents.isCrashed()) return
+      try { window.webContents.send('fugue:window-state', { maximized: window.isMaximized() }) } catch {}
+    }
+    window.on('maximize', sendWindowState)
+    window.on('unmaximize', sendWindowState)
+    window.on('enter-full-screen', sendWindowState)
+    window.on('leave-full-screen', sendWindowState)
+    window.webContents.on('did-finish-load', () => { syncThemeChrome(); sendWindowState() })
     window.webContents.on('did-start-loading',releaseShells)
     window.webContents.on('render-process-gone',releaseShells)
     window.webContents.on('destroyed',releaseShells)
@@ -316,6 +309,16 @@ async function start() {
       window.setEnabled(false)
       worker.postMessage({type:'prepare-update'})
     }
+  })
+  ipcMain.handle('fugue:window-control', (event, action) => {
+    checkWindow(event)
+    if (!window || window.isDestroyed()) return { maximized: false }
+    if (action === 'minimize') window.minimize()
+    else if (action === 'toggle-maximize') {
+      if (window.isMaximized()) window.unmaximize()
+      else window.maximize()
+    } else if (action === 'close') window.close()
+    return { maximized: window.isMaximized() }
   })
   ipcMain.handle('fugue:healthy', event=>{
     if(checked || event.sender!==window?.webContents || event.senderFrame.url!==origin+'/')return
