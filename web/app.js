@@ -47,6 +47,7 @@ css.rel = "stylesheet";
 css.href = "/xterm.css";
 document.head.append(css);
 const $ = (s) => document.querySelector(s);
+if (window.fugueDesktop?.platform) document.documentElement.dataset.desktop = window.fugueDesktop.platform;
 installScrollRail($('#conversationSurface'))
 let terminal,
   terminalText = "",
@@ -6949,6 +6950,10 @@ async function openRun(id, anchor) {
       return;
     }
     const u = r.usage || { total: 0, input: 0, output: 0, read: 0, write: 0, thought: 0, cacheKnown: false, cacheHitRate: null, steps: [] };
+    const loop = r.report?.loopUsage;
+    const usage = r.report?.phaseUsage || r.report?.observedUsage || [];
+    const le = r.ledgerEntry;
+    const fmtVal = (n) => (n == null ? "未知" : fmtTokens(n));
     const wrap = el("div", "", "metricsPane");
     const grid = el("div", "", "metricsCards");
     const card = (label, value, sub, accent = "") => {
@@ -6961,29 +6966,116 @@ async function openRun(id, anchor) {
     if (u.input) ioParts.push("输入 " + fmtTokens(u.input));
     if (u.output) ioParts.push("输出 " + fmtTokens(u.output));
     if (u.thought) ioParts.push("思考 " + fmtTokens(u.thought));
+    const totalSub = loop?.calls
+      ? `${loop.calls} 次调用 · ${loop.rounds} 条计量`
+      : (ioParts.length ? ioParts.join(" · ") : "等待模型返回计量");
     grid.append(
       card(
         "累计 Token 消耗",
         u.turnsWithMeter ? u.total.toLocaleString("zh-CN") : "暂无读数",
-        ioParts.length ? ioParts.join(" · ") : "等待模型返回计量",
+        totalSub,
       ),
       card(
-        "提示词缓存命中",
+        "缓存命中",
         u.cacheKnown && u.cacheHitRate != null ? u.cacheHitRate + "%" : "未上报",
         u.cacheKnown
-          ? "命中读取 " + fmtTokens(u.read) + (u.write ? " · 写入 " + fmtTokens(u.write) : "")
-          : "当前 Agent 未返回缓存明细",
+          ? "读取 " + fmtTokens(u.read) + (u.write ? " · 写入 " + fmtTokens(u.write) : "")
+          : "当前 CLI 未上报缓存",
         u.cacheKnown && u.cacheHitRate >= 50 ? "good" : "",
       ),
     );
+    const h5Sum = le?.quota?.measured?.["5h"]
+      || usage.reduce((acc, item) => acc + (Number(item?.windows?.["5h"]?.points) || 0), 0);
+    const wkSum = le?.quota?.measured?.weekly
+      || usage.reduce((acc, item) => acc + (Number(item?.windows?.weekly?.points) || 0), 0);
+    const apiUsd = Number.isFinite(le?.apiEstimateUsd) && le.apiEstimateUsd > 0 ? le.apiEstimateUsd : 0;
+    if (h5Sum > 0 || wkSum > 0 || apiUsd > 0) {
+      const qMain = h5Sum > 0
+        ? `5H −${Number(h5Sum.toFixed(1))}%`
+        : wkSum > 0
+          ? `每周 −${Number(wkSum.toFixed(1))}%`
+          : `~$${apiUsd.toFixed(2)}`;
+      const qSubs = [];
+      if (h5Sum > 0 && wkSum > 0) qSubs.push(`每周 −${Number(wkSum.toFixed(1))}%`);
+      if (apiUsd > 0 && (h5Sum > 0 || wkSum > 0)) qSubs.push(`参考 ~$${apiUsd.toFixed(2)}`);
+      if (!qSubs.length && usage[0]) qSubs.push(usage[0].group || agentLabel(usage[0].agent));
+      grid.append(card("额度变化", qMain, qSubs.join(" · ") || "实测窗口差值", "warm"));
+    } else if (loop?.peakInput) {
+      grid.append(card("峰值输入", fmtTokens(loop.peakInput) + " tok", "单条计量输入峰值"));
+    }
     wrap.append(grid);
-    const models = taskBreakdown(el,u);
-    models.classList.add("metricsModels");
-    const modelSection = el("section","","metricsStepList");
-    modelSection.append(el("div","模型用量","metricsSectionTitle"),models);
-    wrap.append(modelSection);
-    const stepList = el("div", "", "metricsStepList");
-    stepList.append(el("div","本次执行步骤","metricsSectionTitle"));
+
+    if (loop?.calls) {
+      const section = el("section", "", "metricsSection");
+      section.append(el("div", "全流程消耗" + (loop.partial ? "（部分计量）" : ""), "metricsSectionTitle"));
+      const box = el("div", "", "metricsCardBox");
+      const names = { discussion: "主 Agent 对话", planning: "方案", work: "执行", review: "复核", subtask: "动态子任务" };
+      for (const [key, m] of [["total", loop], ...Object.entries(loop.stages || {})]) {
+        const row = el("div", "", "metricsTableRow" + (key === "total" ? " total" : ""));
+        row.append(
+          el("span", names[key] || "已计量合计", "metricsRowName"),
+          el("span", `${m.calls} 次调用 · ${m.rounds} 条计量`, "metricsRowMeta"),
+          el("strong", fmtVal(m.total) + (m.total == null ? "" : " tok"), "metricsRowVal"),
+        );
+        row.title = `缓存输入 ${fmtVal(m.cached)} · 非缓存输入 ${fmtVal(m.fresh)} · 输出 ${fmtVal(m.output)}`;
+        box.append(row);
+      }
+      if ([loop.cached, loop.fresh, loop.output, loop.peakInput].some((v) => v != null)) {
+        const breakdown = el("div", "", "metricsBreakdownBar");
+        const bParts = [];
+        if (loop.cached != null) bParts.push(`缓存 ${fmtVal(loop.cached)}`);
+        if (loop.fresh != null) bParts.push(`非缓存 ${fmtVal(loop.fresh)}`);
+        if (loop.output != null) bParts.push(`输出 ${fmtVal(loop.output)}`);
+        if (loop.peakInput != null) bParts.push(`峰值输入 ${fmtVal(loop.peakInput)}`);
+        breakdown.textContent = bParts.join("  ·  ");
+        box.append(breakdown);
+      }
+      section.append(box);
+      const footnotes = ["缓存输入已计入累计值，额度变化以实测观测为准。"];
+      if (loop.partial) footnotes.push("部分调用缺少用量记录，合计仅含已上报部分。");
+      const reads = loop.sourceStats;
+      if (reads?.queries) footnotes.push(`项目查询 ${reads.queries} 次 · 读取 ${reads.reads} 次 · 复用 ${reads.hits} 次 · 省去重复 ${reads.repeated} 行`);
+      section.append(el("p", footnotes.join(" "), "metricsFootnote"));
+      wrap.append(section);
+    }
+
+    if (usage.length || r.report?.avoidedPromptTokens || r.report?.adjustments?.length) {
+      const section = el("section", "", "metricsSection");
+      section.append(el("div", "额度观测", "metricsSectionTitle"));
+      const box = el("div", "", "metricsCardBox");
+      for (const item of usage) {
+        const phase = ({ analysis: "分析", work: "执行", plan: "规划", review: "复核", mixed: "合计" })[item.phase] || "";
+        const row = el("div", "", "metricsTableRow");
+        row.append(el("span", [phase, item.group || agentLabel(item.agent)].filter(Boolean).join(" · "), "metricsRowName"));
+        const chips = el("div", "", "metricsQuotaChips");
+        for (const [k, v] of Object.entries(item.windows || {})) {
+          const chip = el("span", (k === "weekly" ? "每周" : "5H") + " −" + Number(v.points.toFixed(2)) + "%", "metricsQuotaChip" + (v.points > 0 ? " active" : ""));
+          chip.title = `额度变化 ${v.points.toFixed(2)} 个百分点 · ${v.samples} 次采样`;
+          chips.append(chip);
+        }
+        row.append(chips);
+        box.append(row);
+      }
+      section.append(box);
+      const extraNotes = [];
+      for (const change of r.report?.adjustments || []) {
+        extraNotes.push([change.kind, change.reason, ...(change.tasks || [])].filter(Boolean).join(" · "));
+      }
+      if (r.report?.avoidedPromptTokens) extraNotes.push("预计节省 " + fmtTokens(r.report.avoidedPromptTokens) + " Token");
+      if (extraNotes.length) section.append(el("p", extraNotes.join(" · "), "metricsFootnote"));
+      wrap.append(section);
+    }
+
+    const models = taskBreakdown(el, u);
+    if (models.childElementCount) {
+      models.classList.add("metricsModels");
+      const modelSection = el("section", "", "metricsSection");
+      modelSection.append(el("div", "模型用量", "metricsSectionTitle"), models);
+      wrap.append(modelSection);
+    }
+
+    const stepList = el("section", "", "metricsSection");
+    stepList.append(el("div", "本次执行步骤", "metricsSectionTitle"));
     const byIndex = new Map((u.steps || []).map((s) => [s.index, s]));
     const routingByIndex = new Map((r.routingSummary?.entries || []).map((e, i) => [e.index ?? i, e]));
     for (const [i, st] of (r.stages || []).entries()) {
@@ -6997,19 +7089,19 @@ async function openRun(id, anchor) {
       top.append(mark(st.agent), el("strong", title));
       const metaLine = el("div", "", "metricsStepMeta");
       const effort = st.effort || m?.effort;
-      const modelTag = el("span",effort ? modelName+" · "+effortLabel(effort) : modelName);
+      const modelTag = el("span", effort ? modelName + " · " + effortLabel(effort) : modelName);
       metaLine.append(modelTag);
       const reason = rt?.reason || st.decision?.reason;
       if (reason) {
-        row.dataset.index=i;
-        const explanation = el("div",reason,"metricExplanation");
-        const toggle = btn("选择理由",()=>setOpen(explanation.hidden),"metricReason");
-        toggle.append(icon("down",13));
+        row.dataset.index = i;
+        const explanation = el("div", reason, "metricExplanation");
+        const toggle = btn("选择理由", () => setOpen(explanation.hidden), "metricReason");
+        toggle.append(icon("down", 13));
         function setOpen(open) {
           explanation.hidden = !open;
-          toggle.setAttribute("aria-expanded",String(open));
+          toggle.setAttribute("aria-expanded", String(open));
         }
-        setOpen(!!tabPane.querySelector('.metricsStepRow[data-index="'+i+'"] .metricReason[aria-expanded=true]'));
+        setOpen(!!tabPane.querySelector('.metricsStepRow[data-index="' + i + '"] .metricReason[aria-expanded=true]'));
         metaLine.append(toggle);
         row.append(explanation);
       }
@@ -7025,45 +7117,6 @@ async function openRun(id, anchor) {
       }
       row.prepend(left, right);
       stepList.append(row);
-    }
-    const loop=r.report?.loopUsage
-    if(loop?.calls){
-      const info=el('section','','metricsStepList usageDetail')
-      const value=n=>n==null?'未知':fmtTokens(n)
-      const names={discussion:'主 Agent 对话',planning:'方案',work:'执行',review:'复核',subtask:'动态子任务'}
-      info.append(el('div','本次任务全流程'+(loop.partial?'（部分计量）':''),'metricsSectionTitle'))
-      for(const [key,m] of [['total',loop],...Object.entries(loop.stages)]){
-        const row=el('div','','usageReading')
-        row.append(el('span',names[key]||'已计量合计'),el('span',m.calls+' 次调用'),
-          el('span',m.rounds+' 条计量'),el('strong',value(m.total)+(m.total==null?'':' Token')))
-        row.title='缓存输入 '+value(m.cached)+' · 非缓存输入 '+value(m.fresh)+' · 输出 '+value(m.output)
-        info.append(row)
-      }
-      info.append(el('p','缓存输入 '+value(loop.cached)+' · 非缓存输入 '+value(loop.fresh)+' · 输出 '+value(loop.output)))
-      info.append(el('p','单条计量输入峰值 '+value(loop.peakInput)+' · 缓存输入已计入累计值，额度变化以实际观测为准。'))
-      if(loop.partial)info.append(el('p','部分调用缺少用量记录，合计仅包含已上报的部分。'))
-      const reads=loop.sourceStats
-      if(reads?.queries)info.append(el('p','项目查询 '+reads.queries+' 次 · 读取文件 '+reads.reads+' 次 · 复用 '+reads.hits+' 次 · 省略重复片段 '+reads.repeated+' 行'))
-      wrap.append(info)
-    }
-    const usage=r.report?.phaseUsage||r.report?.observedUsage||[]
-    if(usage.length||r.report?.avoidedPromptTokens||r.report?.adjustments?.length){
-      const info=el('section','','metricsStepList usageDetail')
-      info.append(el('div','额度观测','metricsSectionTitle'))
-      for(const u of usage){
-        const phase=({analysis:'分析',work:'执行',plan:'规划',review:'复核',mixed:'合计'})[u.phase]||''
-        const entry=el('div','','usageReading')
-        entry.append(el('span',[phase,u.group||agentLabel(u.agent)].filter(Boolean).join(' · ')))
-        for(const [k,v] of Object.entries(u.windows||{})){
-          const value=el('span',(k==='weekly'?'每周':'5H')+' −'+Number(v.points.toFixed(2))+'%')
-          value.title='额度变化 '+v.points.toFixed(2)+' 个百分点 · '+v.samples+' 次采样'
-          entry.append(value)
-        }
-        info.append(entry)
-      }
-      for(const change of r.report?.adjustments||[]) info.append(el('p',[change.kind,change.reason,...(change.tasks||[])].filter(Boolean).join(' · ')))
-      if(r.report?.avoidedPromptTokens)info.append(el('p','预计节省 '+fmtTokens(r.report.avoidedPromptTokens)+' Token'))
-      wrap.append(info)
     }
     wrap.append(stepList);
     tabPane.replaceChildren(wrap);
@@ -7531,12 +7584,21 @@ async function detail(initialData, fresh) {
     (planning?"规划与派发 "+flow.fmtDuration(planning)+" · ":"")+"执行 "+flow.fmtDuration(r.activeMs??total)+" · 开始于 " +
     new Date(r.submittedAt||r.created).toLocaleString() +
     (active ? "" : " · 结束于 " + new Date(end || r.updated).toLocaleString());
-  const usagePill = r.usage?.turnsWithMeter || r.usage?.planningMissing
+  const observedH5 = r.ledgerEntry?.quota?.measured?.["5h"]
+    || (r.report?.phaseUsage || r.report?.observedUsage || []).reduce((acc, item) => acc + (Number(item?.windows?.["5h"]?.points) || 0), 0);
+  const usageLabelParts = [];
+  if (r.usage?.turnsWithMeter) usageLabelParts.push(flow.fmtTokens(r.usage.total) + " tok");
+  if (!active && observedH5 > 0) usageLabelParts.push(`5h −${Number(observedH5.toFixed(1))}%`);
+  const usagePill = (usageLabelParts.length || r.usage?.planningMissing)
     ? btn(
-        r.usage.turnsWithMeter ? flow.fmtTokens(r.usage.total) + " tok" : "用量",
+        usageLabelParts.join(" · ") || "用量",
         () => flow.selectTab(flow.getActiveTab?.() === "metrics" ? "process" : "metrics"),
         "usageMeterPill",
-        (r.usage.cacheKnown&&r.usage.cacheHitRate!=null?"缓存命中 "+r.usage.cacheHitRate+"% · ":"")+"查看模型用量与缓存",
+        [
+          r.usage?.cacheKnown && r.usage?.cacheHitRate != null ? "缓存命中 " + r.usage.cacheHitRate + "%" : "",
+          observedH5 > 0 ? "5h 实测消耗 " + Number(observedH5.toFixed(2)) + "%" : "",
+          "查看模型用量与额度明细",
+        ].filter(Boolean).join(" · "),
       )
     : null;
   usagePill?.setAttribute('aria-pressed',String(flow.getActiveTab?.()==='metrics'))
@@ -7600,14 +7662,14 @@ async function detail(initialData, fresh) {
     const le = r.ledgerEntry;
     if (!le || active) return null;
     const parts = [];
-    if (le.quota?.measured?.["5h"] > 0) parts.push(`5h −${le.quota.measured["5h"]}%`);
-    if (Number.isFinite(le.apiEstimateUsd) && le.apiEstimateUsd > 0) parts.push(`~$${le.apiEstimateUsd.toFixed(2)}`);
     if (le.reworkCount > 0) parts.push(`返工 ${le.reworkCount}`);
+    if (le.relayCount > 0) parts.push(`接力 ${le.relayCount}`);
     if (!parts.length) return null;
     const tag = el("span", parts.join(" · "), "ledgerTag");
-    tag.title = "交付账本口径：5h 为实测百分比差值，美元为参考 API 等价估算（非订阅账单）";
+    tag.title = "交付账本记录：点击右侧用量可查看完整消耗与额度观测";
     return tag;
   })();
+  const stageActions = p.querySelector(".taskStageActions");
   meta.replaceChildren(
     statusPill,
     ...(metaRunChecksBtn ? [metaRunChecksBtn] : []),
@@ -7625,6 +7687,7 @@ async function detail(initialData, fresh) {
     previewChipSlot,
     ...(usagePill ? [usagePill] : []),
     duration,
+    ...(stageActions ? [stageActions] : []),
   );
   const packageTask=!!(r.delivery||r.building||r.artifacts?.length)
   if(packageTask){

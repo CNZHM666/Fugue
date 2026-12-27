@@ -32,8 +32,7 @@
 #taskViewMenu{
   margin:0;inset:auto;position:fixed;background:var(--surface);color:var(--ink);border-radius:13px;
   border:1px solid var(--soft-line);padding:5px;min-width:172px;max-width:min(284px,96vw);
-  box-shadow:var(--popup-shadow);max-height:min(420px,64vh);overflow:auto;scrollbar-width:thin
-}
+  box-shadow:var(--popup-shadow);max-height:min(420px,64vh);overflow:auto;}
 #taskViewMenu button{
   width:100%;min-height:34px;display:flex;align-items:center;gap:9px;color:inherit;text-align:left;
   padding:7px 10px;border-radius:8px;font:400 13px/18px var(--sans);background:none;border:none;box-shadow:none;overflow-wrap:anywhere
@@ -134,7 +133,7 @@
 .drawerInspectWrap .deliveryChecks>summary small{color:var(--muted);font-size:12px}
 .drawerInspectWrap .deliveryChecks:not([open])>summary svg{transform:rotate(-90deg)}
 .drawerInspectWrap .deliveryChecks p{margin:6px 0}
-.drawerInspectWrap .deliveryChecks[open]{max-height:28vh;overflow:auto;scrollbar-width:thin}
+.drawerInspectWrap .deliveryChecks[open]{max-height:28vh;overflow:auto;}
 .drawerInspectWrap:has(.deliveryChecks[open]) .inspectPre{height:min(32vh,340px)}
 .drawerInspectWrap .evidenceRow{display:flex;align-items:baseline;gap:12px;padding:5px 0}
 .drawerInspectWrap .evidenceRow>span{flex:none;font-size:12px}

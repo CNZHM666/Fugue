@@ -44,7 +44,7 @@ body:has(#preferences:not([hidden])) #agentMention{z-index:130}
   background:var(--surface);color:var(--ink);box-shadow:0 1px 3px light-dark(#3b2b1a0f,#0005),0 0 0 1px var(--soft-line)
 }
 .prefsSide :is(.prefsBack,.prefsTab):is(:hover,:focus-visible,:active,[aria-current=page]) svg{color:var(--accent)}
-.prefsMain{min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overflow-anchor:none;padding:48px clamp(24px,6vw,84px) 84px;scrollbar-width:thin}
+.prefsMain{min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overflow-anchor:none;padding:48px clamp(24px,6vw,84px) 84px;}
 .prefsSection{max-width:740px;margin:auto}
 .prefsSectionHead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .prefsSection h2{font:600 25px/1.35 var(--sans);letter-spacing:-.025em;margin:0}

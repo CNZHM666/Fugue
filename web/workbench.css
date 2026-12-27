@@ -210,7 +210,7 @@
 :is(#preferences,#sidePreferencesPane,#projectSettings) .plainNoteArea{min-height:90px}
 #preferences .modelSearch{padding:11px 0;color:var(--muted);border-bottom:1px solid var(--soft-line)}
 #preferences .modelSearch input.prefsFilter{font-size:13px}
-.modelPolicies{max-height:clamp(260px,39vh,460px);overflow:auto;scrollbar-width:thin;padding:4px 0}
+.modelPolicies{max-height:clamp(260px,39vh,460px);overflow:auto;padding:4px 0}
 .policyHead{min-height:43px}
 .policyItem+.policyItem{border-top:1px solid var(--hairline)}
 .policyName,.policyBlock,.policyOptions button{font:500 13px/18px var(--sans);color:var(--ink);border:0;box-shadow:none;background:none;border-radius:7px;padding:6px 8px}
@@ -256,7 +256,7 @@ dialog:has(.projectCreator){width:min(490px,calc(100vw - 32px))}
 .briefTitle :is(small,select){font:400 12px/18px var(--sans);color:var(--muted)}
 .briefTitle select{max-width:52%;border:0;background-color:var(--soft);border-radius:8px;padding:5px 8px;box-shadow:none}
 .briefTitle select:disabled{appearance:none;background:none;opacity:1}
-#summaryPanel #sideSummaryPane{min-height:0;overflow:auto;scrollbar-width:thin;padding:10px 12px 22px}
+#summaryPanel #sideSummaryPane{min-height:0;overflow:auto;padding:10px 12px 22px}
 #summaryPanel .summaryHead .uiMenu{margin-left:auto}
 #summaryPanel .summaryRelated:not(:empty){margin-top:22px}
 #summaryPanel button.summaryOption{width:100%;min-width:0;text-align:left}
@@ -383,7 +383,7 @@ dialog.summaryDialog.briefSheet::backdrop{background:transparent;backdrop-filter
 }
 
 /* In-place results reserve one line for a clean check. */
-#auxAside .appIssues{flex:none;min-width:0;max-height:min(210px,27vh);background:color-mix(in srgb,var(--ok) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--ok) 19%,transparent);border-radius:10px;padding:4px 7px 4px 11px;color:var(--ink);scrollbar-width:thin}
+#auxAside .appIssues{flex:none;min-width:0;max-height:min(210px,27vh);background:color-mix(in srgb,var(--ok) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--ok) 19%,transparent);border-radius:10px;padding:4px 7px 4px 11px;color:var(--ink);}
 #auxAside .appIssues.hasIssues{background:var(--tint);border-color:var(--soft-line)}
 .checkHeading{display:flex;align-items:center;gap:8px;min-height:27px}
 .checkHeading>svg{color:var(--ok);flex:none}
@@ -442,7 +442,7 @@ dialog.summaryDialog.briefSheet::backdrop{background:transparent;backdrop-filter
   #summaryPanel .briefTitle select,#auxAside .appTools select{appearance:base-select;align-items:center;gap:7px;justify-content:space-between;padding-right:10px;background-image:none}
   :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker-icon{content:"";width:6px;height:6px;margin:0 3px 3px 5px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
   :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select:open::picker-icon{transform:rotate(225deg);margin-block:3px 0}
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker(select){background:var(--surface);color:var(--ink);border:1px solid var(--soft-line);box-shadow:0 8px 28px #16110b1c;padding:5px;border-radius:12px;margin-block:4px;min-width:anchor-size(width);max-height:min(380px,60vh);scrollbar-width:thin}
+  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker(select){background:var(--surface);color:var(--ink);border:1px solid var(--soft-line);box-shadow:0 8px 28px #16110b1c;padding:5px;border-radius:12px;margin-block:4px;min-width:anchor-size(width);max-height:min(380px,60vh);}
   :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select option{display:flex;align-items:center;gap:14px;min-height:34px;padding:7px 11px;border-radius:7px;font:400 13px/20px var(--sans);color:var(--ink);cursor:pointer}
   :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) option::checkmark{order:2;margin-left:auto;color:var(--accent)}
   :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) option:checked{background:var(--tint);color:var(--accent);font-weight:500}
@@ -545,7 +545,7 @@ body.hubView #consoleStage.startingTask>:is(#starterTitle,#inbox,#controlHub){fl
 #inbox #starterProject svg{color:var(--muted);flex:none}
 #inbox #starterProject span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #inbox #starterProject:is(:hover,[aria-expanded=true]){background:var(--tint)}
-#starterProjects{position:fixed;inset:auto;margin:0;width:min(326px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border:1px solid var(--soft-line);border-radius:15px;box-shadow:var(--popup-shadow);padding:6px;overflow:auto;scrollbar-width:thin}
+#starterProjects{position:fixed;inset:auto;margin:0;width:min(326px,calc(100vw - 16px));background:var(--surface);color:var(--ink);border:1px solid var(--soft-line);border-radius:15px;box-shadow:var(--popup-shadow);padding:6px;overflow:auto;}
 #inbox #starterProjects button{display:flex;align-items:center;text-align:left;gap:10px;padding:8px 10px;font:400 13px/1.4 var(--sans);background:none;color:inherit;border:0;width:100%;border-radius:9px;box-shadow:none;height:auto}
 #inbox #starterProjects button:is(:hover,:focus-visible){background:var(--soft)}
 #starterProjects .starterActions{border-top:1px solid var(--soft-line);margin-top:4px;padding-top:4px}
@@ -563,7 +563,7 @@ body.hubView #consoleStage.startingTask>:is(#starterTitle,#inbox,#controlHub){fl
 #projectSettings .prefsSection{max-width:760px}
 
 #routingLearning .learningStats{color:var(--muted);font-size:12px;line-height:1.6;padding:8px 0 12px}
-#routingLearning .habitList{max-height:clamp(190px,35vh,400px);overflow:auto;scrollbar-width:thin}
+#routingLearning .habitList{max-height:clamp(190px,35vh,400px);overflow:auto;}
 #routingLearning .habitRow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--soft-line)}
 #routingLearning .habitRow>div{min-width:0;flex:1}
 #routingLearning .habitRow span,#routingLearning .habitRow small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:500 13px/20px var(--sans)}
@@ -575,7 +575,7 @@ body.hubView #consoleStage.startingTask>:is(#starterTitle,#inbox,#controlHub){fl
 #sideGitPane .gitTopBar .hasConflict{color:var(--warn,#b5472d)}
 #sideGitPane .sideGitWrap{gap:14px}
 #sideGitPane .summaryChanges{min-width:0;container-type:inline-size}
-#sideGitPane .summaryChangesList{margin-top:3px;scrollbar-width:thin}
+#sideGitPane .summaryChangesList{margin-top:3px;}
 #sideGitPane :is(.gitChangedRow,.gitBranchToggle){
   display:flex;align-items:center;gap:9px;height:33px;padding:0 9px;font:400 13px/20px var(--sans)
 }

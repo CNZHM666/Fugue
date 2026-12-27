@@ -90,7 +90,7 @@
 .heatReading,.heatKey,.activityGrid small{color:var(--muted);font:400 11.5px/17px var(--sans)}
 .heatKey{margin-left:auto;display:flex;align-items:center;gap:4px}
 .heatKey i{width:10px;height:10px;border-radius:3px;background:var(--heat)}
-.activityWindow{overflow-x:auto;direction:rtl;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.activityWindow{overflow-x:auto;direction:rtl;}
 .activityGrid{
   direction:ltr;display:grid;grid-template-columns:repeat(53,1fr);grid-template-rows:18px repeat(7,auto);gap:3px;
   min-width:625px;padding:2px
@@ -139,7 +139,7 @@
 #usagePage .usageOptions{
   position:fixed;inset:auto;margin:0;width:max-content;min-width:174px;max-width:min(360px,95vw);
   max-height:360px;border-radius:13px;border:1px solid var(--line);background:var(--surface);
-  padding:5px;box-shadow:0 8px 30px #0002;overflow:auto;scrollbar-width:thin;color:var(--ink)
+  padding:5px;box-shadow:0 8px 30px #0002;overflow:auto;color:var(--ink)
 }
 #usagePage .usageOptions button:not([hidden]){
   display:flex;width:100%;align-items:center;gap:9px;text-align:left;padding:8px 11px;color:var(--ink);
@@ -310,8 +310,7 @@
 .level2TitleGroup,.level2CliHeading,.level2Actions{display:flex;align-items:center;gap:8px;min-width:0}
 .level2Actions{gap:5px}
 #usagePage :is(.level2Actions,.accFootActions) .uiPopup{
-  min-width:184px;padding:6px;border-radius:14px;gap:2px;scrollbar-width:thin
-}
+  min-width:184px;padding:6px;border-radius:14px;gap:2px;}
 #usagePage :is(.level2Actions,.accFootActions) .uiPopup button{
   gap:11px;padding:7px 13px;min-height:35px;justify-content:flex-start;
   border-radius:9px;color:var(--ink);font:450 13px/20px var(--sans)
@@ -646,7 +645,7 @@ dialog.skillsDialog::backdrop{background:rgb(0 0 0 / .42);backdrop-filter:blur(2
 #usagePage .skillsTextBtn:hover:not(:disabled){background:var(--soft);color:var(--ink)}
 #usagePage .skillsTextBtn:disabled{opacity:.4;cursor:default}
 
-.skillsModalBody{flex:1;min-height:0;overflow:auto;padding:16px 20px 20px;scrollbar-width:thin}
+.skillsModalBody{flex:1;min-height:0;overflow:auto;padding:16px 20px 20px;}
 .skillsCardGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(265px,100%),1fr));gap:10px}
 .skillCard{
   display:flex;align-items:center;gap:10px;padding:11px 13px;border-radius:12px;

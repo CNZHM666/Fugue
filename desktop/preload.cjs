@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron')
 contextBridge.exposeInMainWorld('fugueDesktop', {
+  platform: process.platform,
   healthy: () => ipcRenderer.invoke('fugue:healthy'),
   version: () => ipcRenderer.invoke('fugue:version'),
   update: action => ipcRenderer.invoke('fugue:update',action),

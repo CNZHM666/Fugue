@@ -29,7 +29,7 @@
   margin-top:14px
 }
 #consoleStage.withDraftInput.inDiscussion .workspace{
-  flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:3px 5px 18px;margin-inline:-5px
+  flex:1;min-height:0;overflow:auto;padding:3px 5px 18px;margin-inline:-5px
 }
 #consoleStage.hubChat :is(#starterTitle,#starterTools){display:none!important}
 body.hubView #consoleStage.startingTask.hubChat #controlHub,
@@ -138,7 +138,7 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
 .workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle):is(:hover,[aria-expanded=true]){background:var(--tint);color:var(--ink)}
 .workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle) svg{width:18px;height:18px}
 .taskSignal:not([hidden]){position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
-#summaryPanel #sideTaskPane{padding:7px 12px 20px;overflow:auto;scrollbar-width:thin;min-height:0}
+#summaryPanel #sideTaskPane{padding:7px 12px 20px;overflow:auto;min-height:0}
 #summaryPanel .briefTitle{height:56px;padding:0 14px 0 20px;gap:4px;flex:none}
 #summaryPanel .briefTitle .uiIconButton{height:30px;width:30px;display:grid;place-items:center;border-radius:8px;padding:0}
 .taskPaneRows button{display:flex;align-items:center;gap:9px;border:none;background:none;box-shadow:none;color:var(--muted);border-radius:8px;width:100%;padding:0 9px;min-height:35px;text-align:left;font:400 13px/20px var(--sans)}
@@ -174,7 +174,7 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
 }
 
 
-body.hubView .workArea #consoleStage.startingTask:not(.hubChat,.projectHubMode,[hidden]){padding-block:clamp(16px,4vh,36px) clamp(24px,11vh,96px);justify-content:center}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat,.projectHubMode,[hidden]){padding-block:clamp(12px,2.5vh,28px) clamp(48px,16vh,176px);justify-content:center}
 body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #starterTitle{display:flex;justify-content:center;align-items:center;gap:8px;flex:none;margin:0 0 22px}
 #consoleStage.restoringHub #starterTitle{visibility:hidden}
 .workArea[data-loading-project] .workHeader::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--accent);opacity:.45}
@@ -185,10 +185,12 @@ body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #starterTitle{di
 
 
 #conversationSurface{position:relative}
-#conversationSurface .flowBody[role=log]{scrollbar-width:none}
-.chatScrollRail{position:absolute;z-index:2;width:12px;touch-action:none;user-select:none;cursor:default}
-.chatScrollRail>div{width:4px;margin-left:6px;border-radius:5px;background:color-mix(in srgb,var(--muted) 38%,transparent)}
-.chatScrollRail:is(:hover,:active)>div{width:5px;margin-left:5px;background:color-mix(in srgb,var(--muted) 70%,transparent)}
+#conversationSurface :is(.flowBody[role=log],#taskStage #panel .drawerTabPane,#draftTaskStage){scrollbar-width:none}
+#conversationSurface :is(.flowBody[role=log],#taskStage #panel .drawerTabPane,#draftTaskStage)::-webkit-scrollbar{display:none;width:0;height:0}
+.chatScrollRail{position:absolute;z-index:6;width:10px;touch-action:none;user-select:none;cursor:default;opacity:0;transition:opacity .2s ease}
+.chatScrollRail.active,.chatScrollRail:hover,.chatScrollRail:active{opacity:1}
+.chatScrollRail>div{width:4px;margin-left:4px;border-radius:999px;background:light-dark(rgba(50,45,41,.28),rgba(238,234,228,.28));transition:width .14s ease,margin-left .14s ease,background .14s ease}
+.chatScrollRail:is(:hover,:active)>div{width:5px;margin-left:3px;background:light-dark(rgba(50,45,41,.52),rgba(238,234,228,.54))}
 @media(forced-colors:active){.chatScrollRail>div{background:CanvasText}}
 .taskSourceLine{position:relative;display:flex;align-items:center}
 .taskSourceLine .taskPaneRow{min-width:0;flex:1}

@@ -122,7 +122,6 @@
 }
 #projectList {
   overflow: auto;
-  scrollbar-width: thin;
   display: block;
   border: 0;
   padding: 0;
@@ -1384,7 +1383,6 @@
 .modelList {
   overflow: auto;
   max-height: min(285px, 46vh);
-  scrollbar-width: thin;
   padding: 3px 0;
 }
 .modelRow {
@@ -1737,7 +1735,6 @@ aside.reviewWide #panel .tabs {
   overflow: auto;
   overscroll-behavior: contain;
   scroll-padding-top: 57px;
-  scrollbar-width: thin;
 }
 .drawerFeedback {
   min-width: 0;
@@ -2101,7 +2098,6 @@ aside.reviewWide .controls button.primary {
 .reviewPatch {
   background: light-dark(#fdfbf7,#24262a);
   overflow-x: auto;
-  scrollbar-width: thin;
 }
 .patchRows {
   width: max-content;
@@ -2306,7 +2302,6 @@ aside.reviewWide .controls button.primary {
 .outlineActionsPanel {
   max-height: min(380px, 54vh);
   overflow: auto;
-  scrollbar-width: thin;
 }
 .drawerFollowup:focus-within,
 #inbox:focus-within {
@@ -2555,8 +2550,6 @@ dialog:has(.workSheet) #modalBody {
   gap: 12px;
   min-height: 0;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #d9cfc4 transparent;
   padding: 0 24px 20px;
   font: 13px/1.55 var(--sans);
 }
@@ -2694,7 +2687,6 @@ dialog:has(.workSheet) #modalBody {
   overflow-wrap: anywhere;
   max-height: 190px;
   overflow: auto;
-  scrollbar-width: thin;
   border: 0;
   padding: 13px 15px;
   background: light-dark(#f7f3ed,#2e3036);
@@ -2763,7 +2755,6 @@ dialog:has(.workSheet) #modalBody {
 .workOptions {
   max-height: 172px;
   overflow: auto;
-  scrollbar-width: thin;
   margin: 6px 0;
 }
 .workSheet > button:not(.textButton) {
@@ -2801,7 +2792,6 @@ dialog:has(.workSheet) #modalBody {
 .nodeMenuPanel {
   max-height: min(55vh, 340px);
   overflow: auto;
-  scrollbar-width: thin;
 }
 @media (max-width: 480px) {
   .workSheet {
@@ -3042,7 +3032,6 @@ dialog:has(.workSheet) #dialogTitle {
 /* A shared gutter and control sizes for the execution and review drawers. */
 aside {
   --gutter: 20px;
-  scrollbar-width: thin;
 }
 aside .drawerhead,
 aside.reviewWide .drawerhead {
@@ -3170,8 +3159,6 @@ aside.reviewWide #panel > .meta {
   min-height: 36px;
 }
 .drawerReview * {
-  scrollbar-width: thin;
-  scrollbar-color: #cfc4b8 transparent;
 }
 .drawerFeedback .controls {
   align-items: center;
@@ -3205,13 +3192,11 @@ aside #panel .drawerCommand {
   padding: 10px 12px;
   font: 13px/20px var(--sans);
   border-radius: 9px;
-  scrollbar-width: thin;
 }
 .drawerExecution .executionLog {
   font:
     12px/1.65 Consolas,
     monospace;
-  scrollbar-width: thin;
 }
 @media (max-width: 600px), (max-height: 580px) {
   aside {
@@ -3291,7 +3276,6 @@ aside #panel .drawerCommand {
   margin-top: 5px;
   max-height: min(220px, 35vh);
   overflow: auto;
-  scrollbar-width: thin;
 }
 .agentChoices button {
   min-height: 34px;
@@ -3739,7 +3723,6 @@ dialog.sideSheet .workFooter {
 #outline .row .nodeField:not([readonly]):focus {
   max-height: 42vh;
   overflow: auto;
-  scrollbar-width: thin;
 }
 #outline .row:has(.nodeField:focus) {
   background: light-dark(#f4eee680,#2e303680);
@@ -3937,7 +3920,6 @@ dialog.sideSheet :is(#modalBody, .workSheet) {
 .nodeMenuPanel {
   max-height: min(65dvh, 390px);
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 #outline .row .nodeField[readonly] {
   max-height: 48px;
@@ -4160,7 +4142,6 @@ dialog.sideSheet :is(#modalBody, .workSheet) {
 #panel > .stages:has(.batchReport) {
   max-height: min(34vh, 320px);
   overflow: auto;
-  scrollbar-width: thin;
   white-space: normal;
 }
 .batchReport summary {

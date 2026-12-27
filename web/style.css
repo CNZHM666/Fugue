@@ -794,7 +794,6 @@ main {
 dialog {
   border-radius: 16px;
   max-height: min(88vh, 760px);
-  scrollbar-width: thin;
   overscroll-behavior: contain;
   box-shadow:
     0 24px 90px #31271e35,
@@ -1096,8 +1095,6 @@ dialog > form[method='dialog'] {
 .sessionList {
   height: clamp(125px, 30vh, 280px);
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #d8cfc2 transparent;
 }
 .sessionRow {
   width: 100%;

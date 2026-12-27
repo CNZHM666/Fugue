@@ -802,7 +802,6 @@ button.fgPrimaryCta:disabled { opacity: 0.45; cursor: not-allowed; }
   max-width: var(--project-composer-width, 760px);
   margin: 0 auto;
   overflow-y: auto;
-  scrollbar-width: thin;
   padding: 18px 2px 24px;
   gap: 14px;
   box-sizing: border-box;
@@ -969,7 +968,6 @@ dialog.quickSearchDialog::backdrop {
   max-height: 390px;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
   padding: 6px 8px 10px;
 }
 .qsGroupTitle {

@@ -44,6 +44,15 @@ function syncThemeChrome() {
   const dark = isDarkTheme()
   if (window && !window.isDestroyed()) {
     try { window.setBackgroundColor(dark ? '#191a1d' : '#faf8f4') } catch {}
+    if (isWin && typeof window.setTitleBarOverlay === 'function') {
+      try {
+        window.setTitleBarOverlay({
+          color: '#00000000',
+          symbolColor: dark ? '#dedad3' : '#433d38',
+          height: 54,
+        })
+      } catch {}
+    }
     applyBrand(window)
     for(const child of window.getChildWindows())applyBrand(child)
   }
@@ -195,6 +204,15 @@ function show() {
       icon: brand().window,
       show: false,
       autoHideMenuBar: true,
+      titleBarStyle: 'hidden',
+      ...(isWin ? {
+        titleBarOverlay: {
+          color: '#00000000',
+          symbolColor: isDarkTheme() ? '#dedad3' : '#433d38',
+          height: 54,
+        },
+      } : {}),
+      ...(isMac ? { trafficLightPosition: { x: 16, y: 19 } } : {}),
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),
         contextIsolation: true,

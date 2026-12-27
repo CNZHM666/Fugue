@@ -127,8 +127,6 @@ aside.reviewWide #panel > .meta {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #dcd4ca transparent;
   margin-inline: calc(-1 * var(--gutter));
   padding: 12px var(--gutter) 18px;
   scroll-padding: 32px;

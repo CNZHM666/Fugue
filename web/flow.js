@@ -51,7 +51,7 @@ function reconcileProse(body, text, render) {
   }
 }
 let markdown;
-// One draggable indicator follows the visible feed, including when the dock resizes.
+// One draggable indicator follows the visible feed, pinned to the far right edge.
 let scrollRail
 export function installScrollRail(surface){
   if(scrollRail)return
@@ -61,10 +61,16 @@ export function installScrollRail(surface){
   rail.setAttribute('aria-hidden','true')
   rail.append(thumb)
   surface.append(rail)
-  let feed,frame,drag
+  let feed,frame,drag,fadeTimer
+  function wake(){
+    rail.classList.add('active')
+    clearTimeout(fadeTimer)
+    fadeTimer=setTimeout(()=>{if(!drag)rail.classList.remove('active')},1100)
+  }
   function update(){
     frame=0
-    const current=[...surface.querySelectorAll('.flowBody[role="log"]')].find(node=>node.clientHeight)
+    const candidates=[...surface.querySelectorAll('.flowBody[role="log"], #taskStage #panel .drawerTabPane:not([hidden]), #draftTaskStage:not([hidden])')]
+    const current=candidates.find(node=>node.clientHeight>0&&node.offsetParent!==null)
     if(feed!==current){
       feed=current
       drag=null
@@ -76,10 +82,11 @@ export function installScrollRail(surface){
     if(rail.hidden!==(range<=1))rail.hidden=range<=1
     if(rail.hidden)return
     const bounds=feed.getBoundingClientRect(),base=surface.getBoundingClientRect()
-    const height=Math.max(0,feed.clientHeight-10)
-    const length=Math.min(height,72,Math.max(28,height*feed.clientHeight/feed.scrollHeight))
-    rail.style.top=bounds.top-base.top+5+'px'
-    rail.style.left=bounds.right-base.left-12+'px'
+    const height=Math.max(0,feed.clientHeight-16)
+    const length=Math.min(height,44,Math.max(22,Math.round(height*feed.clientHeight/feed.scrollHeight*0.55)))
+    const workArea=surface.closest('.workArea')?.getBoundingClientRect()||base
+    rail.style.top=bounds.top-base.top+8+'px'
+    rail.style.left=workArea.right-base.left-10+'px'
     rail.style.height=height+'px'
     thumb.style.height=length+'px'
     thumb.style.transform='translateY('+Math.round((height-length)*feed.scrollTop/range)+'px)'
@@ -88,11 +95,12 @@ export function installScrollRail(surface){
   const size=new ResizeObserver(schedule)
   const observer=new MutationObserver(schedule)
   observer.observe(surface,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','open']})
-  surface.addEventListener('scroll',schedule,true)
+  surface.addEventListener('scroll',()=>{wake();schedule()},true)
   surface.addEventListener('load',schedule,true)
   window.addEventListener('resize',schedule)
   function move(e){
     if(!drag||!feed)return
+    wake()
     const delta=e.clientY-rail.getBoundingClientRect().top-drag.offset
     const travel=rail.clientHeight-thumb.offsetHeight
     if(travel>0)feed.scrollTop=Math.round(delta/travel*(feed.scrollHeight-feed.clientHeight))
@@ -100,16 +108,18 @@ export function installScrollRail(surface){
   rail.onpointerdown=e=>{
     if(e.button!==0||!feed)return
     e.preventDefault()
+    wake()
     const rect=thumb.getBoundingClientRect()
     drag={offset:e.clientY>=rect.top&&e.clientY<=rect.bottom?e.clientY-rect.top:rect.height/2}
     rail.setPointerCapture(e.pointerId)
     move(e)
   }
   rail.onpointermove=move
-  rail.onlostpointercapture=()=>{drag=null}
+  rail.onlostpointercapture=()=>{drag=null;wake()}
   rail.onwheel=e=>{
     if(!feed)return
     e.preventDefault()
+    wake()
     feed.scrollTop+=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?feed.clientHeight:1)
   }
   scrollRail=rail
