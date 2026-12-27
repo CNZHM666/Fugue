@@ -3390,7 +3390,6 @@ dialog.summaryDialog.publishDialog{padding:11px;width:min(428px,calc(100vw - 28p
 }
 :is(.changeReviewBtn,.changeIndepReviewBtn,.changeRunChecksBtn,.changeUndoBtn):hover{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 32%,var(--line));color:var(--accent)}
 .verifBadge.review{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 28%,var(--line))}
-.verifBadge.ledgerTag{background:var(--soft);color:var(--muted);border-color:var(--soft-line)}
 #taskStage #panel>.meta button.nativeCheckTrigger{
   display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 9px;border-radius:999px;
   border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));background:var(--tint);

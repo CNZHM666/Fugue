@@ -7389,7 +7389,7 @@ async function detail(initialData, fresh) {
     if (Number.isFinite(le.apiEstimateUsd) && le.apiEstimateUsd > 0) parts.push(`~$${le.apiEstimateUsd.toFixed(2)}`);
     if (le.reworkCount > 0) parts.push(`返工 ${le.reworkCount}`);
     if (!parts.length) return null;
-    const tag = el("span", parts.join(" · "), "verifBadge ledgerTag");
+    const tag = el("span", parts.join(" · "), "ledgerTag");
     tag.title = "交付账本口径：5h 为实测百分比差值，美元为参考 API 等价估算（非订阅账单）";
     return tag;
   })();
@@ -7417,10 +7417,10 @@ async function detail(initialData, fresh) {
       sidePreview.reset()
       setSideTabVisual("files")
     }
-    const type=r.delivery==='exe'?'EXE':'安装包'
-    const ready=r.artifacts?.length&&!r.buildBlocked&&['review_ready','merged','completed'].includes(r.status)
-    previewChipSlot.append(btn(active?'正在准备 '+type:ready?type+' · 已生成':type+' · 待交付',
-      flow.openRawLogs,'deliveryKind','查看构建记录'))
+    if(active){
+      const type=r.delivery==='exe'?'EXE':'安装包'
+      previewChipSlot.append(btn('正在准备 '+type,flow.openRawLogs,'deliveryKind','查看构建记录'))
+    }
   }else if(!change&&!r.readOnly&&!active&&r.status!=='discarded'){
     const files=r.files||[]
     const outputFile=files.find(f=>/\.(?:png|jpe?g|svg|webp|pdf|md|txt|csv)$/i.test(f))
