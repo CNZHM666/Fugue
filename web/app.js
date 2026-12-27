@@ -7327,29 +7327,37 @@ async function detail(initialData, fresh) {
   usagePill?.setAttribute('aria-pressed',String(flow.getActiveTab?.()==='metrics'))
   const previewChipSlot = el("span", "", "previewChipSlot");
   const verifSum = r.verificationSummary;
-  const verifBadge = (() => {
-    if (active || r.status === "discarded") return null;
-    if (verifSum?.state) {
-      const clsMap = { passed: "passed", unverified: "stale", failed: "failed", needs_review: "review" };
-      const labelMap = { passed: "验证通过", unverified: "待验证", failed: "验证失败", needs_review: "待复核" };
-      const b = el("span", (verifSum.icon ? verifSum.icon + " " : "") + (labelMap[verifSum.state] || verifSum.label), "verifBadge " + (clsMap[verifSum.state] || "stale"));
-      b.title = verifSum.detail || "";
-      return b;
+  const statusPill = (() => {
+    const baseLabel = facts[0];
+    const cls = "runState " + (r.quotaWait ? "waiting" : r.status);
+    if (active || r.status === "discarded" || r.readOnly) {
+      return el("span", baseLabel, cls);
     }
-    if (r.verificationIssue || r.localEvidence?.issues?.length) {
-      const b = el("span", "检查未通过 · 暂不可合入", "verifBadge failed");
-      b.title = r.verificationIssue || r.localEvidence.issues.join("；");
-      return b;
+    const vState = verifSum?.state
+      || ((r.verificationIssue || r.localEvidence?.issues?.length) ? "failed"
+        : r.deliveryResult?.verification === "unverified" ? "unverified"
+        : (r.turns || []).some((t) => (t.handoff?.checks || []).some(([, s]) => s === "done")) && ["review_ready", "completed", "merged"].includes(r.status) ? "passed"
+        : "");
+    let label = baseLabel;
+    if (["merged", "completed"].includes(r.status)) {
+      if (vState === "passed") label = `${baseLabel} · 已验证`;
+      else if (vState === "unverified") label = `${baseLabel} · 未验证`;
+      else if (vState === "failed") label = `${baseLabel} · 检查未通过`;
+      else if (vState === "needs_review") label = `${baseLabel} · 待复核`;
+    } else if (r.status === "review_ready") {
+      if (vState === "passed") label = `${baseLabel} · 已验证`;
+      else if (vState === "unverified") label = `${baseLabel} · 待验证`;
+      else if (vState === "failed") label = `${baseLabel} · 验证失败`;
+      else if (vState === "needs_review") label = `${baseLabel} · 待复核`;
+    } else if (["blocked", "failed"].includes(r.status)) {
+      if (vState === "failed" && !baseLabel.includes("失败")) label = `${baseLabel} · 验证失败`;
+      else if (vState === "needs_review") label = `${baseLabel} · 待复核`;
     }
-    if (r.deliveryResult?.verification==="unverified") return el("span","交付版本未验证","verifBadge stale");
-    const passedChecks = (r.turns || []).some((t) => (t.handoff?.checks || []).some(([, s]) => s === "done"));
-    if (passedChecks && ["review_ready", "completed", "merged"].includes(r.status)) {
-      return el("span", "已验证通过", "verifBadge passed");
-    }
-    if (r.status === "review_ready" && !r.readOnly && r.files?.length) {
-      return el("span", "待审阅确认", "verifBadge stale");
-    }
-    return null;
+    const pill = el("span", label, cls);
+    if (vState) pill.dataset.verif = vState;
+    const tip = verifSum?.detail || r.verificationIssue || r.localEvidence?.issues?.join("；") || "";
+    if (tip) pill.title = tip;
+    return pill;
   })();
   const runNativeCheckAction = async (triggerBtn) => {
     if (selected !== id || project !== drawerRoot) return;
@@ -7386,8 +7394,7 @@ async function detail(initialData, fresh) {
     return tag;
   })();
   meta.replaceChildren(
-    el("span", facts[0], "runState " + (r.quotaWait?"waiting":r.status)),
-    ...(verifBadge ? [verifBadge] : []),
+    statusPill,
     ...(metaRunChecksBtn ? [metaRunChecksBtn] : []),
     ...(ledgerBadge ? [ledgerBadge] : []),
     ...(!p.querySelector(".drawerFollowup").hidden && r.steps === 1

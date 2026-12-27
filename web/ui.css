@@ -1928,8 +1928,30 @@ dialog:has(.drawerInspectWrap){width:min(820px,calc(100vw - 32px))}
 /* Unified modern sidebar project context menu */
 /* Delivery Success Card, Token/Cache Hit Pill & Metrics Pane */
 :is(aside.reviewWide,#taskStage) #panel > .meta .runState.completed,
-:is(aside.reviewWide,#taskStage) #panel > .meta .runState.merged{
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState.merged,
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState.review_ready[data-verif="passed"]{
   background:light-dark(#e7f4ec,#1e3328);color:light-dark(#246b47,#7fd4a4)
+}
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState.review_ready[data-verif="passed"]::after{
+  background:#548663
+}
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState:is(.completed,.merged)[data-verif="unverified"]{
+  background:var(--soft);color:var(--ink)
+}
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState:is(.completed,.merged)[data-verif="unverified"]::after{
+  background:#c58a42
+}
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState[data-verif="failed"]{
+  background:color-mix(in srgb,var(--warn) 13%,transparent);color:var(--warn)
+}
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState[data-verif="failed"]::after{
+  background:#b53d30
+}
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState[data-verif="needs_review"]{
+  background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)
+}
+:is(aside.reviewWide,#taskStage) #panel > .meta .runState[data-verif="needs_review"]::after{
+  background:var(--accent)
 }
 #panel .flowBody.changesOnly > :not(.drawerReview){display:none!important}
 #panel .flowBody > :is(.deliverySlot,.stages,.flowWarnings):empty{display:none}
