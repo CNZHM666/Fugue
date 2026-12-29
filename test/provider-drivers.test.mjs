@@ -213,6 +213,17 @@ for(const agent of ['qoder','qodercn','trae','deepseek','zcode','codebuddy'])
     if(agent==='trae')assert.equal(out.activity.at(-1).exitCode,1)
   })
 
+test('ZCode npm launcher preserves a multi-byte prompt beyond the POSIX argument limit',{skip:process.platform==='win32'},async t=>{
+  const cwd=temp(t),script=path.join(cwd,'cli.cjs'),file=path.join(cwd,'zcode')
+  fs.writeFileSync(script,'#!/usr/bin/env node\n'+
+    'const args=process.argv;require("node:assert/strict").equal(args[args.indexOf("-p")+1],"测a".repeat(40000));\n'+
+    'console.log(JSON.stringify({type:"result",response:"complete",sessionId:"test"}))\n',{mode:0o755})
+  fs.symlinkSync(script,file)
+  const commands={zcode:{command:file,protocol:'zcode',transport:'stream-json'}}
+  const out=await exercise({agent:'zcode',cwd,commands,prompt:'测a'.repeat(40000)})
+  assert.deepEqual(out.message,['complete'])
+})
+
 test('DeepSeek Harness preserves nested errors, scoped denials and clipped evidence',()=>{
   const events=[]
   const tools=toolEvents((k,v)=>events.push([k,v]),'.')
