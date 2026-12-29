@@ -281,3 +281,27 @@ test('真实测试区分最终通过与子任务交付，父任务代写、重�
   assert.equal(verify([{...child,mergedFiles:[]}]),false)
   assert.equal(verifyDelegation([child],()=> 'draft','generated'),false)
 })
+
+test('正文粘连的任务标记只恢复本轮完整提案，流式显示不泄露 JSON 或执行示例',async()=>{
+  const {replyPrefix}=await import('../lib/chat-progress.mjs')
+  const q='只改 sample.txt，读取核对'
+  const proposal={action:'execute_plan',request:q,label:'更新文件',work:'修改并读取 sample.txt',
+    single:true,executor:'self',allowDelegation:false,items:['改一行'],checks:['读回'],contract:{files:['sample.txt']}}
+  const body='对话只读。'
+  for(const sep of ['\n','\r\n']){
+    const raw=body+':::fugue'+sep+JSON.stringify(proposal)+sep+':::'
+    for(let n=1;n<=raw.length;n++)assert.ok(body.startsWith(replyPrefix(raw.slice(0,n))))
+    const decision=readAgentAnswer(raw,q)
+    assert.equal(decision.reply,proposal.work)
+    assert.equal(decision.allowDelegation,false)
+    assert.deepEqual(decision.contract,proposal.contract)
+    assert.ok(mayAutoStart(q,decision,{text:q}))
+    assert.equal(mayAutoStart(q,decision,{queued:true}),false)
+    assert.equal(readAgentAnswer(raw,'另外一个请求').action,'reply')
+    assert.equal(readAgentAnswer(raw.replace('execute_plan','list_tasks'),q).action,'reply')
+    assert.deepEqual(readAgentAnswer(raw.split(',"checks"')[0],q),{action:'reply',reply:body})
+    const quoted='~~~text'+sep+raw+sep+'~~~'
+    assert.deepEqual(readAgentAnswer(quoted,q),{action:'reply',reply:quoted})
+    assert.equal(readAgentAnswer(raw+sep+'第二段文字',q).action,'reply')
+  }
+})
