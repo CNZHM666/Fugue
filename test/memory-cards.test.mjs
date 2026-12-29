@@ -1,3 +1,5 @@
+import {memoryRequest} from '../lib/intent.mjs'
+import {compactDiscussion} from '../lib/continuous.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -6,16 +8,15 @@ import path from 'node:path'
 import {
   recordTaskMemory,
   recordDecisionMemory,
-  recordCompactionMemory,
-  searchEpisodicMemory,
+  searchMemory,
   deleteEpisodicEntry,
   clearEpisodicMemory,
-  classifyMemoryScope,
   saveScopedMemory,
   memoryOverview,
   projectInstructionStorage,
   setProjectInstructionStorage,
 } from '../lib/memory.mjs'
+import { storagePreview } from '../lib/preferences.mjs'
 import { buildCapsule, formatCapsulePrompt, capsuleSections } from '../lib/capsule.mjs'
 import { decodeAnswer, sanitizeQuestions } from '../lib/agent-dialog.mjs'
 import { structuredReply } from '../lib/context-budget.mjs'
@@ -35,6 +36,7 @@ test('分层记忆：自动情景记忆记录、检索、删除与清空', (t) =
     id: 'run-auth',
     title: '重构登录权限校验',
     status: 'completed',
+    verified:true,
     files: ['lib/auth.mjs', 'web/login.js'],
     snapshots: [
       {
@@ -52,25 +54,22 @@ test('分层记忆：自动情景记忆记录、检索、删除与清空', (t) =
     answer: '保留只读档位并置顶',
     threadId: 'thread-1',
   })
-  recordCompactionMemory(root, {
-    title: '项目对话压缩',
-    summary: '已否决单独维护第三套数据库记忆表',
-    rejected: ['否决独立第三套记忆表'],
-  })
+  compactDiscussion({turns:[{question:'项目对话压缩',answer:'已否决单独维护第三套数据库记忆表'}]},true)
+  assert.deepEqual(searchMemory(root,'第三套数据库'),[])
 
-  const authHits = searchEpisodicMemory(root, '登录 JWT 权限')
+  const authHits = searchMemory(root, '登录 JWT 权限')
   assert.equal(authHits.length >= 1, true)
   assert.equal(authHits[0].id, 'task:run-auth')
   assert.equal(authHits[0].verified, true)
 
-  const decHits = searchEpisodicMemory(root, '只读档位 权限菜单')
+  const decHits = searchMemory(root, '只读档位 权限菜单')
   assert.equal(decHits[0].kind, 'decision')
 
   deleteEpisodicEntry(root, 'task:run-auth')
-  assert.equal(searchEpisodicMemory(root, 'JWT').some((x) => x.id === 'task:run-auth'), false)
+  assert.equal(searchMemory(root, 'JWT').some((x) => x.id === 'task:run-auth'), false)
 
   clearEpisodicMemory(root)
-  assert.equal(searchEpisodicMemory(root, '').length, 0)
+  assert.equal(searchMemory(root, '').length, 0)
 })
 
 test('项目说明双存储模式切换（FUGUE.md ↔ 仅本机）与截断预算感知', (t) => {
@@ -81,7 +80,9 @@ test('项目说明双存储模式切换（FUGUE.md ↔ 仅本机）与截断预�
     fs.rmSync(home, { recursive: true, force: true })
   })
 
-  assert.equal(projectInstructionStorage(root), 'repo')
+  assert.equal(projectInstructionStorage(root), 'local')
+  const view=storagePreview(root,'repo')
+  setProjectInstructionStorage(root,'repo',{signature:view.signature,selected:view.changes})
   saveScopedMemory({ root, home, scope: 'project', text: '所有接口必须返回统一错误码' })
   assert.equal(fs.existsSync(path.join(root, 'FUGUE.md')), true)
 
@@ -98,10 +99,11 @@ test('项目说明双存储模式切换（FUGUE.md ↔ 仅本机）与截断预�
 
   const ov = memoryOverview(root, home, [{ id: '1', text: '旧记忆' }])
   assert.equal(ov.projectInstructions.storage, 'local')
-  assert.equal(ov.legacyNotesCount, 1)
-  assert.equal(classifyMemoryScope('以后所有项目都用中文').scope, 'global')
-  assert.equal(classifyMemoryScope('记住项目决策，使用 pnpm').scope, 'project')
-  assert.equal(classifyMemoryScope('仅本次跳过测试').scope, 'turn')
+  assert.equal('legacyNotesCount' in ov,false)
+  assert.equal(memoryRequest('以后所有项目都用中文'),undefined)
+  assert.equal(memoryRequest('记住全局偏好，用中文').scope,'global')
+  assert.equal(memoryRequest('记住项目决策，使用 pnpm').scope,'decision')
+  assert.equal(memoryRequest('记住，仅本次跳过测试').scope,'turn')
 })
 
 test('总览拒绝将项目级记忆写入全局个人说明，并支持回答结构化问题卡定向写入项目', async (t) => {
@@ -121,7 +123,7 @@ test('总览拒绝将项目级记忆写入全局个人说明，并支持回答�
   })
   const engine = { root, commands: {} }
 
-  const first = await control({ op: 'ask', continuous: true, text: '记住项目决策，使用 pnpm' }, engine)
+  const first = await control({ op: 'ask', continuous: true, text: '记住项目要求，使用 pnpm' }, engine)
   assert.equal(prefs, '')
   assert.equal(Array.isArray(first.questions), true)
   assert.match(first.questions[0].options[0].value, /^memory:project:/)
@@ -138,8 +140,14 @@ test('总览拒绝将项目级记忆写入全局个人说明，并支持回答�
     engine,
   )
   assert.equal(prefs, '')
-  assert.match(fs.readFileSync(path.join(root, 'FUGUE.md'), 'utf8'), /使用 pnpm/)
+  assert.match(fs.readFileSync(path.join(root,'.agent-runs','project-instructions.md'),'utf8'), /使用 pnpm/)
   assert.equal(second.thread.turns.at(-1).questionAnswer.answer, pick.label)
+  const {questions}=await control({op:'ask',continuous:true,text:'记住项目决策，分支名使用小写'},engine)
+  const choice=questions[0].options[0]
+  await control({op:'ask',continuous:true,text:choice.label,questionAnswer:{value:choice.value}},engine)
+  assert.equal(searchMemory(root,'分支名')[0].kind,'decision')
+  assert.doesNotMatch(fs.readFileSync(path.join(root,'.agent-runs','project-instructions.md'),'utf8'),/分支名/)
+  await assert.rejects(control({op:'ask',continuous:true,text:choice.label,questionAnswer:{value:choice.value}},engine),/选项已过期/)
 })
 
 test('持续对话支持 0-token plan-patch、结构化压缩与旧记忆一键迁移', async (t) => {
@@ -190,16 +198,12 @@ test('持续对话支持 0-token plan-patch、结构化压缩与旧记忆一键�
   assert.equal(patched.plan.modeKind, 'goal')
   assert.notEqual(patched.plan.version, 'v1')
 
-  // Migrate legacy decisions
-  const mig = await service(engine, { op: 'memory', action: 'migrate-all', continuous: true })
-  assert.equal(mig.migrated, 1)
-  assert.equal(db.decisions.length, 0)
-  assert.match(fs.readFileSync(path.join(root, 'FUGUE.md'), 'utf8'), /双主题一致/)
-
+  await assert.rejects(service(engine,{op:'memory',action:'migrate-all',continuous:true}),/标识/)
   // Compact continuous conversation
   const compacted = await service(engine, { op: 'compact', continuous: true })
   assert.equal(compacted.thread.turns.at(-1).kind, 'compaction')
-  assert.equal(searchEpisodicMemory(root, '旧配置').length >= 1, true)
+  assert.equal(searchMemory(root, '旧配置').length, 0)
+  assert.ok(db.threads[0].capsule)
 })
 
 test('结构化问题卡解码、HANDOFF needs_input 与 Handoff Capsule 格式化', () => {
@@ -307,9 +311,8 @@ test('跨 Agent 容错：gRPC/Antigravity 错误分类与失败任务不误标�
       { handoff: { checks: [['npm test', 'done']] }, reply: 'Wave 0 已完成，Wave 1 失败' },
     ],
   })
-  assert.equal(saved.status, 'failed')
-  assert.equal(saved.verified, false)
-  assert.deepEqual(saved.files, ['packages/ledger/index.mjs'])
+  assert.equal(saved,null)
+  assert.deepEqual(searchMemory(root,'跨 Agent'),[])
 })
 
 test('下一轮优化：多包并行启发、冷启动磁盘模型缓存与速度/Token 路由加权', async (t) => {
@@ -325,12 +328,12 @@ test('下一轮优化：多包并行启发、冷启动磁盘模型缓存与速�
   fs.writeFileSync(path.join(root, 'packages/ledger/index.mjs'), 'export const a = 1\n')
   fs.writeFileSync(path.join(root, 'packages/analytics/index.mjs'), 'export const b = 2\n')
   const multiHint = projectScaleHint(root, '完整实现 packages/ledger 和 packages/analytics 多模块并跑测试')
-  assert.match(multiHint, /独立子模块/)
+  assert.match(multiHint, /子目录/)
   assert.match(multiHint, /packages\/ledger/)
   assert.match(multiHint, /packages\/analytics/)
-  assert.match(multiHint, /dependsOn/)
+  assert.doesNotMatch(multiHint, /dependsOn/)
   const simpleHint = projectScaleHint(root, '修改按钮圆角')
-  assert.match(simpleHint, /小型项目，请默认合并为 1 步完成/)
+  assert.doesNotMatch(simpleHint, /默认合并/)
 
   // 2. Cold-start resources() falls back to modelCache on disk without blocking
   const fakeEngine = {
@@ -362,9 +365,10 @@ test('下一轮优化：多包并行启发、冷启动磁盘模型缓存与速�
       stats: { [JSON.stringify(['a', 'fast-lean', 'backend'])]: { count: 6, wins: 6, decayedCount: 6, decayedWins: 6, ms: 6 * 40000, tokens: 6 * 24000, metered: 6, cached: 0 } },
     },
   ]
-  const order = rankModels({ title: '实现后端模块', hint: { domain: 'backend', level: 'medium' } }, resources, 'balanced')
-  assert.equal(order[0].token, '@a:fast-lean')
-  assert.ok(order[0].score - order[1].score >= 4, `Expected clear margin, got ${order[0].score} vs ${order[1].score}`)
+  const order = rankModels({ title: '实现后端模块', hint: { domain: 'backend', level: 'medium' } }, resources)
+  assert.equal(order[0].token,'@b:slow-heavy')
+  assert.equal(rankModels({title:'实现后端模块',suggested:'@a:fast-lean'},resources)[0].token,'@a:fast-lean')
+  assert(order.every(row=>!('score' in row)))
 })
 
 test('复核去过度防御：测试全绿免可选复核、靶向返工不连坐、self_check 与 reviewer 解耦及公平复核路由', async (t) => {
@@ -387,7 +391,7 @@ test('复核去过度防御：测试全绿免可选复核、靶向返工不连�
       index: 0, exitCode: 0, tree: 'tree-v2',
       activities: [
         { kind: '编辑', status: 'done', label: 'packages/web/app.js' },
-        { kind: '命令', status: 'done', label: 'node --test packages/web/test/web.test.mjs' }, // exitCode omitted like Claude/Agy
+        { kind: '命令', status: 'done', label: 'node --test packages/web/test/web.test.mjs', exitCode:0, tap:{tests:1,pass:1,fail:0,cases:['web'],skipped:0,todo:0,cancelled:0} },
       ],
     }],
   }
@@ -421,8 +425,8 @@ test('复核去过度防御：测试全绿免可选复核、靶向返工不连�
     }],
   }
   assert.equal(localReviewProof(runFail, work, review, snap), undefined)
-  assert.equal(localReviewProof(runPass, { ...work, goalTitle: '实现后独立复核' }, review, snap), undefined)
-  assert.equal(localReviewProof(runPass, { ...work, goalTitle: '重构鉴权与生产数据库迁移' }, review, snap), undefined)
+  assert.equal(localReviewProof(runPass,work,{...review,node:{meta:{...review.node.meta,review_required:'1'}}},snap), undefined)
+  assert.equal(localReviewProof(runPass,work,{...review,node:{meta:{...review.node.meta,review_source:'user'}}},snap), undefined)
 
   // 2. repairPrompt instructs full suite verification when downstream completed steps are preserved
   const stepWithFlag = { modern: true, verifyFullSuiteAfterRework: true, node: { meta: { uid: 'analytics' } } }
@@ -453,7 +457,7 @@ test('复核去过度防御：测试全绿免可选复核、靶向返工不连�
   const grp = nodes.find((n) => n.meta.goal === '1')
   const revNode = nodes.find((n) => n.meta.role === 'review')
   assert.equal(grp?.meta.self_check, '1')
-  assert.equal(revNode?.meta.review_policy, 'adaptive')
+  assert.equal(revNode?.meta.review_policy, undefined)
 
   // 4. Fair review routing: codex has zero hardcoded review bonus over equally capable claude/antigravity models
   const fairResources = [
@@ -468,44 +472,19 @@ test('复核去过度防御：测试全绿免可选复核、靶向返工不连�
       stats: { [JSON.stringify(['antigravity', 'claude-sonnet-5-5-medium', 'test'])]: { count: 4, wins: 4, decayedCount: 4, decayedWins: 4, ms: 4 * 35000, tokens: 4 * 25000, metered: 4, cached: 0 } },
     },
   ]
-  const rankedReview = rankModels({ title: '独立复核', review: true, hint: { domain: 'test', level: 'medium' } }, fairResources, 'balanced')
-  assert.equal(rankedReview[0].token, '@antigravity:claude-sonnet-5-5-medium')
+  const rankedReview = rankModels({ title: '独立复核', review: true, hint: { domain: 'test', level: 'medium' } }, fairResources)
+  assert.equal(rankedReview[0].token, '@codex:m-codex')
 
-  // 5. Headless CLI idle-stall watchdog interrupts silent hangs and classifies them as temporary for auto-failover
+  // A slow CLI owns its own exit. Fugue must not synthesize a timeout.
   const { launch } = await import('../lib/agents.mjs')
-  const { classifyError } = await import('../lib/routing.mjs')
-  const prevIdle = process.env.FUGUE_IDLE_TIMEOUT_MS
-  process.env.FUGUE_IDLE_TIMEOUT_MS = '250'
-  try {
-    const events = []
-    await new Promise((resolve) => {
-      launch(
-        {
-          agent: 'codex',
-          cwd: root,
-          prompt: 'ping',
-          commands: {
-            codex: {
-              command: process.execPath,
-              protocol: 'codex',
-              transport: 'exec',
-              args: ['-e', 'setTimeout(() => {}, 10000)'],
-            },
-          },
-        },
-        (type, val) => {
-          events.push([type, val])
-          if (type === 'exit') resolve()
-        },
-      )
-    })
-    const errEv = events.find(([type]) => type === 'error')
-    assert.ok(errEv && /长时间无响应/.test(errEv[1]), 'Expected idle watchdog error, got: ' + JSON.stringify(events))
-    assert.equal(classifyError(errEv[1]), 'temporary')
-  } finally {
-    if (prevIdle === undefined) delete process.env.FUGUE_IDLE_TIMEOUT_MS
-    else process.env.FUGUE_IDLE_TIMEOUT_MS = prevIdle
-  }
+  const events=[]
+  await new Promise(resolve=>launch({
+    agent:'codex',cwd:root,prompt:'ping',
+    commands:{codex:{command:process.execPath,protocol:'codex',transport:'exec',
+      args:['-e','setTimeout(()=>console.log(JSON.stringify({type:"agent_message",text:"done"})),450)']}}
+  },(type,val)=>{events.push([type,val]);if(type==='exit')resolve()}))
+  assert.equal(events.at(-1)[1],0)
+  assert.ok(!events.some(([type,msg])=>type==='error'&&/超时/.test(msg)))
 })
 
 test('按需独立复核（action: review）：自动跨模型挑选、复用跳过步骤、追加临时复核并支持后续安全合入', async (t) => {
@@ -529,7 +508,7 @@ const args = process.argv.slice(2).join(' ')
 const stdin = fs.readFileSync(0, 'utf8')
 const prompt = args + '\\n' + stdin
 if (prompt.includes('最终只读验收') || prompt.includes('只读复核')) {
-  process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '复核完成，无阻断性缺陷。\\nVERDICT: PASS' } }) + '\\n')
+  process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '复核完成，无阻断性缺陷。\\nVERDICT_JSON {"verdict":"PASS","defects":[]}' } }) + '\\n')
 } else {
   fs.writeFileSync(path.join(process.cwd(), 'app.mjs'), 'export const x = 2\\n')
   process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '已更新 app.mjs。' } }) + '\\n')
@@ -569,10 +548,10 @@ if (prompt.includes('最终只读验收') || prompt.includes('只读复核')) {
   // 1. Stale revision is rejected
   assert.throws(() => eng.action(run.id, 'review', '', 'deadbeef'), /工作区已有新改动/)
 
-  // 2. Auto-picked cross-model reviewer avoids codex:m-work and picks claude:claude-rev
+  // Independent review excludes the producer and preserves the authorized pool.
   const picked = eng.pickIndependentReviewer(run)
-  assert.equal(picked.agent, 'claude')
-  assert.equal(picked.model, 'claude-rev')
+  assert.notEqual(picked.model,'m-work')
+  assert.ok(['m-alt','claude-rev'].includes(picked.model))
 
   // 3. Trigger on-demand review with explicit codex:m-alt (using mock codex JSONL protocol)
   eng.action(run.id, 'review', '', snap1.reviewTree, '@codex:m-alt')
@@ -593,6 +572,7 @@ if (prompt.includes('最终只读验收') || prompt.includes('只读复核')) {
 
   // 5. verification() labels skipped localReview cleanly instead of "复核未完成"
   const fakeAdaptiveRun = {
+    undoTree:'abc',
     status: 'review_ready',
     index: 1,
     steps: [

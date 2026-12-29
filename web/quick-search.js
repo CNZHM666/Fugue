@@ -85,8 +85,8 @@ export function createQuickSearch({
   input.type = 'text'
   input.autocomplete = 'off'
   input.spellcheck = false
-  input.placeholder = '搜索项目、任务、对话、文件或记忆…'
-  input.setAttribute('aria-label', '快速搜索项目、任务、对话、文件或记忆')
+  input.placeholder = '搜索项目、任务、对话、文件、记忆或操作…'
+  input.setAttribute('aria-label', '快速搜索项目、任务、对话、文件、记忆或操作')
 
   const clearBtn = el('button', '', 'qsClearBtn')
   clearBtn.type = 'button'
@@ -95,11 +95,17 @@ export function createQuickSearch({
   clearBtn.setAttribute('aria-label', '清空输入')
   clearBtn.append(icon('close', 14))
 
-  const escTag = el('span', 'Esc', 'qsEscTag')
+  const closeBtn = el('button', '', 'qsCloseBtn')
+  closeBtn.type = 'button'
+  closeBtn.title = '关闭 (Esc)'
+  closeBtn.setAttribute('aria-label', '关闭搜索')
+  closeBtn.append(icon('close', 16))
+  closeBtn.onclick = () => close()
+
   const progress = el('div', '', 'qsProgress')
   progress.dataset.busy = 'false'
 
-  inputBar.append(searchGlyph, input, clearBtn, escTag, progress)
+  inputBar.append(searchGlyph, input, clearBtn, closeBtn, progress)
 
   const scopesBar = el('div', '', 'qsScopes')
   scopesBar.setAttribute('role', 'tablist')
@@ -128,17 +134,10 @@ export function createQuickSearch({
   body.setAttribute('role', 'listbox')
 
   const foot = el('div', '', 'qsFoot')
-  const hints = el('div', '', 'qsFootHints')
-  const addHint = (key, label) => {
-    const span = el('span')
-    span.append(el('kbd', key), document.createTextNode(label))
-    hints.append(span)
-  }
-  addHint('↑↓', '选择')
-  addHint('↵', '打开')
-  addHint('Tab', '切换分类')
-  const footCount = el('span', '')
-  foot.append(hints, footCount)
+  foot.hidden = true
+  const footCount = el('span', '', 'qsFootCount')
+  const footHint = el('span', 'Tab 切换分类 · Esc 关闭', 'qsFootHint')
+  foot.append(footCount, footHint)
 
   dialog.replaceChildren(inputBar, scopesBar, body, foot)
 
@@ -203,6 +202,7 @@ export function createQuickSearch({
     if (item.badge) meta.append(el('span', item.badge, 'qsBadge'))
     if (item.time) meta.append(el('span', item.time))
 
+    if (item.tooltip) row.title = item.tooltip
     row.append(ico, main, meta)
     row.onmouseenter = () => highlight(idx, false)
     row.onclick = () => executeItem(item)
@@ -229,27 +229,32 @@ export function createQuickSearch({
     Promise.resolve(item.run?.()).catch(() => {})
   }
 
+  function buildQuickActions() {
+    const st = getState()
+    const root = getRoot()
+    const name = st?.listed ? projectLabel(root) : ''
+    return [
+      ...(st?.listed
+        ? [{ kind: 'action', icon: 'plus', title: '新建独立任务', keywords: 'new task 新建 任务', tooltip: `在 ${name} 中开启新任务`, badge: 'Ctrl T', run: () => onQuickAction('newTask') }]
+        : []),
+      { kind: 'action', icon: 'hub', title: '总览主 Agent', keywords: 'hub overview 总览 全局', tooltip: '跨项目统筹、汇总与本机诊断', run: () => onQuickAction('overview') },
+      { kind: 'action', icon: 'taskList', title: '跨项目全部任务', keywords: 'activity tasks 全部任务 跨项目', tooltip: '按状态和项目查看全部任务', run: () => onQuickAction('activity') },
+      { kind: 'action', icon: 'project', title: '新建或导入项目', keywords: 'new project 新建 导入 项目', tooltip: '创建空白项目或打开已有目录', run: () => onQuickAction('newProject') },
+      ...(st?.listed
+        ? [{ kind: 'action', icon: 'settings', title: `项目设置 · ${name}`, keywords: 'project settings memory rules 项目设置 记忆 规则', tooltip: '管理项目说明、记忆、账号与权限', run: () => onQuickAction('projectSettings') }]
+        : []),
+      { kind: 'action', icon: 'usage', title: '用量与额度', keywords: 'usage quota accounts 用量 额度 账号 技能', tooltip: '查看各 CLI 账号额度与技能', run: () => onQuickAction('usage') },
+      { kind: 'action', icon: 'terminal', title: '检查本机开发环境', keywords: 'env diagnostic 环境 检测 cli git node', tooltip: '检测 Git、Node、Python 与各 CLI 安装状态', run: () => onQuickAction('env') },
+      { kind: 'action', icon: 'sliders', title: '偏好设置', keywords: 'preferences settings 偏好 设置 主题', tooltip: '个人说明、模型路由与界面设置', run: () => onQuickAction('settings') },
+    ]
+  }
+
   function buildEmptyGroups() {
     const st = getState()
     const root = getRoot()
     const groups = []
 
-    const projects = [...(st?.projects || [])]
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.root === root) - Number(a.root === root))
-      .slice(0, 4)
-      .map((p) => ({
-        kind: 'project',
-        pinned: !!p.pinned,
-        title: p.name || projectLabel(p.root),
-        subtitle: p.root,
-        badge: p.root === root ? '当前项目' : p.pinned ? '置顶' : '',
-        run: () => onSelectProject(p.root),
-      }))
-    if (projects.length && (scope === 'all' || scope === 'projects')) {
-      groups.push({ title: '项目', items: projects })
-    }
-
-    const recents = (st?.globalRecent || []).slice(0, 6).map((r) => ({
+    const recents = (st?.globalRecent || []).slice(0, 4).map((r) => ({
       kind: 'task',
       statusState: runTabState(r),
       title: readable(r.goalTitle || r.title || '任务'),
@@ -262,22 +267,30 @@ export function createQuickSearch({
       groups.push({ title: '最近任务', items: recents })
     }
 
+    if (scope === 'projects') {
+      const projects = [...(st?.projects || [])]
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.root === root) - Number(a.root === root))
+        .slice(0, 8)
+        .map((p) => ({
+          kind: 'project',
+          pinned: !!p.pinned,
+          title: p.name || projectLabel(p.root),
+          tooltip: p.root,
+          badge: p.root === root ? '当前项目' : p.pinned ? '置顶' : '',
+          run: () => onSelectProject(p.root),
+        }))
+      if (projects.length) groups.push({ title: '项目', items: projects })
+    }
+
     if (scope === 'all') {
-      const quickActions = [
-        ...(st?.listed
-          ? [{ kind: 'action', icon: 'plus', title: '新建独立任务', subtitle: `在 ${projectLabel(root)} 中开启新任务 Tab`, badge: 'Ctrl T', run: () => onQuickAction('newTask') }]
-          : []),
-        { kind: 'action', icon: 'hub', title: '切换到总览对话', subtitle: '跨项目讨论、汇总与本机诊断', run: () => onQuickAction('overview') },
-        { kind: 'action', icon: 'usage', title: '用量与额度', subtitle: '查看各 CLI 账号剩余额度与切换策略', run: () => onQuickAction('usage') },
-        { kind: 'action', icon: 'sliders', title: '偏好设置', subtitle: '个人说明、模型路由与界面设置', run: () => onQuickAction('settings') },
-      ]
-      groups.push({ title: '快捷操作', items: quickActions })
+      groups.push({ title: '快捷操作', items: buildQuickActions() })
     }
     return groups
   }
 
   function renderResults() {
     const q = query.trim()
+    const lower = q.toLocaleLowerCase()
     const groups = []
 
     if (!q) {
@@ -294,6 +307,12 @@ export function createQuickSearch({
       addGroup('chats', '对话记录', 6)
       addGroup('files', '当前项目文件', 8)
       addGroup('memory', '项目记忆与决策', 6)
+      if (scope === 'all') {
+        const actions = buildQuickActions().filter((a) =>
+          (a.title + ' ' + (a.keywords || '') + ' ' + (a.tooltip || '')).toLocaleLowerCase().includes(lower),
+        )
+        if (actions.length) groups.push({ title: '快捷操作', items: actions.slice(0, 5) })
+      }
     }
 
     flatItems = []
@@ -321,7 +340,8 @@ export function createQuickSearch({
 
     body.replaceChildren(frag)
     if (flatItems.length) highlight(activeIndex, false)
-    footCount.textContent = flatItems.length ? `${flatItems.length} 项` : ''
+    foot.hidden = !q || !flatItems.length
+    footCount.textContent = flatItems.length ? `${flatItems.length} 项匹配` : ''
   }
 
   function computeLocalBuckets(q) {
@@ -335,7 +355,7 @@ export function createQuickSearch({
         kind: 'project',
         pinned: !!p.pinned,
         title: p.name || projectLabel(p.root),
-        subtitle: p.root,
+        tooltip: p.root,
         badge: p.root === root ? '当前项目' : '',
         run: () => onSelectProject(p.root),
       }))
@@ -363,7 +383,7 @@ export function createQuickSearch({
         statusState: runTabState(r),
         title: readable(r.title || '任务'),
         subtitle: '',
-        badge: projectLabel(r.root),
+        badge: r.archived ? `${projectLabel(r.root)} · 已归档` : projectLabel(r.root),
         time: formatAge(r.updated),
         run: () => onSelectTask(r.root, r.id),
       }))
@@ -399,7 +419,7 @@ export function createQuickSearch({
           run: () => onSelectFile(f, root),
         }))
 
-      const kindLabel = { decision: '决策', delivery: '交付', compaction: '摘要' }
+      const kindLabel = { decision: '决策', constraint: '约束', task: '交付' }
       const memory = (memRes?.rows || []).slice(0, 20).map((m) => ({
         kind: 'memory',
         title: m.title || m.summary?.slice(0, 48) || '项目记忆',

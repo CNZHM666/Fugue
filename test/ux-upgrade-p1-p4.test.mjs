@@ -174,9 +174,12 @@ test('Phase 3: 按文件选择性合并、单文件丢弃、按轮次工作区�
   fakeRun.snapshots.push({ index: 0, time: Date.now() - 1000, user: '第2轮添加 skip 和 discard', reply: '完成2', tree: tree2 })
   engine.runs.set(runId, fakeRun)
 
-  // Single-file discard (discard.txt)
+  // Single-file discard (discard.txt) clears stale proof without hard-blocking delivery
+  Object.assign(fakeRun,{localEvidence:{tree:tree2},layoutAudit:{tree:tree2},nativeChecks:{tree:tree2,ok:true},verificationState:'passed'})
   const reverted = engine.revertFile(runId, 'discard.txt')
   assert.equal(fs.existsSync(path.join(wtDir, 'discard.txt')), false)
+  for(const key of ['layoutAudit','nativeChecks','localEvidence'])assert.equal(fakeRun[key],undefined)
+  assert.equal(fakeRun.verificationState,'unverified')
   assert.deepEqual(reverted.files.sort(), ['keep.txt', 'skip.txt'])
 
   // Checkpoint rewind back to Turn 1 (should remove skip.txt and keep keep.txt!)
@@ -184,18 +187,19 @@ test('Phase 3: 按文件选择性合并、单文件丢弃、按轮次工作区�
   assert.equal(fs.existsSync(path.join(wtDir, 'keep.txt')), true)
   assert.equal(fs.existsSync(path.join(wtDir, 'skip.txt')), false)
   assert.deepEqual(rewound.files, ['keep.txt'])
-  assert.equal(fakeRun.steps[0].session, undefined)
+  assert.equal(fakeRun.steps[0].session, 'sess-old')
+  assert.equal(fakeRun.status,'interrupted')
+  assert.throws(()=>engine.action(runId,'merge','',rewound.reviewTree))
   assert.equal(fakeRun.snapshots.at(-1).kind, 'rewind')
 
-  // Re-add skip.txt and test selective per-file merge (only merge keep.txt!)
+  // Re-add skip.txt and verify selective per-file merge works cleanly without over-defensive re-verification lock
   fs.writeFileSync(path.join(wtDir, 'skip.txt'), 'not-for-main\n')
   const revTree = workspaceTree(fakeRun)
   fakeRun.files = ['keep.txt', 'skip.txt']
   fakeRun.status = 'review_ready'
-  engine.action(runId, 'merge', '', revTree, undefined, undefined, ['keep.txt'])
-
-  assert.equal(fakeRun.status, 'merged')
-  assert.deepEqual(fakeRun.files, ['keep.txt'])
+  engine.action(runId,'merge','',revTree,undefined,undefined,['keep.txt'])
+  assert.equal(fakeRun.status,'merged')
+  assert.deepEqual(fakeRun.files,['keep.txt'])
   assert.equal(fs.existsSync(path.join(dir, 'keep.txt')), true)
   assert.equal(fs.existsSync(path.join(dir, 'skip.txt')), false)
 })
@@ -224,13 +228,23 @@ test('Phase 2 & 4: 上下文压缩保留首轮锚点与估算收益；定时任�
     ],
   }
   engine.runs.set(runId, r)
-  const compacted = await engine.compactRun(runId)
+  const original=structuredClone(r)
+  const compacted = await engine.compactRun(runId,'',true)
+  assert.deepEqual(r,original)
   assert.equal(compacted.ok, true)
   assert.equal(compacted.beforeTokens, 42000)
   assert(compacted.afterTokens > 0 && compacted.afterTokens < 42000)
-  assert.match(r.steps[0].handoffSummary, /绝对不要修改公共 API 签名/)
-  assert.match(r.steps[0].handoffSummary, /node --test/)
-  assert(r.snapshots.at(-1).compactInfo.summaryPreview.includes('绝对不要修改公共 API 签名'))
+  assert.equal(r.steps[0].session,'sess-1')
+  assert.equal(r.steps[0].handoffSummary,undefined)
+  assert.equal(compacted.mode,'summary')
+  const {mode}=await engine.compactRun(runId)
+  assert.equal(mode,'handoff')
+  assert.equal(r.steps[0].session,undefined)
+  const {summaryPreview}=r.snapshots.at(-1).compactInfo
+  assert.equal(r.steps[0].handoffSummary,compacted.summaryPreview)
+  assert.match(summaryPreview,/前序任务交接/)
+  assert.match(summaryPreview,/绝对不要修改公共 API 签名/)
+  assert.match(summaryPreview,/node --test/)
 
   // Routines renew & skipMissed
   let store = {}
@@ -299,7 +313,7 @@ test('0.0.97: 非 Git 与残缺 .git 优雅初始化、全平台能力矩阵、G
   // 3. CLI capability matrix, permission args & contextWindowOf
   assert.deepEqual(permissionArgs('pi', 'readonly'), ['--tools', 'read,grep,find,ls'])
   assert.equal(protocolCapabilities('cursoragent', 'C:\\tools\\grok.exe').compactMode, 'auto-handoff')
-  assert.deepEqual(protocolCapabilities('cursoragent', 'C:\\tools\\grok.exe').permissions, ['default', 'auto', 'readonly', 'full'])
+  assert.deepEqual(protocolCapabilities('cursoragent', 'C:\\tools\\grok.exe').permissions, ['default', 'auto', 'full'])
   assert.equal(protocolCapabilities('opencode').permissions.includes('readonly'), true)
   assert.equal(protocolCapabilities('deepseek').compactMode, 'auto-handoff')
   assert.equal(contextWindowOf('deepseek', 'deepseek-v4-pro'), 128000)
@@ -389,6 +403,7 @@ test('0.0.97: 非 Git 与残缺 .git 优雅初始化、全平台能力矩阵、G
   engine.runs.set(runId, run)
   engine.maybeAutoCompact(run, step, turn)
   assert.equal(step.session, undefined)
+  assert.match(step.handoffSummary, /前序任务交接/)
   assert(step.handoffSummary && step.handoffSummary.includes('已完成模块重构'))
   const divider = run.snapshots.at(-1)
   assert.equal(divider.kind, 'compaction')
@@ -462,7 +477,7 @@ test('0.0.98: 零 Markdown 个人偏好与项目约定、纠偏习惯提炼、�
     assert.match(conv.text, /修改后执行测试/)
     const combined = preferenceAndRulesBlock(dir)
     assert.match(combined, /默认使用中文先给结论/)
-    assert.match(combined, /FUGUE\.md/)
+    assert.match(combined, /本地项目说明/)
     assert.match(combined, /界面同步适配浅色与深色模式/)
 
     // 3. Correction habit extraction: ignores plain runs, extracts from follow-up correction & deduplicates
@@ -557,13 +572,11 @@ test('0.0.98: 零 Markdown 个人偏好与项目约定、纠偏习惯提炼、�
       },
     ]
 
-    // On UI task: claude wins (manual prefer + override + codex followups/discard penalty)
-    const uiRanked = rankModels({ title: '调整设置页布局与深色样式' }, resources, 'balanced', '', now)
-    assert.equal(uiRanked[0].model, 'claude-sonnet-4-6')
-    assert.match(uiRanked[0].reason, /手动设为擅长/)
-
-    // On test task: codex wins (claude manual avoid + codex strong test record)
-    const testRanked = rankModels({ title: '运行测试并排查回归报错' }, resources, 'balanced', '', now)
+    // User notes go into the catalog for the lead.
+    const uiRanked = rankModels({ title: '调整设置页布局与深色样式',domain:'ui' }, resources, now)
+    assert.equal(uiRanked[0].model, 'gpt-6.2-sol')
+    assert.equal(rankModels({title:'布局',suggested:'@claude:claude-sonnet-4-6'},resources,now)[0].model,'claude-sonnet-4-6')
+    const testRanked = rankModels({ title: '运行测试并排查回归报错',domain:'test' }, resources, now)
     assert.equal(testRanked[0].model, 'gpt-6.2-sol')
 
     // compactCatalog with focusDomain='ui' keeps 'ui' first even with 4 domains & forwards prefer/avoid/note

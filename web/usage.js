@@ -1,4 +1,4 @@
-import { agentLabel, mark, formatModelName } from '/agents.js'
+import { accountLabel, agentLabel, mark, formatModelName } from '/agents.js'
 import { icon, actionMenu, decorate } from '/ui.js'
 import { statisticsPanel } from './statistics.js'
 import {
@@ -720,7 +720,7 @@ export function usageView({
         relay ? '关闭自动接力' : '开启自动接力',
         async () => {
           await changeAccount('relay-member', id, { enabled: !relay })
-          report(agentLabel(id) + (relay ? ' 已退出自动接力' : ' 已加入自动接力名单'))
+          report(accountLabel(id) + (relay ? ' 已退出自动接力' : ' 已加入自动接力名单'))
         },
       ])
     }
@@ -801,10 +801,10 @@ export function usageView({
     const titleBox = el('div', '', 'accCardTitleBox')
     if (!isGrid) titleBox.append(mark(id))
     const label=shortAccountName(r,agentLabel)
-    const useEmail=isGrid && email && canManage(r) && !r.nickname && /^Codex(?:\s*\d+)?$/i.test(label)
+    const useEmail=email && canManage(r) && email===label
     if(!useEmail){
       const nameEl=el('strong',label,'accCardName')
-      nameEl.title=agentLabel(id)
+      nameEl.title=label
       titleBox.append(nameEl)
     }
 
@@ -847,7 +847,7 @@ export function usageView({
     if (isDefault) tags.append(el('span', '默认', 'accPill subtle'))
     if (isRelay && !disconnected) tags.append(el('span', '自动接力', 'accPill relay'))
     if (!r.profiles && r.sharedWith?.length) {
-      const peers = r.sharedWith.map((x) => agentLabel(x)).join('、')
+      const peers = r.sharedWith.map((x) => accountLabel(x)).join('、')
       const sharedPill = el('span', '共享额度', 'accPill warn')
       sharedPill.title = `与 ${peers} 共用额度上限`
       tags.append(sharedPill)
@@ -974,7 +974,7 @@ export function usageView({
           }
         },
         'accSwitchBtn',
-        '切换工作区至 ' + agentLabel(id),
+        '切换工作区至 ' + accountLabel(id),
       )
       actions.append(switchBtn)
     }
@@ -1055,11 +1055,13 @@ export function usageView({
     const sub = el('div', '', 'cliSummarySub')
     const leadTag = activeItem ? '当前使用' : isPreferred(primary) ? '默认账号' : '主账号'
     const leadEmail = accountIdentity(primary)
+    const leadName = shortAccountName(primary,agentLabel)
     sub.append(
       el('span', leadTag, 'cliLeadTag' + (activeItem ? ' active' : '')),
-      el('strong', shortAccountName(primary, agentLabel)),
+      el('strong', leadName),
     )
-    if (leadEmail) sub.append(el('span', leadEmail, 'cliLeadEmail'))
+    sub.querySelector('strong').title=leadName
+    if(leadEmail && leadEmail.toLowerCase()!==leadName.trim().toLowerCase())sub.append(el('span',leadEmail,'cliLeadEmail'))
     card.append(sub)
 
     // Quota & Health summary strip
@@ -1474,7 +1476,7 @@ export function usageView({
       for (const { agent } of review) {
         const check = el('input')
         check.type = 'checkbox'
-        const label = el('label', agentLabel(agent))
+        const label = el('label', accountLabel(agent))
         label.prepend(check)
         check.onchange = () => {
           if (check.checked) selected.add(agent)
@@ -1623,194 +1625,145 @@ export function usageView({
         return s || String(raw || '未命名任务').trim()
       }
       const projectBaseName = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
-      const outcomeLabel = {
-        merged: ['直接合并', 'ok'],
-        merged_after_edit: ['修改后合并', 'ok'],
-        completed: ['已完成', 'ok'],
-        completed_after_edit: ['修改后完成', 'ok'],
-        review_ready: ['待验收', 'warn'],
-        undone: ['已撤销', 'muted'],
-        discarded: ['已放弃', 'muted'],
-        failed: ['执行失败', 'bad'],
-        blocked: ['已阻塞', 'bad'],
-        in_progress: ['进行中', 'muted'],
+      const ledgerCache = new Map()
+      const requests = new Set()
+      const head = el('div', '', 'usageHeaderRow ledgerHead')
+      const scopeBar = el('div', '', 'level2FilterBar ledgerScopeBar')
+      const metrics = el('div', '', 'ledgerMetrics')
+      const filters = el('div', '', 'ledgerFilters')
+      filters.hidden = true
+      const list = el('div', '', 'ledgerList')
+      const note = el('div', '', 'ledgerEmpty')
+      note.setAttribute('role', 'status')
+      head.append(el('h2', '交付账本'), scopeBar)
+      ledgerView.append(head, metrics, filters, list, note)
+      const outcomes = {
+        merged: ['已合并', 'done'], merged_after_edit: ['已合并', 'done'],
+        completed: ['已完成', 'done'], completed_after_edit: ['已完成', 'done'],
+        review_ready: ['已生成', 'ready'],
+        failed: ['执行失败', 'issue'], blocked: ['已暂停', 'issue'],
+        undone: ['已撤销', 'closed'], discarded: ['已放弃', 'closed'],
       }
-      const verifMeta = {
-        passed: ['已验证通过', 'ok'],
-        unverified: ['待验证', 'warn'],
-        failed: ['验证失败', 'bad'],
-        needs_review: ['待复核', 'info'],
+      function ledgerStatus(item) {
+        const status = outcomes[item.finalOutcome] || ['进行中', 'active']
+        if (item.verificationState === 'failed' && status[1] === 'ready') return ['检查失败', 'issue']
+        return status
       }
-      const matchFilter = (e, fid) => {
-        if (fid === 'all') return true
-        if (fid === 'merged') return ['merged', 'merged_after_edit', 'completed', 'completed_after_edit'].includes(e.finalOutcome)
-        if (fid === 'review_ready') return e.finalOutcome === 'review_ready'
-        if (fid === 'problem') return ['failed', 'blocked'].includes(e.finalOutcome)
-        if (fid === 'dropped') return ['undone', 'discarded'].includes(e.finalOutcome)
-        return true
+      for (const [value, label] of [['project', '当前项目'], ['all', '全部项目']]) {
+        const button = btn(label, () => {
+          if (ledgerScope === value && ledgerCache.has(value)) return
+          ledgerScope = value
+          ledgerFilter = 'all'
+          drawLedger()
+        }, 'level2FilterPill')
+        button.dataset.scope = value
+        scopeBar.append(button)
       }
-      async function drawLedger() {
-        ledgerView.replaceChildren(el('div', '正在加载交付账本…', 'ledgerLoading'))
+      for (const [value, label] of [['all', '全部'], ['done', '已交付'], ['ready', '已生成'], ['issue', '异常'], ['closed', '已关闭']]) {
+        const button = btn(label, () => {
+          if (ledgerFilter === value) return
+          ledgerFilter = value
+          renderLedgerRows()
+        }, 'ledgerFilter')
+        button.dataset.filter = value
+        filters.append(button)
+      }
+      function renderLedgerRows() {
+        const {entries} = ledgerCache.get(ledgerScope)
+        for (const button of filters.children) {
+          button.setAttribute('aria-pressed', String(button.dataset.filter === ledgerFilter))
+        }
+        const rows = document.createDocumentFragment()
+        let count = 0
+        for (const item of entries) {
+          const [label, group] = ledgerStatus(item)
+          if (ledgerFilter !== 'all' && group !== ledgerFilter) continue
+          const title = cleanLedgerTitle(item.title)
+          const row = btn('', () => {
+            close()
+            return openRun(item.runId, item.project)
+          }, 'ledgerRow')
+          const models = (item.models || []).map(m => formatModelName(m.model) || m.agent).filter(Boolean)
+          const details = [
+            ledgerScope === 'all' && projectBaseName(item.project),
+            models.filter((m, i) => m !== models[i - 1]).join(' → '),
+            item.execMs > 0 && fmtDuration(item.execMs),
+            item.filesChanged > 0 && item.filesChanged + ' 个文件',
+          ].filter(Boolean)
+          const quota = item.quota?.measured?.['5h']
+          const cost = [
+            quota > 0 && '5h ' + quota + '%',
+            item.apiEstimateUsd > 0 && '≈ $' + item.apiEstimateUsd.toFixed(2),
+          ].filter(Boolean)
+          const status = el('span', label, 'ledgerStatus ' + group)
+          const date = fmtLedgerDate(item.updated || item.created)
+          row.title = [title, ...details, ...cost, item.waitMs >= 60000 && '等待 ' + fmtDuration(item.waitMs),
+            item.reworkCount > 0 && '返工 ' + item.reworkCount + ' 次', item.relayCount > 0 && '接力 ' + item.relayCount + ' 次',
+            item.verificationState === 'failed' && item.verificationDetail].filter(Boolean).join('\n')
+          row.append(el('span', title, 'ledgerTitle'), status, el('span', date, 'ledgerDate'),
+            el('span', details.join(' · '), 'ledgerDetails'), el('span', cost.join(' · '), 'ledgerCost'))
+          rows.append(row)
+          if (++count >= 120) break
+        }
+        list.replaceChildren(rows)
+        note.textContent = count ? '' : '暂无交付记录'
+      }
+      function showLedger({entries, summary}) {
+        const groups = new Set(entries.map(item => ledgerStatus(item)[1]))
+        if (!groups.has(ledgerFilter)) ledgerFilter = 'all'
+        filters.hidden = groups.size < 2
+        for (const button of filters.children) {
+          button.hidden = button.dataset.filter !== 'all' && !groups.has(button.dataset.filter)
+        }
+        metrics.replaceChildren()
+        const metric = (label, value) => {
+          const cell = el('div')
+          cell.append(el('span', label), el('strong', String(value)))
+          metrics.append(cell)
+        }
+        metric('任务总数', entries.length)
+        metric('已交付', summary.merged || 0)
+        metric('5h 额度消耗', (summary.measured5hPoints || 0) + '%')
+        metric('API 估算', '$' + (summary.totalApiEstimateUsd || 0).toFixed(2))
+        renderLedgerRows()
+      }
+      // Keep the previous rows in place until the selected scope is ready.
+      async function drawLedger(refresh = false) {
+        const scope = ledgerScope
+        for (const button of scopeBar.children) {
+          button.setAttribute('aria-pressed', String(button.dataset.scope === scope))
+        }
+        const cached = ledgerCache.get(scope)
+        const busy = value => {
+          filters.inert = list.inert = value && !cached
+          ledgerView.setAttribute('aria-busy', String(value))
+        }
+        if (cached && !refresh) {
+          busy(false)
+          return showLedger(cached)
+        }
+        busy(true)
+        if (requests.has(scope)) return
+        requests.add(scope)
+        if (!cached && !ledgerCache.size) note.textContent = '正在读取交付记录…'
+        const current = () => ledgerView.isConnected && scope === ledgerScope && project === root()
         try {
-          const res = await api('delivery-ledger', { root: project, scope: ledgerScope })
-          const entries = Array.isArray(res?.entries) ? res.entries : []
-          const summary = res?.summary || {}
-
-          const head = el('div', '', 'usageHeaderRow ledgerHead')
-          const scopeBar = el('div', '', 'level2FilterBar ledgerScopeBar')
-          const mkScope = (val, text) => {
-            const b = btn(text, () => {
-              if (ledgerScope === val) return
-              ledgerScope = val
-              drawLedger()
-            }, 'level2FilterPill')
-            b.setAttribute('aria-pressed', String(ledgerScope === val))
-            return b
-          }
-          scopeBar.append(mkScope('project', '当前项目'), mkScope('all', '全部项目'))
-          head.append(el('h2', '交付账本'), scopeBar)
-
-          const kpis = el('div', '', 'ledgerKpis')
-          const firstPassNum = summary.merged ? Math.round((summary.cleanFirstPass / summary.merged) * 100) : null
-          const firstPassPct = firstPassNum != null ? firstPassNum + '%' : '—'
-          const problemCount = (summary.failed || 0) + (summary.blocked || 0)
-          const quota5h = Number(summary.measured5hPoints || 0)
-          const apiTotal = Number(summary.totalApiEstimateUsd || 0)
-          const deliveredSub = [
-            `已交付 ${summary.merged || 0}`,
-            problemCount ? `失败 ${problemCount}` : (summary.reviewReady ? `待验收 ${summary.reviewReady}` : '失败 0'),
-          ].join(' · ')
-          const cards = [
-            { label: '交付任务', value: String(summary.total || 0), sub: deliveredSub },
-            { label: '一次通过', value: firstPassPct, sub: `零返工 ${summary.cleanFirstPass || 0} 次`, tone: firstPassNum != null && firstPassNum >= 80 ? 'good' : '' },
-            { label: '5h 额度消耗', value: quota5h > 0 ? `−${quota5h}%` : '0%', sub: summary.overlapCount ? `含 ${summary.overlapCount} 单并发` : '实测差值', tone: quota5h > 0 ? 'warm' : '' },
-            { label: 'API 参考估算', value: '$' + apiTotal.toFixed(2), sub: '公开单价折算', tip: '按参考公开 API 单价折算，仅供横向对比，非订阅账单' },
-          ]
-          for (const card of cards) {
-            const c = el('div', '', 'ledgerKpiCard' + (card.tone ? ' ' + card.tone : ''))
-            if (card.tip) c.title = card.tip
-            c.append(el('small', card.label), el('strong', card.value), el('span', card.sub))
-            kpis.append(c)
-          }
-
-          const toolbar = el('div', '', 'ledgerToolbar')
-          const filters = el('div', '', 'level2FilterBar ledgerFilters')
-          const filterDefs = [
-            ['all', '全部'],
-            ['merged', '已交付'],
-            ['review_ready', '待验收'],
-            ['problem', '失败'],
-            ['dropped', '已撤销'],
-          ]
-          for (const [fid, label] of filterDefs) {
-            const count = entries.filter((e) => matchFilter(e, fid)).length
-            const b = btn('', () => {
-              if (ledgerFilter === fid) return
-              ledgerFilter = fid
-              drawLedger()
-            }, 'level2FilterPill ledgerFilterPill')
-            b.setAttribute('aria-pressed', String(ledgerFilter === fid))
-            b.append(el('span', label))
-            if (count > 0 || fid === 'all') b.append(el('em', String(count), 'ledgerFilterCount'))
-            filters.append(b)
-          }
-          toolbar.append(filters)
-
-          const filtered = entries.filter((e) => matchFilter(e, ledgerFilter))
-          const list = el('div', '', 'ledgerList')
-          if (!filtered.length) {
-            list.append(el('div', '暂无符合条件的交付记录', 'ledgerEmpty'))
-          } else {
-            for (const item of filtered.slice(0, 120)) {
-              const rowEl = el('div', '', 'ledgerRow')
-              const openItem = () => {
-                close()
-                openRun?.(item.runId)
-              }
-              rowEl.onclick = (ev) => {
-                if (ev.target.closest('button')) return
-                openItem()
-              }
-
-              const top = el('div', '', 'ledgerRowTop')
-              const cleanTitle = cleanLedgerTitle(item.title)
-              const titleBtn = btn(cleanTitle, openItem, 'ledgerRowTitle')
-              titleBtn.title = item.title || cleanTitle
-
-              const badges = el('div', '', 'ledgerRowBadges')
-              const [outText, outTone] = outcomeLabel[item.finalOutcome] || [item.finalOutcome || '已完成', 'muted']
-              const [verText, verTone] = verifMeta[item.verificationState] || []
-              const showExtraVerif = verText && (
-                item.verificationState === 'unverified' ||
-                item.verificationState === 'needs_review' ||
-                (item.verificationState === 'failed' && outTone !== 'bad')
-              )
-              if (showExtraVerif) {
-                const vPill = el('span', verText, 'ledgerVerifPill ' + verTone)
-                if (item.verificationDetail) vPill.title = item.verificationDetail
-                badges.append(vPill)
-              }
-              const dotTone = item.verificationState === 'passed' && outTone === 'ok' ? 'ok' : outTone
-              const outTag = el('span', outText, 'ledgerOutcome ' + dotTone)
-              if (verText) outTag.title = item.verificationDetail || verText
-              badges.append(outTag)
-
-              const chev = el('span', '', 'ledgerRowArrow')
-              chev.append(icon('right', 14))
-              top.append(titleBtn, badges, chev)
-
-              const metaRow = el('div', '', 'ledgerRowMeta')
-              const metaMain = el('div', '', 'ledgerMetaMain')
-              const primaryAgent = item.models?.[0]?.agent || item.accounts?.[0] || ''
-              const modelNames = (item.models || []).map((m) => formatModelName(m.model) || m.agent).filter(Boolean)
-              const uniqueModels = modelNames.filter((name, idx) => idx === 0 || name !== modelNames[idx - 1])
-              const modelChip = el('span', '', 'ledgerModel')
-              if (primaryAgent) {
-                const mIcon = mark(primaryAgent)
-                if (mIcon) modelChip.append(mIcon)
-              }
-              modelChip.append(el('span', uniqueModels.join(' → ') || '—'))
-              metaMain.append(modelChip)
-
-              const infoBits = []
-              if (ledgerScope === 'all') {
-                const projName = projectBaseName(item.project)
-                if (projName) infoBits.push(projName)
-              }
-              if (item.execMs > 0) infoBits.push(`执行 ${fmtDuration(item.execMs)}`)
-              if (item.waitMs >= 60000) infoBits.push(`等待 ${fmtDuration(item.waitMs)}`)
-              if (item.filesChanged > 0) infoBits.push(`${item.filesChanged} 文件`)
-              if (infoBits.length) {
-                metaMain.append(el('span', infoBits.join(' · '), 'ledgerMetaBits'))
-              }
-
-              const metaTags = el('div', '', 'ledgerMetaTags')
-              if (item.quota?.measured?.['5h'] > 0) {
-                const qText = `5h −${item.quota.measured['5h']}%`
-                const qChip = el('span', qText, 'ledgerChip warm')
-                if (item.quota.overlapTurns) qChip.title = '含并发重叠轮次'
-                metaTags.append(qChip)
-              }
-              if (Number.isFinite(item.apiEstimateUsd) && item.apiEstimateUsd > 0) {
-                metaTags.append(el('span', `~$${item.apiEstimateUsd.toFixed(2)}`, 'ledgerChip'))
-              }
-              if (item.reworkCount > 0) {
-                metaTags.append(el('span', `返工 ${item.reworkCount}`, 'ledgerChip warn'))
-              }
-              if (item.relayCount > 0) {
-                metaTags.append(el('span', `接力 ${item.relayCount}`, 'ledgerChip accent'))
-              }
-              const stamp = fmtLedgerDate(item.updated || item.created)
-              if (stamp) metaTags.append(el('span', stamp, 'ledgerDate'))
-
-              metaRow.append(metaMain, metaTags)
-              rowEl.append(top, metaRow)
-              list.append(rowEl)
-            }
-          }
-          ledgerView.replaceChildren(head, kpis, toolbar, list)
+          const data = await api('delivery-ledger', {root: project, scope})
+          ledgerCache.set(scope, data)
+          if (current()) showLedger(data)
         } catch (err) {
-          ledgerView.replaceChildren(el('div', '加载交付账本失败：' + (err?.message || err), 'ledgerEmpty'))
+          if (current()) {
+            if (!cached) {
+              metrics.replaceChildren()
+              filters.hidden = true
+              list.replaceChildren()
+              note.textContent = '读取失败，点击项目范围重试'
+            }
+            report(err)
+          }
+        } finally {
+          requests.delete(scope)
+          if (current()) busy(false)
         }
       }
 
@@ -1829,7 +1782,10 @@ export function usageView({
         }
         main.scrollTop = positions.get(target) || 0
         if (target === 'accounts') drawAccounts()
-        if (target === 'ledger') drawLedger()
+        if (target === 'ledger') {
+          ledgerCache.delete(ledgerScope === 'all' ? 'project' : 'all')
+          drawLedger(true)
+        }
       }
 
       const quotaTab = btn('账号管理', () => selectTab('accounts'), 'prefsTab')
@@ -1852,7 +1808,7 @@ export function usageView({
 
       const ledgerTab = btn(
         document.documentElement.lang === 'en' ? 'Delivery ledger' : '交付账本',
-        () => selectTab('ledger'),
+        () => { if (ledgerView.hidden) selectTab('ledger') },
         'prefsTab',
       )
       ledgerTab.dataset.tab = 'ledger'
@@ -1860,15 +1816,11 @@ export function usageView({
       side.append(ledgerTab)
 
       page.append(side, main)
+      if (activeTab === 'ledger') selectTab('ledger')
     }
 
-    if (activeTab === 'stats') {
-      openTrendsFor(options.agent)
-    } else if (activeTab === 'ledger') {
-      page.querySelector('[data-tab="ledger"]')?.click()
-    } else {
-      drawAccounts()
-    }
+    if (activeTab === 'stats') openTrendsFor(options.agent)
+    else if (activeTab === 'accounts') drawAccounts()
 
     // Background refresh for measurable accounts needing fresh readings
     const toRefresh = data.resources.filter(
@@ -1936,9 +1888,6 @@ export function usageView({
 
     try {
       await render({ initial: true, agent: options.agent })
-      if (options.tab && options.tab !== 'accounts') {
-        page.querySelector(`[data-tab="${options.tab}"]`)?.click()
-      }
     } catch (e) {
       page.textContent = '读取失败，请重新打开用量。'
       report(e)

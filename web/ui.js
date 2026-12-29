@@ -11,7 +11,7 @@ export function previewBounds(surface){
 // Only an overlapping floating layer needs to suppress a native WebContentsView.
 export function previewBlocked(box){
   if(document.querySelector('dialog[open]:not(.briefSheet),#preferences:not([hidden]),#usagePage:not([hidden])'))return true
-  return [...document.querySelectorAll('dialog.briefSheet[open],:popover-open,#summaryPanel.floating:not([hidden])')].some(node=>{
+  return [...document.querySelectorAll('dialog.briefSheet[open],:popover-open')].some(node=>{
     const r=node.getBoundingClientRect()
     return r.left<box.right&&r.right>box.left&&r.top<box.bottom&&r.bottom>box.top
   })
@@ -81,6 +81,9 @@ const paths = {
   latest: "M12 4v16m-7-7 7 7 7-7",
   stop: "M7 6h10q1 0 1 1v10q0 1-1 1H7q-1 0-1-1V7q0-1 1-1Z",
   more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+  moreVert: "M12 5v.1m0 6.9v.1m0 6.9v.1",
+  chat: "M4 6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 4V6Z",
+  clean: "M3 20h7m4-16 6 6-8.5 8.5a2.5 2.5 0 0 1-3.5 0L5.5 16a2.5 2.5 0 0 1 0-3.5L14 4Zm-3.5 3.5 6 6",
   criteria: "M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 12h8M8 16h5",
   passed: circle,
   check: "M4 12l5 5L20 6",
@@ -139,7 +142,7 @@ export function icon(name, size = 16) {
     stroke: "currentColor",
     "stroke-linecap": "round",
     "stroke-linejoin": "round",
-    "stroke-width": name === "more" ? 3.6 : 1.75,
+    "stroke-width": name === "more" || name === "moreVert" ? 3.2 : 1.75,
     "aria-hidden": "true",
     class: "uiIcon ui-" + name,
   }))
@@ -338,14 +341,18 @@ export function actionMenu(label, actions, report, glyph="more") {
     const r = trigger.getBoundingClientRect();
     const bounds = trigger.closest(".flowBody")?.getBoundingClientRect();
     if (bounds && (r.bottom < bounds.top || r.top > bounds.bottom)) return popup.hidePopover();
-    popup.style.left =
-      Math.max(8, Math.min(innerWidth - popup.offsetWidth - 8, r.left)) + "px";
+    const host = trigger.closest("#inbox,.drawerFollowup,.workHeader")?.getBoundingClientRect();
+    const maxRight = host ? Math.min(innerWidth - 8, host.right) : innerWidth - 8;
+    const rawLeft = r.left + popup.offsetWidth > maxRight ? r.right - popup.offsetWidth : r.left;
+    popup.style.left = Math.max(8, Math.min(innerWidth - popup.offsetWidth - 8, rawLeft)) + "px";
+    const inComposer = !!trigger.closest("#inbox,.drawerFollowup");
+    const openUp = inComposer
+      ? r.top - popup.offsetHeight - 10 > 8
+      : r.bottom + popup.offsetHeight + 10 >= innerHeight;
     popup.style.top =
       Math.max(
         8,
-        r.bottom + popup.offsetHeight + 10 < innerHeight
-          ? r.bottom + 4
-          : r.top - popup.offsetHeight - 4,
+        openUp ? r.top - popup.offsetHeight - 6 : r.bottom + 4,
       ) + "px";
   };
   popup.ontoggle = e => {
@@ -404,4 +411,90 @@ export function runAction(button,label=button.textContent,busy=false){
     button.append(text)
   }
   return button
+}
+
+function normalizeModelSlot(token=''){
+  const clean=String(token||'').trim()
+  if(!clean)return ''
+  const [base]=clean.split('~')
+  const [prefix,spec='']=base.split(/:(.*)/s)
+  const agent=prefix.replace(/^@/,'')
+  if(!agent)return ''
+  let model=''
+  try{model=spec?decodeURIComponent(spec):''}catch{model=spec}
+  return '@'+agent+(model?':'+model:'')
+}
+
+export function describeModelSwitch({currentToken='',nextToken='',warmModels=[],formatName,contextLabel='兼容上下文'}={}){
+  const fromSlot=normalizeModelSlot(currentToken)
+  const toSlot=normalizeModelSlot(nextToken)
+  if(!fromSlot||!toSlot||fromSlot===toSlot)return null
+  const fromAgent=fromSlot.slice(1).split(':')[0]
+  const toAgent=toSlot.slice(1).split(':')[0]
+  const fromLabel=formatName?formatName(currentToken):fromSlot.slice(1)
+  const toLabel=formatName?formatName(nextToken):toSlot.slice(1)
+  const warmSet=new Set((Array.isArray(warmModels)?warmModels:[]).map(normalizeModelSlot).filter(Boolean))
+  if(warmSet.has(toSlot)){
+    return {
+      tone:'ok',
+      kind:'cache-hit',
+      from:fromLabel,
+      to:toLabel,
+      text:`切回保留缓存的模型（${toLabel}），发送时将优先复用原会话缓存。`,
+    }
+  }
+  if(fromAgent&&toAgent&&fromAgent!==toAgent){
+    return {
+      tone:'info',
+      kind:'cross-agent',
+      from:fromLabel,
+      to:toLabel,
+      text:`跨平台切换 · ${fromLabel} → ${toLabel}（将通过${contextLabel}延续，切回原模型可复用缓存）`,
+    }
+  }
+  return {
+    tone:'warn',
+    kind:'same-agent',
+    from:fromLabel,
+    to:toLabel,
+    text:`切换模型 · ${fromLabel} → ${toLabel}（可能失去当前前缀缓存，可继续发送）`,
+  }
+}
+
+export function renderModelSwitchNotice(host,info,{onReset,resetLabel='恢复原模型',extraAction}={}){
+  if(!host)return
+  if(!info){
+    host.hidden=true
+    host.removeAttribute('data-tone')
+    host.replaceChildren()
+    return
+  }
+  host.hidden=false
+  host.dataset.tone=info.tone||'info'
+  const glyph=info.tone==='ok'?'check':info.tone==='warn'?'shieldAlert':'info'
+  const copy=document.createElement('span')
+  copy.className='modelSwitchCopy'
+  copy.textContent=info.text
+  copy.title=info.text
+  const children=[icon(glyph,13),copy]
+  if(extraAction?.label&&typeof extraAction.onClick==='function'){
+    const act=document.createElement('button')
+    act.type='button'
+    act.className='modelSwitchAction'
+    act.textContent=extraAction.label
+    if(extraAction.title)act.title=extraAction.title
+    act.onclick=extraAction.onClick
+    children.push(act)
+  }
+  if(typeof onReset==='function'){
+    const reset=document.createElement('button')
+    reset.type='button'
+    reset.className='modelSwitchReset'
+    reset.title=resetLabel
+    reset.setAttribute('aria-label',resetLabel)
+    reset.append(icon('close',12))
+    reset.onclick=onReset
+    children.push(reset)
+  }
+  host.replaceChildren(...children)
 }

@@ -30,14 +30,14 @@ test('只为隔离并行任务中明确授权的未完成内存检查安排一�
   fs.mkdirSync(path.join(path.dirname(run.record),'objects'),{recursive:true})
   fs.writeFileSync(path.join(run.cwd,'api.mjs'),'export const x=1')
   const task='重跑修正预期后的内存断言'
-  Object.assign(step,{maxRetries:1,routing:{mode:'balanced'},originalRequest:'实现接口，用 Node 22 内存断言自检',
+  Object.assign(step,{maxRetries:1,routing:{mode:'balanced'},contract:{inlineChecks:true},originalRequest:'实现接口，用 Node 22 内存断言自检',
     last:'HANDOFF '+JSON.stringify({status:'incomplete',readyForReview:false,outputs:['api.mjs'],
-      remaining:[{id:'W1',required:true,needs:[],action:task}]})})
+      remaining:[{id:'W1',required:true,owner:'self',kind:'verify',needs:[],action:task}]})})
   const turn={kind:'并行',index:0,outcome:'ok',exitCode:0,tree:workspaceTree(run),
     files:['api.mjs'],reply:step.last,activities:[{kind:'命令',label:'node -e code',status:'failed'}]}
   run.snapshots=[turn]
   assert.ok(correction(run,step,turn)?.waveCheck)
-  for(const [o,k,v] of [[step,'maxRetries',0],[step,'originalRequest','实现接口'],[step,'session','old'],
+  for(const [o,k,v] of [[step,'maxRetries',0],[step,'contract',{}],[step,'session','old'],
     [run,'pauseAfter',true],[run,'adjustments',[{waveCheck:true}]],[turn,'permissionDenied',true],
     [turn,'tree','stale'],[turn,'files',['foreign.mjs']],[step.routing,'manual',true]]){
     const prev=o[k]

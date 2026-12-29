@@ -6,6 +6,13 @@ export function isTextBlock(language,source){
     !language && structure.test(source)
 }
 
+function isHierarchy(source){
+  const lines=source.split(/\r?\n/).filter(line=>line.trim())
+  return lines.length>1&&lines.length<=80&&
+    /(?:├──|└──|├─|└─|\|--|\|__|`--|\+--)/.test(source)&&
+    !/(?:───|═══|\+[-=]{5,}\+|<[-=]+>|[-=]+>)/.test(source)
+}
+
 // A CJK fallback font often has a different advance from two monospace cells.
 // Reserve exactly two cells per wide character without changing copied text.
 function alignGrid(node,source){
@@ -49,6 +56,10 @@ class TextViewport extends HTMLElement{
   fit(width=this.clientWidth){
     this.width=width
     const canvas=this.firstElementChild,code=canvas.firstElementChild
+    if(code.classList.contains('hierarchy')){
+      canvas.style.width=canvas.style.height=code.style.transform=''
+      return
+    }
     if(this.closest('pre').classList.contains('wrapped')){
       canvas.style.width=canvas.style.height=code.style.transform=''
       return
@@ -68,13 +79,16 @@ export function textBlock(pre,actions,wrapButton,source,report){
   const viewport=document.createElement('fugue-text-viewport')
   const canvas=document.createElement('span')
   pre.classList.add('textBlock')
-  alignGrid(code,source)
+  const hierarchy=isHierarchy(source)
+  if(hierarchy){pre.classList.add('hierarchyBlock');code.classList.add('hierarchy')}
+  else alignGrid(code,source)
   canvas.className='textGrid'
   code.replaceWith(viewport)
   viewport.append(canvas)
   viewport.ondblclick=()=>{if(!window.getSelection()?.toString())showText(source,report)}
   canvas.append(code)
-  wrapButton.addEventListener('click',()=>viewport.fit())
+  if(hierarchy)wrapButton.hidden=true
+  else wrapButton.addEventListener('click',()=>viewport.fit())
   const open=iconButton('expand','查看全图',()=>showText(source,report))
   open.append(document.createTextNode('全图'))
   open.classList.add('openTextView')

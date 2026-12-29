@@ -73,7 +73,7 @@ test('未完成、交付路径不符、无契约、复核、续接和返工保�
 test('仅原会话和明确的测试后继可定向续做未完成验证，不在失败或越权时缩短上下文',()=>{
   const {build,turn,run}=sample()
   Object.assign(build,{modern:true,session:'s1',last:'HANDOFF '+JSON.stringify({
-    status:'incomplete',remaining:[{required:true,action:'核验 HTTP 输出'}]})})
+    status:'incomplete',remaining:[{required:true,owner:'self',kind:'verify',action:'核验 HTTP 输出'}]})})
   Object.assign(turn,{validationFailed:true,validation:{tree:turn.tree,reason:'仍有必要工作未完成：核验 HTTP 输出'},
     exitCode:0,reply:build.last,outcome:'failed'})
   Object.assign(run,{auto:true,status:'blocked',index:1})
@@ -97,7 +97,7 @@ test('自动核验仅处理已有实现且明确交接下一步的检查，禁�
     build.node.title='接通 HTTP，后续步骤负责新测试'
     Object.assign(build,{modern:true,session:'s1',maxRetries:1})
     const reply={status:'incomplete',readyForReview:false,completed:['W1'],outputs:turn.files,
-      remaining:[{required:true,id:'W2',action:'后续执行新测试并核验 HTTP 输出边界'}]}
+      remaining:[{required:true,owner:'next_step',kind:'test',id:'W2',action:'后续执行新测试并核验 HTTP 输出边界'}]}
     Object.assign(turn,{exitCode:0})
     Object.assign(run,{auto:true,status:'running',index:1})
     return {...x,reply,check(){
@@ -108,9 +108,9 @@ test('自动核验仅处理已有实现且明确交接下一步的检查，禁�
   assert.match(setup().check(),/核验 HTTP 输出/)
   for(const edit of [
     x=>x.run.adjustments=[{index:1}], x=>x.build.maxRetries=0, x=>x.reply.status='blocked',
-    x=>x.reply.outputs=[],x=>x.reply.remaining[0].action='后续执行新测试并核验发布权限',
+    x=>x.reply.outputs=[],x=>x.reply.remaining[0].kind='external',
     x=>x.reply.remaining[0].needs=['W3'],x=>x.turn.activities.push({status:'failed'}),
-    x=>x.run.parallel=true,x=>x.build.node.title='开发接口',x=>x.target.integrated=true,
+    x=>x.run.parallel=true,x=>x.reply.remaining[0].owner='user',x=>x.target.integrated=true,
   ]){
     const x=setup()
     edit(x)
@@ -133,15 +133,16 @@ test('实现交接中的未完成项仅可移交明确分配给下步的测试�
   const {target,build,turn,run}=sample()
   Object.assign(run,{auto:true,index:1})
   Object.assign(build,{modern:true,goalTitle:'开发与测试，最后执行 '+check})
-  build.node.title='接通接口并运行旧测试，新测试由下一步负责'
+  build.contract={commands:[check]}
   target.node.title='在 tests/api.test.mjs 添加完整测试，执行 '+check
-  const transfer=(action='运行并补充 api 测试；核验接口完整输出与异常、CLI 成败路径')=>{
+  const transfer=(patch={})=>{
+    const action='run api suite'
     build.last='HANDOFF '+JSON.stringify({status:'incomplete',readyForReview:false,contracts:['api()'],
-      outputs:turn.files,completed:['W1'],remaining:[{action,required:true,id:'W2',needs:[]}]})
+      outputs:turn.files,completed:['W1'],remaining:[{action,required:true,id:'W2',needs:[],owner:'next_step',kind:'test',files:['tests/api.test.mjs'],...patch}]})
     Object.assign(turn,{exitCode:0,reply:build.last,activities:[{kind:'命令',status:'done',label:'node --test tests/core.test.mjs',output:'# tests 2'}]})
     return testTransfer(run,build,turn,[action])
   }
-  for(const unsafe of ['补写 other 测试','补写 api 测试；核验并修复实现','补充测试；核验发布权限'])assert(!transfer(unsafe))
+  for(const unsafe of [{files:['tests/other.test.mjs']},{kind:'code'},{owner:'user'},{needs:['W1']},{files:[]}])assert(!transfer(unsafe))
   turn.testTransfer=transfer()
   assert.deepEqual(turn.testTransfer.targets,['tests/api.test.mjs'])
   const action={kind:'命令',label:check,status:'done',output:'# tests 3\n# fail 0'}
@@ -158,13 +159,13 @@ test('显式交接的后续测试必须实际变更用例并在最终版本通�
   const {target,build,turn,run}=sample()
   const tasks=['下一步补写并完整运行新测试，核验 HTTP 和 CLI']
   build.last='HANDOFF '+JSON.stringify({status:'complete',readyForReview:true,outputs:turn.files,
-    contracts:['request(path)'],remaining:[{action:tasks[0],required:true}],completed:['W1']})
+    contracts:['request(path)'],remaining:[{action:tasks[0],required:true,owner:'next_step',kind:'test'}],completed:['W1']})
   Object.assign(build,{modern:true,goalTitle:'添加测试，执行 '+check})
   Object.assign(turn,{exitCode:0,reply:build.last})
   Object.assign(run,{auto:true,index:1})
   const transfer=()=>testTransfer(run,build,turn,tasks)
   assert.ok(!transfer())
-  target.node.title+='，执行 '+check
+  target.contract={commands:[check]}
   for(const task of ['下一步实现接口并测试','下一步编写新测试，修复代码','下一步添加测试，另有工作','仅待确认'])
     assert.ok(!testTransfer(run,build,turn,[task]))
   turn.testTransfer=transfer()

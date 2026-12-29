@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import {processAudit,tierFor,validateFiles} from '../lib/validation.mjs'
+import {validateFiles} from '../lib/validation.mjs'
 import {staticResponse} from '../lib/preview.mjs'
 import {remainingGraph,reusableCheck,updateGraph} from '../lib/runtime-graph.mjs'
 
@@ -43,15 +43,12 @@ test('JSON 语法校验和离线预览均在隔离区内进行',t=>{
   assert.equal(staticResponse(root,'https://example.org/index.html').responseCode,404)
   assert.equal(staticResponse(root,'http://127.0.0.1:49157/data.json').responseCode,404)
 })
-test('验收分级与外部限制独立，审计缺口不会冒充验证成功',()=>{
-  assert.equal(tierFor('数据库迁移并更新配置.json'),'critical')
-  assert.equal(tierFor('修复网页显示'),'visual')
-  assert.equal(tierFor('修复错别字'),'local')
-  const step={goal:'g',originalRequest:'禁止安装或联网，必须证明'}
-  const run={steps:[step],snapshots:[{index:0,activities:[{kind:'命令',label:'npm install'}]}]}
-  const audit=processAudit(run,step)
-  assert.equal(audit.strict,true)
-  assert.deepEqual(audit.suspect,['安装'])
+test('JSONC 配置允许注释，标准 JSON 仍需严格校验',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'fg-json-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const files=['biome.json','tsconfig.json','data.json']
+  for(const file of files)fs.writeFileSync(path.join(root,file),'// comment\n{}')
+  assert.deepEqual(validateFiles(root,[],files),[{label:'data.json JSON 格式',ok:false}])
 })
 
 import {attachOutputs} from '../lib/runtime-graph.mjs'

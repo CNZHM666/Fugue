@@ -73,7 +73,7 @@ test('P1-B: PLAN.md 侧车净化，磁盘只留短 id，外改标题保留元数
   const hydrated = readPlan(root)
   assert.equal(hydrated.revision, saved.revision)
   const taskNode = hydrated.nodes.find((n) => n.kind === 'task')
-  assert.equal(taskNode.meta.route_mode, 'balanced')
+  assert.equal(taskNode.meta.route_mode, undefined)
   assert.equal(taskNode.meta.assigned, '@codex:mini')
   assert.equal(taskNode.meta.backup, '@claude:sonnet')
 

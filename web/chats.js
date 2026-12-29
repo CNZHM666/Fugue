@@ -63,20 +63,17 @@ export async function importDialog(ui) {
       row.append(el('span', '原目标', 'chatBriefKey'), el('p', brief.goal, 'chatBriefVal'))
       card.append(row)
     }
-    const classified=Object.values(brief.signals||{}).flat()
-    const recent=brief.followups?.filter(value=>!classified.includes(value))
+    const recent=brief.followups
     if (recent?.length) {
       const row = el('div', '', 'chatBriefRow')
       const list = el('ul', '', 'chatBriefList')
       for (const item of recent) list.append(el('li', item))
-      row.append(el('span', '近期调整', 'chatBriefKey'), list)
+      row.append(el('span', '用户补充', 'chatBriefKey'), list)
       card.append(row)
     }
-    for(const [key,label] of Object.entries({constraints:'明确要求',rejected:'方案调整',done:'已报告进展',pending:'待处理'})){
-      const lines=brief.signals?.[key]
-      if(!lines?.length)continue
+    if(brief.reports?.length){
       const row=el('div','','chatBriefRow')
-      row.append(el('span',label,'chatBriefKey'),el('p',lines.join('\n'),'chatBriefVal pre'))
+      row.append(el('span','助手原话','chatBriefKey'),el('p',brief.reports.join('\n'),'chatBriefVal pre'))
       card.append(row)
     }
     if (brief.files?.length) {
@@ -86,12 +83,12 @@ export async function importDialog(ui) {
       row.append(el('span', '涉及文件', 'chatBriefKey'), chips)
       card.append(row)
     }
-    if (brief.conclusion&&!classified.includes(brief.conclusion)) {
+    if (brief.conclusion) {
       const row = el('div', '', 'chatBriefRow')
       const text = brief.conclusion
       const clipped = text.length > (compact ? 220 : 420)
       const val = el('p', clipped ? text.slice(0, compact ? 220 : 420) + '…' : text, 'chatBriefVal pre')
-      row.append(el('span', '最新结论', 'chatBriefKey'), val)
+      row.append(el('span', '最后回复', 'chatBriefKey'), val)
       if (clipped && !compact) {
         let expanded = false
         const more = btn('展开完整结论', () => {

@@ -7,13 +7,13 @@ import path from 'node:path'
 import os from 'node:os'
 import {execFileSync} from 'node:child_process'
 import {projectReader,projectActions} from '../lib/project-reader.mjs'
-import {discussionGuidance} from '../lib/guidance.mjs'
+import {guidance} from '../lib/guidance.mjs'
 import {discussionService} from '../lib/discussions.mjs'
 import {readPlan} from '../lib/outline.mjs'
 import {goal,maxSteps} from '../lib/goals.mjs'
 import {ConductorBridge,shouldEnableConductor} from '../lib/mcp.mjs'
 import {Engine} from '../lib/engine.mjs'
-import {readIntent,critical,followupReadOnly} from '../lib/intent.mjs'
+
 import {mayAutoStart} from '../lib/agent-dialog.mjs'
 
 test('并行和串行自检沿用授权范围，标题中的问题不覆盖写入任务',()=>{
@@ -24,8 +24,9 @@ test('并行和串行自检沿用授权范围，标题中的问题不覆盖写�
   assert.equal(executionReadOnly({readOnlyDirect:true},step,title),true)
   assert.equal(executionReadOnly({},{...step,readOnly:true},title),true)
   assert.equal(executionReadOnly({},{...step,node:{meta:{readonly:'1'}}},title),true)
-  assert.equal(executionReadOnly({},{...step,selfCheck:false},'只读检查'),true)
-  assert.match(readiness('这一步未能完成：当前环境对工作区是只读的，无法创建文件。').stop,/无法写入/)
+  assert.equal(executionReadOnly({},{...step,selfCheck:false},'只读检查'),false)
+  assert.equal(readiness('这一步未能完成：当前环境对工作区是只读的，无法创建文件。'),undefined)
+  assert.match(readiness('HANDOFF {"status":"blocked"}').stop,/受阻/)
   assert.equal(readiness('已完成只读权限说明。'),undefined)
 })
 
@@ -53,7 +54,7 @@ const submit=d=>({op:'goal',steps:d.steps.map((title,i)=>({title,hint:d.hints[i]
 test('无历史时提供目录线索，普通目录和 Git 查询均只读取当前项目的真实文件',t=>{
   const {root,write}=project(t)
   for(const q of ['请依据最新源码分析模型分工','说说这个项目的现状','依据当前代码分析']){
-    assert.match(discussionGuidance(root,q,[]),/lib/)
+    assert.match(guidance(root,q),/lib/)
   }
   const query=projectReader(root)
   assert.ok(query('git_status').error)
@@ -84,7 +85,7 @@ test('无历史时提供目录线索，普通目录和 Git 查询均只读取当
   assert.ok(query('read_file',{path:'PLAN.md',start:0}).error)
 })
 
-test('只在明确的全新自主任务预查源码，问答、禁止读取和关闭自主执行时不附加正文',async t=>{
+test('只在开启预取的全新自主任务预查源码，问答、禁止读取和关闭自主执行时不附加正文',async t=>{
   const {engine,config,write}=project(t)
   engine.conductor=new ConductorBridge()
   engine.conductor.setPort(4301)
@@ -94,9 +95,9 @@ test('只在明确的全新自主任务预查源码，问答、禁止读取和�
   let db,prompt
   const send=discussionService({load:()=>structuredClone(db),save:(_,v)=>db=structuredClone(v),
     suggest:async(_,s)=>{prompt=s;return '收到。'}})
-  const run=async(text,autoExecute=true)=>{
+  const run=async(text,autoExecute=true,prefetch=false)=>{
     config.autoExecute=autoExecute
-    const result=await send(engine,{op:'message',text,planner:config.planner})
+    const result=await send(engine,{op:'message',text,prefetch,planner:config.planner})
     assert.ok(!result.automatic&&!result.autoVersion)
     assert.doesNotMatch(JSON.stringify(result.thread),/distinct-marker|secret-never-send/)
     return prompt
@@ -105,7 +106,7 @@ test('只在明确的全新自主任务预查源码，问答、禁止读取和�
   assert.doesNotMatch(await run(task,false),/distinct-marker/)
   assert.doesNotMatch(await run('listLayout 的默认值是什么？'),/distinct-marker/)
   assert.doesNotMatch(await run(task+'，不要读取源码'),/distinct-marker/)
-  assert.match(await run(task),/distinct-marker/)
+  assert.match(await run(task,true,true),/distinct-marker/)
   assert.doesNotMatch(prompt,/secret-never-send|unrelated/)
 })
 
@@ -114,7 +115,7 @@ test('连续对话在空历史中查询四次以上并按行续读。自执行�
   const queries=[{action:'list_tasks'},{action:'recall_memory',query:'enabled'},{action:'list_files'},{action:'search_code',query:'enabled'},
     {action:'read_file',path:'lib/auth.js',start:1,count:1},{action:'read_file',path:'lib/auth.js',start:2,count:1}]
   const question='首页布局错乱，帮我修一下'
-  const reply={action:'execute_plan',request:question,single:true,executor:'self',reply:'调整首页布局并验证。',work:'修复首页布局',items:['修正按钮间距'],checks:['窄屏没有遮挡']}
+  const reply={action:'execute_plan',request:question,contract:{files:['src/clock.mjs'],commands:['npm test'],delivery:''},single:true,executor:'self',reply:'调整首页布局并验证。',work:'修复首页布局',items:['修正按钮间距'],checks:['窄屏没有遮挡']}
   let db,calls=0,starts=0
   const schedule=discussionService({load:()=>structuredClone(db),save:(_,value)=>db=structuredClone(value),
     suggest:async(_,text)=>{
@@ -148,6 +149,24 @@ test('连续对话在空历史中查询四次以上并按行续读。自执行�
   assert.equal(starts,1)
   assert.equal(calls,8)
   assert.equal(readPlan(root).nodes.filter(n=>n.kind==='task').length,1)
+})
+
+test('输入区由原生主 Agent 提议局部修复，本地不丢弃方案、不擅自启动',async t=>{
+  const {engine,config,run}=project(t)
+  config.autoExecute=true
+  const question='现在授权修复上轮的问题。只能改 src/clock.mjs 和新增 test/clock-regression.test.mjs，不改既有测试和其他文件。不能改变传入数组。'
+  const reply={action:'execute_plan',request:question,contract:{files:['src/clock.mjs'],commands:['npm test'],delivery:''},single:true,executor:'self',reply:'核对并修复计时。',work:'修复计时',items:['补充回归测试'],checks:['运行 npm test']}
+  let db
+  const service=discussionService({load:()=>structuredClone(db),save:(_,value)=>db=structuredClone(value),
+    suggest:async()=>JSON.stringify(reply),
+    workflow:(_,options,ticket)=>run(options,async()=>assert.fail('无需额外规划'),ticket),
+    start:async()=>assert.fail('不得跳过启动授权')})
+  const result=await service(engine,{op:'message',composerAccess:true,continuous:true,planner:config.planner,text:question,key:'scope'})
+  assert.equal(result.thread.plan.originalRequest,question)
+  assert.deepEqual(result.thread.plan.contract,reply.contract)
+  assert.equal(result.thread.plan.readOnly,false)
+  assert.equal(result.autoVersion,result.thread.plan.version)
+  assert.ok(result.autoVersion&&!result.link)
 })
 
 test('独立任务通过兼容查询核实源码并保留主 Agent 分工，不强制额外规划',async t=>{
@@ -207,38 +226,41 @@ test('按用户请求禁用委派时锁定主 Agent，禁止并行只影响调�
   config.maxSubtasks=2
   const title='修复首页，独立完成别找其它模型'
   const other=async()=>JSON.stringify({...output,hints:[{token:'@codex:standard',level:'medium'}]})
-  const plan=await run({title},other)
+  const plan=await run({title,selfOnly:true},other)
   assert.equal(plan.hints[0].token,config.planner)
   assert.equal(plan.allowDelegation,false)
-  await run({...submit(plan),title})
+  await run({...submit(plan),title,selfOnly:true})
   const saved=readPlan(root)
   const [worker]=engine.prepareSteps(saved,saved.nodes.filter(n=>n.kind==='task'),false)
   assert.equal(worker.routing.locked,true)
   assert.equal(shouldEnableConductor(engine,{title},worker),false)
-  const serial=await run({title:'修复首页，不要并行'},other)
+  const serial=await run({title:'修复首页，不要并行',parallel:false},other)
   assert.equal(serial.parallel,false)
   assert.equal(serial.hints[0].token,'@codex:standard')
   assert.equal(serial.allowDelegation,undefined)
 })
 
-test('自检兼容按风险、模式和主 Agent 建议的复核，跨模型要求不可降级',async t=>{
+test('复核由结构化选择和主 Agent 建议控制，跨模型要求不可降级',async t=>{
   const {run,output,resource,config}=project(t)
   const base=await run()
   assert.equal(base.review?.token,'')
   assert.equal(base.hints[0].token,config.planner)
   const proposal=await run({},async()=>JSON.stringify({...output,review:{token:'@codex:standard',reason:'核对浏览器兼容性'}}))
-  assert.equal(proposal.reviewRequired,true)
+  assert.equal(proposal.reviewRequired,false)
+  assert.equal(proposal.review.token,"@codex:standard")
   assert.equal(proposal.reviewSource,'agent')
   for(const spec of [{title:'实现支付鉴权模块'},{mode:'quality'},{title:'请用另一个模型复核'}]){
+    assert.equal((await run(spec)).review.token,'')
+    spec.distinctReviewer=true
     const draft=await run(spec)
     assert.match(draft.review.token,/standard/)
     await assert.rejects(run({...spec,...submit(draft),reviewer:config.planner,reviewChosen:true}),/不同/)
   }
   resource.models=['mini']
-  await assert.rejects(run({mode:'quality'}),/不同模型/)
+  await assert.rejects(run({mode:'quality',distinctReviewer:true}),/不同模型/)
 })
 
-test('主 Agent 提议独立复核时复用已完整的单步方案，保留独立复核和风险升级',async t=>{
+test('主 Agent 提议独立复核时复用已完整的单步方案，保留独立复核且不按标题升级',async t=>{
   const {run,config,output}=project(t)
   const brief={change:'修复首页按钮间距',work:'调整按钮样式',items:['检查间距'],checks:['核对按钮样式']}
   const spec={brief,reviewRequired:true,executor:config.planner}
@@ -250,9 +272,9 @@ test('主 Agent 提议独立复核时复用已完整的单步方案，保留独�
   assert.equal(plan.hints[0].token,config.planner)
   let calls=0
   const high=await run({...spec,title:'实现支付鉴权模块'},async()=>{calls++;return JSON.stringify(output)})
-  assert.equal(calls,1)
+  assert.equal(calls,0)
   assert.equal(high.reviewRequired,true)
-  assert.match(high.review.token,/standard/)
+  assert.equal(high.review.token,plan.review.token)
 })
 
 test('正式规划容纳 9 至 30 步，超限不重试、不删减，结构化重试声明相同上限',async t=>{
@@ -265,7 +287,11 @@ test('正式规划容纳 9 至 30 步，超限不重试、不删减，结构化�
         hints:Array.from({length:count},()=>({...output.hints[0],dependsOn:[]}))})
     })
     if(count>maxSteps)await assert.rejects(plan,/最多 30 步/)
-    else assert.equal((await plan).steps.length,count)
+    else {
+      const result=await plan
+      assert.equal(result.steps.length,1)
+      assert.deepEqual(result.hints[0].workItems.filter(v=>v.startsWith('调整模块 ')),Array.from({length:count},(_,i)=>'调整模块 '+i))
+    }
     assert.equal(calls,1)
   }
   let calls=0
@@ -277,17 +303,120 @@ test('正式规划容纳 9 至 30 步，超限不重试、不删减，结构化�
   assert.equal(calls,2)
 })
 
-test('界面文案与用户禁令分离，独立任务、追问和自动执行保留提问边界',()=>{
-  for(const q of ['帮我把“只读”按钮改成“预览”','首页布局错乱，帮我修一下']){
-    assert.equal(readIntent(q),false)
-    assert.equal(followupReadOnly(q),false)
-    assert.equal(mayAutoStart(q,{action:'execute_plan',request:q},{}),true)
-  }
-  assert.equal(critical('修复权限设置页面的按钮文案'),false)
-  assert.equal(critical('修改权限设置页面的授权逻辑'),true)
-  for(const q of ['请帮我修改提交按钮文案，可以吗？','先分析，不要改代码','只读检查“提交”按钮']){
-    assert.ok(readIntent(q))
-    assert.ok(followupReadOnly(q))
-    assert.equal(mayAutoStart(q,{action:'execute_plan',request:q},{}),false)
-  }
+test('主 Agent 通过工具提交多步草案时只请求一次模型，保留前置关系',async t=>{
+  const {engine,config,run}=project(t)
+  let buffer,calls=0,db
+  engine.conductor={url:'fixture',registerChat(_tools,_lookup,_ticket,draft){buffer=draft;return {token:'once'}},release(){}}
+  const send=discussionService({
+    load:()=>structuredClone(db),save:(_,value)=>db=structuredClone(value),
+    suggest:async()=>{
+      calls++
+      buffer.stage({label:'改进首页',steps:[{title:'调整按钮',items:['修正间距'],dependsOn:[]},
+        {title:'测试按钮',items:['检查窄屏'],dependsOn:[0]}],checks:['点击无异常']})
+      return '先调整按钮，再验证交互。'
+    },
+    workflow:(_,options,ticket)=>run(options,()=>assert.fail('多步方案不应二次规划'),ticket)
+  })
+  const {thread}=await send(engine,{op:'message',continuous:true,text:'改进首页，先给出方案',planner:config.planner,key:'plan'})
+  assert.equal(calls,1)
+  assert.equal(thread.plan.steps.length,1)
+  assert.equal(thread.plan.steps[0].hint.token,config.planner)
+  assert.deepEqual(thread.plan.steps[0].hint.workItems,['调整按钮','修正间距','测试按钮','检查窄屏'])
+})
+
+test('规划样例、结构化字段和普通文本规划保留同一份可启动标记和交付清单',async t=>{
+  const {planSchema}=await import('../lib/goals.mjs')
+  const {run,output}=project(t)
+  const contract={files:['.github/workflows/ci.yml'],commands:['npm run lint && npm test'],delivery:'zip'}
+  const schema=planSchema(true,false)
+  const plan=await run({},async(_,prompt)=>{
+    const example=JSON.parse(prompt.match(/格式 (\{[^\n]+\})/)[1])
+    assert.deepEqual(Object.keys(example).sort(),[...schema.required].sort())
+    assert.deepEqual(Object.keys(example.hints[0]).sort(),[...schema.properties.hints.items.required].sort())
+    assert.deepEqual(Object.keys(example.contract).sort(),['allowedPaths','commands','delivery','files'])
+    assert.equal(example.startable,false)
+    return JSON.stringify({...output,startable:true,contract})
+  })
+  assert.equal(plan.startable,true)
+  assert.deepEqual(plan.contract,contract)
+})
+
+test('主 Agent 可以直接提交含目录、通配符的旧版修改范围',async t=>{
+  const {engine,config,run,root}=project(t)
+  config.autoExecute=true
+  const question='现在执行，只能修改 cli.mjs、src/ 和 test/*.test.mjs。'
+  const files=['cli.mjs','src/','test/*.test.mjs']
+  const reply={action:'execute_plan',request:question,contract:{files,commands:['npm test'],delivery:''},
+    single:true,executor:'self',reply:'核对接口并修复。',work:'修复接口',items:['补充回归测试'],checks:['npm test']}
+  let db
+  const service=discussionService({load:()=>structuredClone(db),save:(_,value)=>db=structuredClone(value),
+    suggest:async()=>JSON.stringify(reply),workflow:(_,options,ticket)=>run(options,async()=>assert.fail('无需重新规划'),ticket),
+    start:async()=>({id:'range-started'})})
+  const request={op:'message',composerAccess:true,continuous:true,planner:config.planner,text:question,key:'range'}
+  const result=await service(engine,request)
+  assert.deepEqual(result.thread.plan.contract.allowedPaths,files)
+  assert.equal(result.autoVersion,result.thread.plan.version)
+  assert.ok(result.autoVersion)
+  const launched=await service(engine,{...request,id:result.thread.id,version:result.autoVersion,autoVersion:result.autoVersion})
+  assert.equal(launched.link.run,'range-started')
+  const goal=readPlan(root).nodes.find(n=>n.meta.goal)
+  const {decodeContract}=await import('../lib/verification/contract.mjs')
+  assert.deepEqual(decodeContract(goal.meta.contract).allowedPaths,files)
+})
+
+test('非法清单保留草案和字段下标，修正前不能确认或自动执行',async t=>{
+  const {engine,config,run}=project(t)
+  config.autoExecute=true
+  const question='现在修复接口，改动范围仅限 src/，完成后验证。'
+  const reply={action:'execute_plan',request:question,contract:{allowedPaths:['src/','../invalid']},
+    single:true,executor:'self',reply:'按范围核对并修复。',work:'修复接口',items:['检查接口'],checks:['npm test']}
+  let db
+  const service=discussionService({load:()=>structuredClone(db),save:(_,value)=>db=structuredClone(value),
+    suggest:async()=>JSON.stringify(reply),workflow:(_,options,ticket)=>run(options,async()=>assert.fail('无需重新规划'),ticket)})
+  const send=(text,key,id)=>service(engine,{op:'message',composerAccess:true,continuous:true,planner:config.planner,text,key,id,version:db?.threads[0].plan?.version})
+  const {thread,autoVersion}=await send(question,'bad')
+  assert.equal(autoVersion,undefined)
+  assert.equal(thread.plan.blocked,true)
+  assert.match(thread.plan.contractIssue,/allowedPaths\[1\]/)
+  assert.equal(thread.plan.steps[0].title,'修复接口')
+  assert.deepEqual(thread.plan.checks,['npm test'])
+  await assert.rejects(send('确认执行','confirm',thread.id),/allowedPaths\[1\]/)
+  reply.action='update_plan'
+  reply.contract={allowedPaths:['src/'],commands:['npm test']}
+  const fixed=await send('修正范围为 src/','fix',thread.id)
+  assert.equal(fixed.thread.plan.blocked,false)
+  assert.deepEqual(fixed.thread.plan.contract.allowedPaths,['src/'])
+})
+
+test('清单与委派分离，授权数量、执行模型及最终验收由主 Agent 保持',async t=>{
+  const {root,config,run,engine}=project(t)
+  const brief={work:'实现两个模块',steps:[
+    {title:'界面',items:['可键盘操作'],executor:'@codex:standard~high',reason:'独立处理界面',dependsOn:[]},
+    {title:'后端',items:['保留兼容性'],dependsOn:[]}
+  ],checks:['运行相关测试']}
+  const solo=await run({brief})
+  assert.deepEqual(solo.hints.map(h=>h.token),[config.planner])
+  assert.deepEqual(solo.hints[0].workItems,['界面','可键盘操作','后端','保留兼容性'])
+  config.maxSubtasks=2
+  const plan=await run({brief})
+  assert.deepEqual(plan.hints.map(h=>h.token),['@codex:standard~high',config.planner,config.planner])
+  assert.deepEqual(plan.hints[2].dependsOn,[0,1])
+  assert.ok(plan.hints[2].lead)
+  config.maxSubtasks=0
+  await assert.rejects(run(submit(plan)),/委派权限/)
+  config.maxSubtasks=2
+  await run(submit(plan))
+  const saved=readPlan(root)
+  const steps=engine.prepareSteps(saved,saved.nodes.filter(n=>n.kind==='task'),false)
+  assert.deepEqual(steps.map(s=>s.conductor),[false,false,true])
+  assert.equal(steps.at(-1).subtaskCap,1)
+  assert.match(steps.at(-1).prompt,/本任务的主 Agent/)
+  assert.doesNotMatch(steps[0].prompt,/本任务的主 Agent/)
+})
+test('主 Agent 清单遵守前置关系，拒绝丢失和循环依赖',async()=>{
+  const {leadPlan}=await import('../lib/main-agent.mjs')
+  const own=(...deps)=>leadPlan(deps.map((d,i)=>({title:String(i),hint:{dependsOn:d}})),{lead:'@a:m',title:'任务'})
+  assert.deepEqual(own([1],[])[0].hint.items,['1','0'])
+  assert.throws(()=>own([1],[0]),/循环/)
+  assert.throws(()=>own([4]),/无效/)
 })

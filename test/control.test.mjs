@@ -101,8 +101,10 @@ test('auto only applies reversible explicit preferences, never installations or 
   const {ask,apply,store}=fixture(t)
   store['control-policy']={hubAccess:'auto'}
   assert((await ask('切换深色模式')).undo)
-  assert((await ask('编排设置为均衡')).message.includes('均衡'))
-  assert((await ask('编排设置为质量')).undo)
+  for(const text of ['编排设置为均衡','编排设置为质量']){
+    assert(!(await ask(text)).undo)
+    assert.equal(store['dispatch-preferences']?.mode,undefined)
+  }
   await ask('不要切换浅色模式')
   assert.equal(store.appearance.theme,'dark')
   const git=await ask('帮我安装 Git')

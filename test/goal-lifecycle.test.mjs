@@ -78,7 +78,6 @@ test('重排保留依赖，删除、循环、失效下标拒绝', () => {
 test('简单目标和重新分配跳过规划，结构化验收和 UID 经磁盘往返保留', async (t) => {
   const { root, call, db } = fixture(t)
   const fail = () => assert.fail('不能发起模型调用')
-  assert.equal((await call({ title: '修改 README.md 的文案' }, fail)).local, true)
   const first = await call({ op: 'route-goal', steps: [{ title: '接口' }, { title: '页面' }] }, fail)
   const steps = first.hints
     .map((hint) => ({ title: hint.title, hint, assignment: hint.token, dynamic: true }))
@@ -159,10 +158,10 @@ test('报告合并并行耗时，未知计量不当成零，版本漂移使证�
   assert.equal(report.usage.uncached, null)
 })
 
-test('节省模式只向规划器请求任务结构，本地分配实施和复核', async (t) => {
+test('旧节省设置不会移除主 Agent 可选模型和复核', async (t) => {
   const { call } = fixture(t)
   const draft = await call({ mode: 'economy' }, async (_, prompt) => {
-    assert.doesNotMatch(prompt, /@codex:mini/)
+    assert.match(prompt, /@codex:mini/)
     return JSON.stringify({
       steps: ['实现后端接口'],
       hints: [{ items: ['兼容存量用户'], domain: 'backend' }],
@@ -262,7 +261,7 @@ test('自主验收默认不增派复核，明确要求的独立复核仍生效',
   const options={op:'route-goal',selfCheck:true,title:'跨模块联调',steps:[{title:'更新页面'}]}
   const base=await call(options,assert.fail)
   assert.ok(!base.review?.token)
-  const strict=await call({...options,title:'跨模块联调后独立复核'},assert.fail)
+  const strict=await call({...options,title:'跨模块联调后独立复核',reviewRequired:true},assert.fail)
   assert.ok(strict.review?.token)
 })
 

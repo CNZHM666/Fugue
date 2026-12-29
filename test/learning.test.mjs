@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {changeRule,collectEvidence,consumeSelection,effortChoice,isCorrection,learnedPick,learnedRules,
-  learningReport,observeRun,planningAdvice,recordSelection,sameSeries,selectionSource,taskPattern,topicOf} from '../lib/learning.mjs'
+import {changeRule,collectEvidence,consumeSelection,isCorrection,learnedRules,
+  learningReport,observeRun,planningAdvice,recordSelection,selectionSource,taskPattern,topicOf} from '../lib/learning.mjs'
 import {rankModels,statsFor,updatePreferences} from '../lib/routing.mjs'
 import {localRoute} from '../lib/draft.mjs'
 import {catalog} from '../lib/planning.mjs'
@@ -17,7 +17,7 @@ const evidence=(n,model,opts)=>collectEvidence(samples(n,model,opts),{},now)
 const habits=(n=5,model,opts)=>learnedRules(evidence(n,model,opts),[],{},{},now)
 const resource=(learning,more={})=>({available:true,protocol:'codex',agent:'codex-work',models:['alpha','bravo'],
   efforts:{default:['low','medium','high']},learning,...more})
-const rank=(learning,more={},item={},mode='balanced')=>rankModels({title:'修改侧栏按钮',...item},[resource(learning,more)],mode,'',now)
+const rank=(learning,more={},item={},mode='balanced')=>rankModels({title:'修改侧栏按钮',domain:'ui',...item},[resource(learning,more)],now)
 const byModel=rules=>rules.find(r=>r.kind==='model')
 test('改选只比较原选择与最终项，账号接力、取消和沿用默认不投票',()=>{
   const profiles={second:{protocol:'codex'}}
@@ -62,22 +62,18 @@ test('普通追问不扣分，纠错只扣前一模型且不作为成功偏好',
   assert.equal(statsFor([a])[original].corrections,1)
   assert(!byModel(observeRun(a)))
 })
-test('三次弱推荐，五次稳定后调整同模型同难度的强度，保留用户明确设置',()=>{
+test('观察数据不干预模型和强度，保留明确选择',()=>{
   assert.equal(habits(2).length,0)
   assert.equal(byModel(habits(3)).score,4)
   assert(!byModel(habits(3)).strong)
-  assert.equal(rank(habits(3))[0].effort,'medium')
   const rules=habits(),first=rank(rules)[0]
-  assert.equal(first.model,'bravo')
-  assert.equal(first.effort,'high')
-  assert.match(first.reason,/手动选择 5\/5/)
-  assert.equal(first.factors['使用习惯'],10)
+  assert.equal(first.model,'alpha')
+  assert.equal(first.effort,undefined)
+  assert(!('factors' in first))
   const rows=catalog([resource(rules)])
-  const [auto,fixed]=localRoute([{title:'调整侧栏按钮'},{title:'调整页面颜色',assignment:'@codex-work:alpha~low'}],rows,{},'balanced',false)
-  assert.equal(auto.token,'@codex-work:bravo~high')
+  const [auto,fixed]=localRoute([{title:'调整侧栏按钮'},{title:'调整页面颜色',assignment:'@codex-work:alpha~low'}],rows,{planner:'@codex-work:bravo~medium'},false)
+  assert.equal(auto.token,'@codex-work:bravo~medium')
   assert.equal(fixed.token,'@codex-work:alpha~low')
-  for(const params of [[['medium'],'medium','balanced'],[['high'],'high','balanced'],[['high'],'medium','economy'],[['high'],'medium','balanced',true]])
-    assert.equal(effortChoice('medium',{effort:'high'},...params),'medium')
   assert(!rank(rules,{}, {title:'升级 API 服务'})[0].habit)
   assert(!rank(rules,{}, {review:true})[0].habit)
   assert(!rank(rules,{}, {readOnly:true})[0].habit)
@@ -102,7 +98,7 @@ test('同协议多个账号共用能力样本，各自额度仍独立',()=>{
     quota:{at:now,remaining:agent==='work'?3:80}}))
   const picks=rankModels({title:'优化侧边栏'},resources)
   assert.equal(picks[0].agent,'personal')
-  assert.equal(picks[0].model,'bravo')
+  assert.equal(picks[0].model,'alpha')
   assert.equal(picks.length,2)
 })
 test('本项目优先，跨项目起步保守、按时间衰减，不导出输入或目录',()=>{
@@ -131,7 +127,7 @@ test('单项固定、暂停、项目范围和忘记可撤回，重新学习保�
   edit('local')
   assert(byModel(list()).local)
   edit('mute')
-  assert.equal(learnedPick(resource(list()),'bravo','ui','work','medium').score,0)
+  assert(byModel(list()).muted)
   edit('mute');edit('pin')
   assert(!byModel(list()).pinned)
   edit('forget')
@@ -145,17 +141,11 @@ test('单项固定、暂停、项目范围和忘记可撤回，重新学习保�
   const limited=changeRule({},shared,pick.group,'local')
   assert(byModel(learnedRules([],local,limited)).local)
 })
-test('新版本只获得弱参考，不跨系列也不绕过旧型号排除',()=>{
-  const rules=habits(5,'gpt-5.5-luna')
-  assert(sameSeries('gpt-5.6-luna','gpt-5.5-luna'))
-  assert(!sameSeries('gpt-5.6-astra','gpt-5.5-luna'))
-  assert(!sameSeries('gpt-5.4-luna','gpt-5.5-luna'))
-  const pick=more=>learnedPick(resource(rules,more),'gpt-5.6-luna','ui','work','medium')
-  assert.equal(pick().score,1.5)
-  assert.equal(pick({knownModels:['gpt-5.5-luna']}).score,0)
-  assert.equal(pick({preferences:{excludedModels:['codex:gpt-5.5-luna']}}).score,0)
-  assert.equal(pick({protocol:'other'}).score,0)
-  assert(!pick().effort)
+test('历史型号的选择不影响新型号和强度',()=>{
+  const resourceSet=resource(habits(5,'gpt-5.5-luna'),{models:['alpha','gpt-5.6-luna']})
+  const picks=rankModels({title:'调整 UI',domain:'ui'},[resourceSet])
+  assert.deepEqual(picks.map(p=>p.model),resourceSet.models)
+  assert(picks.every(p=>!p.effort))
 })
 test('项目流程仅给出当前目标范围内的规划建议，手动分工、独立复核和测试构建分开',()=>{
   const step=model=>({learningChoice:{model,source:'explicit',protocol:'codex'}})

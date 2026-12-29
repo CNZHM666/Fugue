@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {buildIntent,deliveryType,buildTools} from '../lib/build.mjs'
+import {buildTools} from '../lib/build.mjs'
 import {readiness} from '../lib/acceptance.mjs'
 import {Engine} from '../lib/engine.mjs'
 import {workflow} from '../lib/workflow.mjs'
@@ -23,12 +23,8 @@ const request='帮我改成exe的不要是html确保美观精致一点'
 const tasks=['实现原生 Windows 桌面界面和 EXE 打包','构建并双击验证新增、勾选、重启恢复及既有 tasks.md 读取']
 const incomplete='HANDOFF '+JSON.stringify({status:'incomplete',readyForReview:false,remaining:tasks})
 test('识别任务交付意图、排除否定与教程并接收中文未完成项',()=>{
-  for(const text of [request,'请构建 Windows EXE','将工具改为原生 Windows 桌面应用并交付可双击运行的 EXE','帮我打包成 EXE，补齐打包配置','build app.exe'])
-    assert.equal(deliveryType(text),'exe',text)
-  for(const text of ['只分析如何打包 exe','不要生成 exe','无需打包','优化打包脚本','排查 app.exe 闪退','不要编译 EXE','how to build an EXE','先帮我分析构建 exe 的问题，别动代码','不用生成 Windows EXE','不要生成可执行文件'])assert.equal(buildIntent(text),false,text)
-  assert.equal(deliveryType('无需打包',['构建 exe']),undefined)
   assert.deepEqual(readiness(incomplete).tasks,tasks)
-  assert.ok(readiness('HANDOFF {"status":"incomplete","remaining":["需要用户授权"]}').stop)
+  assert.ok(readiness('HANDOFF {"status":"needs_input","question":"需要用户授权"}').stop)
 })
 test('恢复时只带当前步骤的诊断、遗漏项和验收风险',()=>{
   const run={index:1,steps:[{}, {node:{title:'完成桌面交付'}}],snapshots:[
@@ -49,6 +45,7 @@ for(const mode of ['retry','disabled','manual','missing','unspecified','cancel']
   fs.writeFileSync(script,[
     "const fs=require('node:fs'), p=require('node:path'),out=process.env.FUGUE_OUTPUT_DIR",
     "const msg=text=>console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))",
+    mode==='cancel'?"if(fs.existsSync('first.txt')){fs.writeFileSync('index.html','new');msg('跳过构建\\nFUGUE_TURN '+JSON.stringify({action:'replace'}));process.exit(0)}":'',
     "if(!out){msg('跳过构建');process.exit(0)}",
     "if(!fs.existsSync('first.txt')){fs.writeFileSync('first.txt','1');msg("+JSON.stringify(mode==='manual'?'HANDOFF {"status":"blocked","remaining":["需要用户授权"]}':mode==='unspecified'?'HANDOFF {"status":"incomplete"}':incomplete)+")}",
     "else{const file=p.join(out,'demo.exe')",
@@ -59,21 +56,22 @@ for(const mode of ['retry','disabled','manual','missing','unspecified','cancel']
   ].join('\n'))
   const engine=new Engine(root,()=>{},{codex:{command:process.execPath,protocol:'codex',transport:'exec',args:[script],models:['mini']}})
   engine.folder=true
-  const spec=await workflow(engine,{op:'goal',title:request,assignment:'@codex',smart:false,retry:!['disabled','cancel'].includes(mode),
+  const spec=await workflow(engine,{op:'goal',title:request,contract:{delivery:'exe'},assignment:'@codex',smart:false,retry:!['disabled','cancel'].includes(mode),
     steps:[{title:'迁移界面',assignment:'@codex'}],acceptance:['可双击运行 EXE'],revision:readPlan(root).revision})
   const run=engine.start(null,spec.revision,{auto:true,selection:[spec.line]})
   const deadline=Date.now()+20000
   while(['starting','running'].includes(run.status)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,35))
-  assert.equal(run.status,['retry','unspecified'].includes(mode)?'review_ready':'blocked',run.error)
-  assert.equal(run.snapshots.length,['retry','missing','unspecified'].includes(mode)?2:1)
+  assert.equal(run.status,mode==='retry'?'review_ready':'blocked',run.error)
+  assert.equal(run.snapshots.length,['retry','missing'].includes(mode)?2:1)
   assert.equal(run.delivery,'exe')
   if(mode==='retry')assert.equal(run.artifacts[0].name,'demo.exe')
   if(mode==='cancel'){
     engine.action(run.id,'followup','先只改界面，不要打包')
     while(['starting','running'].includes(run.status)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,35))
     assert.equal(run.build,undefined)
-    assert.equal(run.delivery,null)
-    assert.equal(run.steps[0].last,'跳过构建')
+    assert.equal(run.delivery,undefined)
+    assert.equal(run.goalVersion,2)
+    assert.match(run.steps[0].last,/跳过构建/)
   }
 })
 test('静态页面隔离、来源限制、版本归属和会话回收',async t=>{

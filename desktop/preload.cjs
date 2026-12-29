@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('fugueDesktop', {
   revealOutput: (root,name)=>ipcRenderer.invoke('fugue:reveal-output',root,name),
   copyOutput: (root,name,sha)=>ipcRenderer.invoke('fugue:copy-output',root,name,sha),
   runOutput: (root,name,sha)=>ipcRenderer.invoke('fugue:run-output',root,name,sha),
+  copyImage: (dataUrl)=>ipcRenderer.invoke('fugue:copy-image',dataUrl),
+  saveImage: (dataUrl,suggestedName)=>ipcRenderer.invoke('fugue:save-image',dataUrl,suggestedName),
   onPreviewShortcut: fn=>ipcRenderer.on('fugue:preview-key',(_event,key)=>fn(key)),
   preview: (id,args)=>ipcRenderer.invoke('fugue:preview',id,args),
   openLink: (href) => ipcRenderer.invoke('fugue:open-link', href),

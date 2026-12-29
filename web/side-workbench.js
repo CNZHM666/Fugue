@@ -1,5 +1,4 @@
 import { icon, actionMenu, iconButton, sideEmpty } from '/ui.js'
-import { summaryPanel } from '/summary-panel.js'
 import { gitDialogs } from '/git-dialogs.js'
 
 const STATUS_LABELS = {
@@ -81,7 +80,6 @@ export function createSideGit(options) {
     panel.showModal()
     return panel
   }
-  const summary=summaryPanel({...options,dialog})
   function draft(){
     const key=project()
     if(!drafts.has(key))drafts.set(key,{message:'',paths:new Set(),scope:'all',query:'',limit:20,collapsed:true})
@@ -501,8 +499,6 @@ export function createSideGit(options) {
   }
 
   return {
-    summary,
-    syncSources:summary.sync,
     prepare(message,paths){
       Object.assign(draft(),{message:message||draft().message,paths:new Set(paths),custom:!!paths?.length,scope:'all'})
       commitRequested=true
@@ -521,7 +517,6 @@ export function createSideGit(options) {
       revision++
       loading=false
       sheet?.close()
-      summary.reset()
       commitRequested=false
       overview = null
       selectedCommit = null

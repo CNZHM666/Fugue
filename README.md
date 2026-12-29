@@ -38,17 +38,17 @@ Choose a **Main agent** to inspect project files, answer questions, and assign a
 | **Workspace architecture** | Disconnected chat tabs | **3-layer conversations**: Overview Chat (`@project` cross-project Q&A & dispatch) + Project Chat + Independent Task Tabs (`Ctrl+T`) |
 | **Orchestration** | Single-thread manual prompting | **Main-agent-first + parallel DAG**: high-coupling work stays in one strong agent; independent modules parallelize cleanly with targeted rework |
 | **Workspace safety** | Agents edit your live branch directly | **Automatic Git worktrees** (or snapshot isolation for non-Git folders), selective per-file merge, undo & turn-level rollback |
-| **Quality assurance** | Trust the model when it says "done" | **Adaptive + on-demand read-only review**: fast delivery when real tests pass, automatic review on high-risk work, plus 1-click **Request independent review** on any `review_ready` card |
-| **Quota & resilience** | Manual switching on limits or hangs | **Live quota radar**, auto-relay across accounts, auto-resume on reset, plus **180s silent-hang watchdog** with automatic failover |
-| **Memory & search** | Static prompt walls or black-box routing | **4-layer memory** (Personal + `FUGUE.md`/local-only + automatic episodic memory index + white-box model strengths) and `Ctrl+K` quick search |
+| **Quality assurance** | Trust the model when it says "done" | Review the diff alongside recorded checks. Required read-only reviews must pass on the current revision. |
+| **Quota & resilience** | Manual switching on limits or hangs | Quota monitoring, authorized account relay and resumable checkpoints after timeouts |
+| **Memory & search** | Static prompt walls or black-box routing | Personal and project instructions, conversation memory, confirmed decisions and verified deliveries with `Ctrl+K` quick search |
 
 ---
 
 ## Philosophy: Radical Simplicity (大道至简)
 
 1. **Unlock models instead of handcuffing them.** Strip away ceremony and over-defensive prompt loops. Give models lean contracts, live quota tools, and on-demand memory recall — then verify outcomes with real test runs and independent read-only review when needed.
-2. **Three conversation layers, four memory layers.** Keep global habits in Personal Instructions, project conventions in `FUGUE.md` (or local-only storage), and let episodic delivery/decision memory index itself at zero permanent context cost.
-3. **Faster and cheaper the more you use it.** Clear tasks skip remote planning; passing test suites skip redundant optional reviews; targeted rework only reruns flagged modules without cascading completed downstream work; real latency and uncached token outcomes continuously refine routing.
+2. **Conversation memory.** Personal Instructions apply globally. Project rules live in `FUGUE.md` or local storage. Search confirmed decisions and verified deliveries on demand. Temporary requirements, question responses and summaries stay in their conversation.
+3. **Control execution costs.** A standalone task uses the selected CLI directly. The main agent can submit a complete multi-step plan in one response. A passing suite can satisfy an optional review when the evidence matches the final files.
 
 ```mermaid
 flowchart LR
@@ -58,14 +58,17 @@ flowchart LR
   Fast --> Work["Isolated Worktree + Real Tests"]
   DAG --> WorkA["Worktree A"]
   DAG --> WorkB["Worktree B"]
-  WorkA --> Merge["Auto Merge + Full Suite"]
+  WorkA --> Merge["Integrate Changes and Check Evidence"]
   WorkB --> Merge
   Work --> Gate{"Adaptive Review Gate"}
   Merge --> Gate
-  Gate -->|"Tests green (standard risk)"| Ship["review_ready · Diff / On-Demand Review / Merge"]
-  Gate -->|"High risk / quality / on-demand"| Review["Cross-Model Read-Only Review"]
+  Gate -->|"No outstanding review"| Ship["review_ready · Diff / On-Demand Review / Merge"]
+  Gate -->|"Planned or requested review"| Review["Independent Read-Only Review"]
   Review -->|"REWORK (targeted)"| Work
   Review -->|"PASS"| Ship
+  Ship --> Verify{"Check the exact revision"}
+  Verify -->|"Failed checks"| Fix["Rerun or repair before normal merge"]
+  Verify -->|"Requirements met"| Confirm["User confirms delivery"]
 ```
 
 ---
@@ -75,7 +78,7 @@ flowchart LR
 - **11 Local CLIs, Native Auth**: Codex, Claude Code, Antigravity, Grok Build (ACP), OpenCode, Pi, WorkBuddy / CodeBuddy, DeepSeek Harness, ZCode, Qoder, TRAE. Zero credential copying — reuses your existing CLI logins.
 - **3-Layer Conversations & `Ctrl+K` Quick Search**: Use Overview Chat for `@project` cross-project analysis, batch dispatch, and creating new projects; Project Chat for ongoing architecture decisions; Independent Task Tabs for isolated delivery. Press `Ctrl+K` to jump across projects, tasks, chats, files, and episodic memory.
 - **Git & GitHub End-to-End**: One-click local Git init, isolated worktrees, per-file diff review & selective merge, AI commit messages, **1-click GitHub repo creation & push (`gh`)**, and Draft/Ready PR creation — with automatic `.env` / key protection.
-- **Transparent Context & Compaction**: Live context rings show real cache-read/input/output breakdowns, configurable `60% / 75% / 85%` auto-compact thresholds, and one-click compaction or cross-platform switch without losing key decisions.
+- **Context and memory** Open the context ring to see the last measured input, estimated text sent by Fugue and recalled sources, or to edit temporary requirements. Task summaries can be previewed before native compaction or a fresh session with a handoff.
 - **Cross-Tool Session Import**: Pick up existing local Codex, Claude Code, Pi, or OpenCode conversations directly as structured Fugue tasks.
 
 ---

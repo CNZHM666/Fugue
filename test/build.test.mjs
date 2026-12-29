@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {execFileSync} from 'node:child_process'
-import {prepareBuild,collectBuild,saveArtifact,legacyBuild} from '../lib/build.mjs'
+import {prepareBuild,collectBuild,saveArtifact} from '../lib/build.mjs'
 import {hideGeneratedDiff} from '../lib/build-files.mjs'
 import {setupFolder,folderChanges} from '../lib/folder.mjs'
 import {changes} from '../lib/git.mjs'
@@ -42,7 +42,7 @@ test('普通文件夹隔离依赖并验证、导出新产物',t=>{
   assert.deepEqual(folderChanges(r).files,['main.py'])
   assert.equal(prepareBuild(r,{},'优化打包脚本'),undefined)
   assert.equal(prepareBuild(r,{readOnly:true},'完成打包'),undefined)
-  const env=prepareBuild(r,{},'帮我完成 exe 打包')
+  const env=prepareBuild(r,{},'exe')
   assert.deepEqual(prepareBuild(r,{},'继续'),env)
   assert.match(collectBuild(r),/EXE/)
   const file=path.join(env.FUGUE_OUTPUT_DIR,'app.exe')
@@ -65,14 +65,7 @@ test('普通文件夹隔离依赖并验证、导出新产物',t=>{
   fs.writeFileSync(path.join(path.dirname(r.record),'artifacts',sha),'changed')
   assert.throws(()=>saveArtifact(root,r,sha),/变化/)
 })
-test('未生成产物的旧任务可恢复，保留真实源文件差异',()=>{
-  const r={folder:true,title:'帮我完成打包',status:'review_ready',files:['.venv-build/lib/a.py'],steps:[{last:'新 exe 尚未生成'}]}
-  assert.ok(legacyBuild(r))
-  const src='diff --git a/main.py b/main.py\n+added\n'
-  assert.equal(hideGeneratedDiff('diff --git a/.venv-build/a b/.venv-build/a\n+ignore\n'+src),src)
-  r.files.push('main.py')
-  assert.ok(!legacyBuild(r))
-})
+
 test('Codex 仅允许本轮单次审批，拒绝跨会话和过期请求',()=>{
   const sent=[],events=[]
   const rpc=codexStream({interactiveApproval:true,send:x=>sent.push(x),event:(k,v)=>events.push([k,v]),close(){}})

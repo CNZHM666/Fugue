@@ -111,12 +111,6 @@ aside.reviewWide #panel > .meta {
   flex: none;
   border-bottom: 1px solid light-dark(#ece6de,#484950);
 }
-.elapsed {
-  margin-left: auto;
-  padding-left: 8px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
 .directWarning,
 .flowAlert,
 .flowWarnings button {
@@ -239,12 +233,13 @@ aside.reviewWide #panel > .meta {
 .flowBody .userNote {
   width: fit-content;
   max-width: 90%;
-  padding: 8px 12px;
+  padding: 7px 14px;
   margin: 10px 0 16px auto;
   border-radius: 12px;
-  background: light-dark(#f4efe7,#2e3036);
+  background: light-dark(#f3efe9,#2b2e34);
   white-space: pre-wrap;
-  font:400 var(--chat-size,16px)/1.6 var(--sans);
+  font:var(--chat-font);
+  color:var(--chat-ink);
 }
 .flowBody .liveText {
   color: var(--muted);
@@ -429,12 +424,6 @@ aside.reviewWide #panel .drawerFeedback textarea.drawerCommand {
 .flowTools button {
   height: 28px;
 }
-.flowTools .flowSteer,
-.flowTools .flowUndo {
-  margin-left: auto;
-  color: var(--accent);
-}
-.flowTools .flowStop,
 .flowTools .flowSend {
   flex: none;
   width: 28px;
@@ -504,10 +493,6 @@ aside.reviewWide #panel .drawerFeedback textarea.drawerCommand {
 }
 .flowBody .stageItem .prose {
   color: var(--ink);
-}
-.flowTools .flowSteer,
-.flowTools .flowUndo {
-  padding-inline: 4px;
 }
 .flowBody .batchProgress {
   height: 3px;

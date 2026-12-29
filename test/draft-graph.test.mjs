@@ -108,7 +108,7 @@ test('本地 route-goal 保留固定模型、工作项与位置，局部重写�
   assert.deepEqual(submitted[3].hint.dependsOn, [2])
 })
 
-import { stageStateMeta, formatDuration, formatTok } from '../web/run-inspector.js'
+import { stageProgress, stageStateMeta, formatDuration, formatTok } from '../web/run-inspector.js'
 import { stageInfo } from '../lib/report.mjs'
 
 test('手动大纲以本步骤实际复核结论显示通过，保留失败与待核实状态',()=>{
@@ -163,4 +163,37 @@ test('指定模型和只读权限经拆分、恢复及提交后保持不变',()=
  assert(sent.every(s=>s.permission==='readonly'&&s.assignment==='@codex:model~high'&&!s.dynamic))
  assert.deepEqual(sent[1].hint.dependsOn,[0])
  assert.throws(()=>applyPartialRewrite(steps,['a'],['替换'],[]),/权限/)
+})
+
+test('任务步骤在运行中显示真实进度，完成后并入用时，异常时优先指出对应步骤',()=>{
+  assert.equal(stageProgress({status:'running',stages:[{current:true}]}),null)
+  const run={index:1,status:'running',stages:[{state:'finished'},{current:true,state:'running'},{state:'pending'}]}
+  const {state,done,total,index}=stageProgress(run)
+  assert.deepEqual({state,done,total,index},{state:'active',done:1,total:3,index:1})
+  run.stages[2]={state:'running',current:true}
+  assert.deepEqual(stageProgress(run).current,[1,2])
+  assert.equal(stageProgress(run).label,'并行执行')
+  for(const status of ['blocked','interrupted','needs_approval','failed']){
+    run.status=status
+    run.stages[1]={state:status,current:true}
+    const progress=stageProgress(run)
+    assert.equal(progress.state,'attention')
+    assert.equal(progress.index,1)
+  }
+  run.quotaWait={next:123}
+  assert.equal(stageProgress(run).label,'等待额度恢复')
+  delete run.quotaWait
+  run.stages.forEach(s=>Object.assign(s,{state:'finished',current:false}))
+  for(const status of ['completed','merged','review_ready']){
+    run.status=status
+    assert.equal(stageProgress(run).state,'finished')
+    assert.equal(stageProgress(run).done,3)
+  }
+  run.verificationSummary={state:'failed'}
+  assert.equal(stageProgress(run).label,'验收未通过')
+  delete run.verificationSummary
+  run.stages[2].review=true
+  run.verification={review:'复核失败'}
+  assert.equal(stageProgress(run).state,'attention')
+  assert.equal(stageProgress(run).index,2)
 })

@@ -2,7 +2,7 @@ import {drawPair} from './pair-qr.js'
 import {openPermissions,permissionItem,iconButton} from './ui.js'
 import {defaultPreferences} from '/routing.mjs'
 import {topics,roles,workflows} from '/learning.mjs'
-import {agentLabel,mark,formatModelName,effortLabel} from './agents.js'
+import {accountLabel,agentLabel,mark,formatModelName,effortLabel} from './agents.js'
 import {setLanguage} from './locale.js'
 import {
   SHORTCUT_GROUPS,
@@ -15,7 +15,7 @@ import {
   formatComboParts,
 } from './shortcuts.js'
 
-export function settingsPage({api,sync,report,current,icon,updateSend,playChime,getActiveAgent,getDirect,toggleDirect,openProjectSettings,openLegacyManager,resetProject}){
+export function settingsPage({api,sync,report,current,icon,updateSend,playChime,getActiveAgent,getDirect,setWorkspace,openProjectSettings,resetProject}){
  const $=s=>document.querySelector(s)
  const page=$('#preferences'),root=document.documentElement
  const el=(tag,cls,text)=>{
@@ -85,7 +85,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    title.htmlFor=control.id
    left.append(title)
    if(desc){
-     if(group.closest('#prefs-routing,#prefs-project')&&control.id!=='settingsStrategy')copy.push(()=>{line.title=en()?descEn:desc})
+     if(group.closest('#prefs-routing,#prefs-project'))copy.push(()=>{line.title=en()?descEn:desc})
      else left.append(text('small',desc,descEn))
    }
    line.append(left,control)
@@ -139,7 +139,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  for(const input of [language,motion])input.onchange=()=>appearance(input.id,input.value)
 
  // Shared Dots-style plain-text note card helper (used by Personal instructions & Project instructions)
- function buildPlainNoteCard(host,{textValue,maxLen,placeholder,placeholderEn,helper,helperEn,disabled,onSave}){
+ function buildPlainNoteCard(host,{textValue,maxLen,placeholder,placeholderEn,helper,helperEn,disabled,onSave,hideSummaryCount=false,onCountChange}){
    host.replaceChildren()
    host.classList.toggle('isDisabled',!!disabled)
    const topBar=el('div','plainNoteTop')
@@ -153,7 +153,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    area.value=textValue||''
    area.placeholder=en()?placeholderEn:placeholder
    const foot=el('div','plainNoteFoot')
-   const note=el('small','plainNoteHelper',en()?helperEn:helper)
+   const helperText=(en()?helperEn:helper)||''
+   const note=el('small','plainNoteHelper',helperText)
+   note.hidden=!helperText
    const actions=el('div','plainNoteActions')
    const cancelBtn=el('button','plainNoteCancel',en()?'Cancel':'取消')
    cancelBtn.type='button'
@@ -163,8 +165,10 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    const syncButtons=()=>{
      const val=area.value
      counter.textContent=`${val.length.toLocaleString()} / ${maxLen.toLocaleString()}`
+     onCountChange?.(val.length,maxLen)
      const dirty=val.trim()!==baseline.trim()
      actions.hidden=!dirty
+     foot.hidden=!helperText&&!dirty
      cancelBtn.disabled=!dirty||!!disabled
      saveBtn.disabled=!dirty||!!disabled
    }
@@ -187,7 +191,10 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    foot.append(note,actions)
    host.append(topBar,area,foot)
    const placeCount=()=>{
-     if(heading&&heading.parentElement.contains(host)){
+     if(hideSummaryCount){
+       heading?.querySelector('.plainNoteCount')?.remove()
+       topBar.hidden=true
+     }else if(heading&&heading.parentElement.contains(host)){
        heading.querySelector('.plainNoteCount')?.remove()
        heading.lastElementChild.before(counter)
        topBar.hidden=true
@@ -715,24 +722,10 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  list.append(rail,details)
  editor.append(crumb,agentTitle,list)
  main.append(editor)
- const quickPane=$('#sidePreferencesPane')
- const quickStatus=text('p','请在左侧编辑项目设置','Edit project settings on the left')
- quickStatus.className='sideEmptyNote'
- quickPane.append(quickStatus)
  function placeProject(){
    const workspace=$('#projectSettings')
-   const side=!quickPane.hidden&&workspace.hidden
-   const host=side?quickPane:workspace
-   quickStatus.hidden=side
-   if(project.parentElement===host)return
-   host.append(project)
-   if(side)projConvGroup.open=true
- }
- function quick(){
-   placeProject()
-   refresh()
-   projConvGroup.open=true
-   if(!$('#projectSettings').hidden)projConvHost.querySelector('textarea')?.focus({preventScroll:true})
+   if(!workspace||project.parentElement===workspace)return
+   workspace.append(project)
  }
  function backToProviders(){
    selectTab('routing')
@@ -918,56 +911,77 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    draw()
  }
 
- // Dots-style single plain-text project instructions card (saved to project FUGUE.md)
- const projConvGroup=fold(project,'项目说明与记忆','Project instructions & memory')
+ function projectSection(id,glyph,zh,english){
+   const box=fold(project,zh,english)
+   box.dataset.section=id
+   const head=box.firstElementChild
+   head.firstElementChild.replaceWith(icon(glyph,16))
+   head.lastElementChild.before(el('small','sectionHint'))
+   return box
+ }
+
+ // Clean sibling cards: L1 Project instructions + L2 Project memory (no nested card-in-card)
+ const projConvGroup=projectSection('instructions','document','项目说明','Project instructions')
+ const projConvHint=projConvGroup.querySelector('.sectionHint')
+ let projNoteCtrl=null, projNoteKey=''
  const projectDrafts=new Map()
  let notesRoot
+ const instructionsCard=el('section','l1Card')
+ projConvGroup.append(instructionsCard)
  const storageBar=el('div','memStorageBar')
- projConvGroup.append(storageBar)
- const extRules=el('div','externalRules')
- projConvGroup.append(extRules)
+ instructionsCard.append(storageBar)
  const projConvHost=el('div','plainNoteHost')
- projConvGroup.append(projConvHost)
+ instructionsCard.append(projConvHost)
  projConvHost.classList.add('projectInstructions')
- const memoryGroup=el('details','localMemories')
- const memoryLabel=el('summary')
- const memoryHost=el('div','projectMemory')
- memoryGroup.append(memoryLabel,memoryHost)
- projConvGroup.append(memoryGroup)
- const episodicGroup=el('details','episodicDetails')
- const episodicSummary=el('summary')
- const episodicBody=el('div','episodicBody')
- episodicGroup.append(episodicSummary,episodicBody)
- projConvGroup.append(episodicGroup)
+ const extRules=el('div','externalRules')
+ extRules.hidden=true
+ instructionsCard.append(extRules)
+
+ const episodicGroup=projectSection('memory','history','项目记忆','Project memory')
+ const episodicHint=episodicGroup.querySelector('.sectionHint')
+ const episodicBody=el('div','episodicPanel')
+ episodicGroup.append(episodicBody)
  let episodicKey='',episodicDir=''
  function renderEpisodic(state){
    if(!state)return
    const dir=state.root,ov=state.memoryOverview?.episodic||{total:0,recent:[]}
-   const key=JSON.stringify([dir,ov.total,ov.recent?.[0]?.id,ov.recent?.[0]?.at,root.lang])
+   const key=JSON.stringify([dir,ov.total,ov.recent?.map(e=>[e.id,e.version,e.at]),root.lang])
    if(episodicKey===key)return
    if(episodicDir!==dir)episodicGroup.open=false
    episodicKey=key
    episodicDir=dir
-   episodicSummary.replaceChildren(icon('history',14),el('span','',en()?`Automatic memory & delivery index (${ov.total})`:`自动记忆与交付索引（${ov.total} 条 · 0 常驻占用）`))
+   episodicHint.textContent=ov.total
+     ?(en()?`${ov.total} entries`:`${ov.total} 条 · 交付与决策`)
+     :(en()?'No entries':'暂无记录')
+   episodicGroup.firstElementChild.title=en()
+     ?'Verified deliveries and confirmed decisions. Search also includes project knowledge.'
+     :'已验证的交付与已确认决策。搜索还会显示项目知识。'
    episodicBody.replaceChildren()
    const toolbar=el('div','episodicToolbar')
+   const searchWrap=el('div','episodicSearchWrap')
    const searchInput=el('input')
    searchInput.type='search'
-   searchInput.placeholder=en()?'Search tasks, decisions, files…':'搜索历史任务、已确认决策或涉及文件…'
-   const clearBtn=el('button','fgGhostBtn',en()?'Clear all':'清空索引')
+   searchInput.placeholder=en()?'Search deliveries, decisions or knowledge…':'搜索交付、决策、知识或文件…'
+   searchWrap.append(icon('searchLog',14),searchInput)
+   const clearBtn=el('button','episodicClearBtn',en()?'Clear all':'清空')
    clearBtn.type='button'
-   clearBtn.disabled=!ov.total
+   clearBtn.hidden=!ov.total
    clearBtn.onclick=async()=>{
-     if(!confirm(en()?'Clear all automatic episodic memories for this project?':'清空本项目的自动记忆与交付索引？（不影响代码和 FUGUE.md）'))return
-     try{await api('memory',{root:dir,op:'clear-episodic'});await sync();report('已清空自动记忆索引')}catch(e){report(e)}
+     if(!confirm(en()?'Clear all deliveries and decisions from memory?':'清空交付记忆和已确认的项目决策？项目知识、代码与项目说明会保留。'))return
+     try{await api('memory',{root:dir,op:'clear-episodic'});await sync();report('已清空项目记忆')}catch(e){report(e)}
    }
-   toolbar.append(searchInput,clearBtn)
+   toolbar.append(searchWrap,clearBtn)
    const listBox=el('div','episodicList')
-   const kindLabel={task:'任务交付',decision:'确认决策',compaction:'对话压缩'}
-   const drawItems=items=>{
+   const kindLabel=en()?{task:'Task',decision:'Decision',constraint:'Constraint'}:{task:'任务',decision:'决策',constraint:'约束'}
+   const drawItems=(items,searching=false)=>{
      listBox.replaceChildren()
      if(!items.length){
-       listBox.append(el('small','',en()?'No automatic memory entries yet.':'暂无自动记忆，任务完成或决策确认后会自动沉淀于此。'))
+       const empty=el('div','episodicEmptyState')
+       empty.append(
+         el('span','',searching?(en()?'No matching memories':'未找到匹配的记忆'):(en()?'No project memories yet':'暂无项目记忆')),
+         el('small','',searching?(en()?'Try a different keyword or file path':'尝试更换关键词或文件名'):(en()?'Verified deliveries and confirmed decisions will be collected here automatically.':'验证通过的交付与已确认的决策会自动沉淀到这里'))
+       )
+       listBox.append(empty)
        return
      }
      for(const item of items){
@@ -975,127 +989,195 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        const body=el('div','episodicRowBody')
        const head=el('div','episodicRowHead')
        head.append(el('span','episodicKind',kindLabel[item.kind]||item.kind),el('strong','',item.title||''))
-       if(item.at)head.append(el('small','',new Date(item.at).toLocaleDateString()))
+       const metaBits=[]
+       const manual=item.origin==='knowledge'
+       if(item.kind==='decision'||manual){
+         const source=manual?(en()?'Project knowledge':'项目知识'):
+           item.origin==='overview'?(en()?'Overview':'总览'):(en()?'Main agent':'主 Agent')
+         const at=item.position?(en()?' · Turn ':' · 第 ')+item.position+(en()?'':' 轮'):''
+         metaBits.push(source+at)
+       }
+       if(item.at)metaBits.push(new Date(item.at).toLocaleDateString())
+       if(item.version)metaBits.push((item.kind==='task'?'':'v')+String(item.version).slice(0,10))
+       if(metaBits.length){
+         const via=el('small','episodicMeta',metaBits.join(' · '))
+         via.title=item.source||metaBits[0]
+         head.append(via)
+       }
        body.append(head)
        const snippet=(item.decisions?.length?item.decisions.join('；'):item.summary||'').slice(0,180)
-       if(snippet)body.append(el('div','episodicSummary',snippet))
-       if(item.files?.length)body.append(el('small','',item.files.slice(0,4).join(' · ')))
-       const del=iconButton('trash',en()?'Delete entry':'删除此条记忆',async()=>{
-         try{await api('memory',{root:dir,op:'delete-episodic',id:item.id});await sync()}catch(e){report(e)}
-       })
-       row.append(body,del)
+       if(snippet&&snippet!==item.title)body.append(el('div','episodicSummary',snippet))
+       if(item.warning)body.append(el('small','episodicWarning',item.warning))
+       if(item.files?.length)body.append(el('small','episodicFiles',item.files.slice(0,4).join(' · ')))
+       row.append(body)
+       if(!manual){
+         const actions=el('div','episodicRowActions')
+         const decision=item.kind==='decision'
+         if(decision){
+           const edit=iconButton('edit',en()?'Correct decision':'更正决策',()=>{
+             const input=el('input','episodicEditor')
+             input.maxLength=600
+             input.value=item.summary
+             input.setAttribute('aria-label',en()?'New decision':'更正决策')
+             const cancel=el('button','fgGhostBtn',en()?'Cancel':'取消')
+             const save=el('button','fgGhostBtn',en()?'Save':'保存')
+             cancel.type=save.type='button'
+             const close=()=>{form.remove();edit.disabled=false}
+             cancel.onclick=close
+             save.onclick=async()=>{
+               if(!input.value.trim()||input.value.trim()===item.summary)return close()
+               save.disabled=true
+               try{
+                 await api('memory',{root:dir,op:'revise-decision',id:item.id,version:item.version,text:input.value})
+                 await sync()
+               }catch(e){save.disabled=false;report(e)}
+             }
+             input.onkeydown=e=>{
+               if(e.isComposing)return
+               if(e.key==='Enter'){e.preventDefault();save.click()}
+               if(e.key==='Escape'){e.stopPropagation();close()}
+             }
+             const form=el('div','episodicEdit')
+             form.append(input,cancel,save)
+             body.append(form)
+             edit.disabled=true
+             input.focus()
+           })
+           actions.append(edit)
+         }
+         actions.append(iconButton('trash',decision?(en()?'Revoke decision':'撤销决策'):(en()?'Delete entry':'删除此条记忆'),async()=>{
+           try{await api('memory',{root:dir,op:'delete-episodic',id:item.id,version:item.version});await sync()}catch(e){report(e)}
+         }))
+         row.append(actions)
+       }
        listBox.append(row)
      }
    }
-   drawItems(ov.recent||[])
+   drawItems(ov.recent||[],false)
    let searchTimer
    searchInput.oninput=()=>{
      clearTimeout(searchTimer)
      searchTimer=setTimeout(async()=>{
+       const query=searchInput.value.trim()
+       if(!query)return drawItems(ov.recent||[],false)
        try{
-         const res=await api('memory',{root:dir,op:'search',query:searchInput.value.trim(),limit:20})
-         if(current()?.root===dir)drawItems(res.items||[])
+         const res=await api('memory',{root:dir,op:'search',query,limit:20})
+         if(searchInput.isConnected&&current()?.root===dir&&searchInput.value.trim()===query)drawItems(res.items||[],true)
        }catch(e){report(e)}
      },180)
    }
    episodicBody.append(toolbar,listBox)
  }
- let notesKey,notesDir
- function renderMemory(state){
-   if(!state)return
-   const dir=state.root,notes=state.localNotes||[]
-   const key=JSON.stringify([dir,notes,root.lang])
-   if(notesKey===key)return
-   if(notesDir!==dir)memoryGroup.open=false
-   notesKey=key
-   notesDir=dir
-   memoryGroup.hidden=!notes.length
-   memoryLabel.replaceChildren(icon('down',14),el('span','',en()?`${notes.length} notes to review`:`${notes.length} 条记忆待整理`),el('small','',en()?'Review':'查看'))
-   memoryHost.replaceChildren()
-   if(notes.length){
-     const migrateRow=el('div','memStorageBar')
-     const migrateMeta=el('small','',en()?'Merge legacy local notes into Project Instructions':'可将旧版待整理记忆一键并入项目说明，避免多处维护')
-     const migrateBtn=el('button','fgSecondaryCta',en()?'Migrate all':'全部迁入项目说明')
-     migrateBtn.type='button'
-     migrateBtn.onclick=async()=>{
-       if(projNoteCtrl?.dirty?.())return report('请先保存或取消对项目说明的编辑。')
-       migrateBtn.disabled=true
-       try{
-         const res=await api('memory',{root:dir,op:'migrate-legacy'})
-         await sync()
-         report(`已迁入 ${res.migrated||0} 条记忆`+(res.remaining?`，${res.remaining} 条存在冲突需手动处理`:''))
-       }catch(e){report(e)}finally{migrateBtn.disabled=false}
-     }
-     migrateRow.append(migrateMeta,migrateBtn)
-     memoryHost.append(migrateRow)
-   }
-   for(const note of notes){
-     const row=el('div','localNote')
-     const copy=el('div','localNoteText',note.text)
-     if(note.match)copy.append(el('small',note.match,note.match==='same'?
-       (en()?'Already in FUGUE.md':'项目说明已包含'):(en()?'May conflict with FUGUE.md':'可能冲突，优先使用项目说明')))
-     const actions=el('div','localNoteActions')
-     const apply=async(action,value)=>{
-       if(current()?.root!==dir)throw Error('项目已切换，请重新选择。')
-       if(action==='promote'&&projNoteCtrl.dirty())throw Error('请先保存或取消对项目说明的编辑。')
-       await api('discussion',{op:'memory',action,root:dir,decision:note.id,before:note.text,text:value})
-       await sync()
-       report(action==='promote'?'已记入 FUGUE.md':'已更新本地记忆')
-     }
-     const button=(glyph,label,handler)=>iconButton(glyph,label,()=>Promise.resolve().then(handler).catch(report))
-     if(!note.match)actions.append(button('external',en()?'Move to FUGUE.md':'记入 FUGUE.md',()=>apply('promote')))
-     actions.append(button('edit',en()?'Edit':'编辑本地记忆',()=>{
-       const input=el('textarea','plainNoteArea')
-       input.maxLength=600
-       input.rows=2
-       input.value=note.text
-       const save=button('check',en()?'Save':'保存记忆',async()=>{
-         if(input.value.trim()!==note.text)await apply('edit',input.value)
-         else row.replaceChildren(copy,actions)
-       })
-       const cancel=button('close',en()?'Cancel':'取消编辑',()=>row.replaceChildren(copy,actions))
-       row.replaceChildren(input,save,cancel)
-       input.focus()
-     }),button('trash',en()?'Remove':'删除本地记忆',()=>{
-       if(confirm(en()?'Remove this local memory?':'删除这条本地记忆？历史消息和 FUGUE.md 会保留。'))return apply('remove')
-     }))
-     row.append(copy,actions)
-     memoryHost.append(row)
-   }
- }
- let projNoteCtrl=null, projNoteKey=''
  function renderProjConv(state){
    renderEpisodic(state)
-   const pc=state?.projectConventions||{text:'',charBudget:4000,file:'FUGUE.md',storage:'repo'}
+   const pc=state?.projectConventions||{text:'',charBudget:4000,file:'本地项目说明',storage:'local'}
    const storageMode=pc.storage==='local'?'local':'repo'
    const nextText=typeof pc.text==='string'?pc.text:(pc.items||[]).map(x=>x.text).join('\n')
    const budget=pc.charBudget||4000
-   const used=nextText.length
-   const ruleBudget=state?.ruleBudget
+   const updateHint=(len,max=budget)=>{
+     const label=storageMode==='local'?(en()?'Local':'仅本机'):'FUGUE.md'
+     projConvHint.textContent=`${label} · ${len.toLocaleString()} / ${max.toLocaleString()}`
+   }
+   updateHint(nextText.length,budget)
+   const ruleBudget=state?.memoryOverview?.ruleBudget
+   const usedTotal=ruleBudget?.usedChars||0
+   const maxTotal=ruleBudget?.totalBudget||4800
+   const warnBudget=!!(pc.truncated||ruleBudget?.anyTruncated||usedTotal/maxTotal>=0.9)
    storageBar.replaceChildren()
-   const stMeta=el('div','memStorageMeta')
-   stMeta.append(el('strong','',en()?'Storage mode':'存储方式'),el('small','',storageMode==='local'?(en()?'Local only (.agent-runs/project-instructions.md, git-clean)':'仅本机保存（不污染 Git 仓库，适合团队/开源项目）'):(en()?'Repository FUGUE.md (shared with team)':'同步仓库 FUGUE.md（可随 Git 共享）')))
+   const leftGroup=el('div','l1StorageGroup')
    const stControls=el('div','fgSegRow')
-   const repoBtn=el('button','fgSegBtn'+(storageMode==='repo'?' active':''),en()?'FUGUE.md':'同步仓库 FUGUE.md')
-   const localBtn=el('button','fgSegBtn'+(storageMode==='local'?' active':''),en()?'Local only':'仅本机保存')
+   const localBtn=el('button','fgSegBtn'+(storageMode==='local'?' active':''),en()?'Local':'仅本机')
+   const repoBtn=el('button','fgSegBtn'+(storageMode==='repo'?' active':''),'FUGUE.md')
    repoBtn.type=localBtn.type='button'
+   repoBtn.title=en()?'Shared via repository FUGUE.md':'同步至仓库 FUGUE.md（随 Git 共享）'
+   localBtn.title=en()?'Local only (.agent-runs/project-instructions.md)':'仅本机保存（不进入 Git）'
    const switchStorage=async target=>{
      if(target===storageMode||!state?.root)return
      if(projNoteCtrl?.dirty?.())return report('请先保存或取消对项目说明的编辑。')
      repoBtn.disabled=localBtn.disabled=true
      try{
-       await api('memory',{root:state.root,op:'storage',mode:target,migrate:true})
+       const root=state.root
+       const view=await api('memory',{root,op:'storage-preview',mode:target})
+       const dialog=el('dialog','storagePreview')
+       const head=el('div','storagePreviewHead')
+       head.append(
+         el('h3','',target==='repo'?(en()?'Switch to FUGUE.md':'切换至 FUGUE.md'):(en()?'Switch to local':'切换至仅本机')),
+         el('p','storagePreviewSub',en()?'Existing content stays intact. Select lines to append.':'保留目标原有内容，勾选需合并的行。')
+       )
+       const body=el('div','storagePreviewBody')
+       if(view.target){
+         body.append(
+           el('div','storagePreviewLabel',en()?'Current target':'目标现有内容'),
+           el('pre','storagePreviewCode',view.target)
+         )
+       }
+       if(view.overLimit){
+         body.append(el('div','ctxAlert warn storagePreviewAlert',en()?'Merging all exceeds 4,000 chars. Select only what you need.':'全选超出 4,000 字上限，请按需勾选。'))
+       }
+       let inputs=[]
+       if(view.changes.length){
+         body.append(el('div','storagePreviewLabel',en()?'Lines to append':'可选合并项'))
+         const list=el('div','storagePreviewList')
+         inputs=view.changes.map(line=>{
+           const conflict=view.conflicts.includes(line)
+           const row=el('label','storagePreviewRow'+(conflict?' isConflict':''))
+           const box=el('input')
+           box.type='checkbox'
+           box.disabled=conflict
+           row.append(box,el('span','storagePreviewText',line))
+           if(conflict)row.append(el('span','storagePreviewConflict',en()?'Conflict':'冲突'))
+           list.append(row)
+           return box
+         })
+         body.append(list)
+       }else{
+         body.append(el('div','storagePreviewEmpty',en()?'No new lines to merge.':'无新增内容需要合并。'))
+       }
+       const foot=el('div','storagePreviewFoot')
+       const cancel=el('button','plainNoteCancel',en()?'Cancel':'取消')
+       const ok=el('button','plainNoteSave',en()?'Switch':'确认切换')
+       cancel.type=ok.type='button'
+       foot.append(cancel,ok)
+       dialog.append(head,body,foot)
+       document.body.append(dialog)
+       ok.onclick=()=>dialog.close('ok')
+       cancel.onclick=()=>dialog.close()
+       dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
+       const choice=await new Promise(resolve=>{
+         dialog.onclose=()=>resolve(dialog.returnValue)
+         dialog.showModal()
+       }).finally(()=>dialog.remove())
+       if(choice!=='ok'||root!==state.root)return
+       const selected=view.changes.filter((_,i)=>inputs[i]?.checked)
+       await api('memory',{root,op:'storage',mode:target,signature:view.signature,selected})
        await sync()
-       report(target==='local'?'已切换为仅本机保存项目说明（不会污染 Git）':'已切换为同步仓库 FUGUE.md')
+       report(target==='local'?'已切换至仅本机保存':'已切换至 FUGUE.md')
      }catch(e){report(e)}finally{repoBtn.disabled=localBtn.disabled=false}
    }
    repoBtn.onclick=()=>switchStorage('repo')
    localBtn.onclick=()=>switchStorage('local')
-   const budgetPill=el('span','memBudgetPill'+(pc.truncated||ruleBudget?.anyTruncated?' warn':''),`${used}/${budget} 字`+(ruleBudget?.anyTruncated?' · 有截断':''))
-   stControls.append(repoBtn,localBtn,budgetPill)
-   storageBar.append(stMeta,stControls)
+   stControls.append(localBtn,repoBtn)
+   const pathHint=el('span','l1PathHint',storageMode==='local'
+     ?(en()?'.agent-runs/project-instructions.md · git-clean':'.agent-runs/project-instructions.md · 不入 Git')
+     :(en()?'Shared via Git repository':'随 Git 仓库共享'))
+   leftGroup.append(stControls,pathHint)
 
-   const external=(state?.projectRules||[]).filter(f=>f.name!=='FUGUE.md'&&f.name!=='本地项目说明').map(f=>f.name)
+   const stMeta=el('div','memStorageMeta')
+   const meter=el('span','memRing'+(warnBudget?' warn':''))
+   meter.style.setProperty('--fill',Math.min(100,usedTotal/maxTotal*100)+'%')
+   meter.setAttribute('role','meter')
+   meter.setAttribute('aria-valuemin','0')
+   meter.setAttribute('aria-valuemax',String(maxTotal))
+   meter.setAttribute('aria-valuenow',String(Math.min(usedTotal,maxTotal)))
+   meter.title=(en()?'Shared across personal & project rules · ':'个人说明与项目说明共享常驻预算 · ')+`${usedTotal.toLocaleString()} / ${maxTotal.toLocaleString()}`+(en()?' chars':' 字')
+   meter.setAttribute('aria-label',meter.title)
+   stMeta.title=meter.title
+   stMeta.append(meter,el('span','memBudgetVal'+(warnBudget?' warn':''),
+     (en()?'Total ':'常驻总预算 ')+usedTotal.toLocaleString()+' / '+maxTotal.toLocaleString()+(ruleBudget?.anyTruncated?(en()?' · trimmed':' · 已截断'):'')))
+   if(pc.truncated)stMeta.append(el('span','memBudgetPill warn',en()?'Over limit':'超限'))
+   storageBar.append(leftGroup,stMeta)
+
+   const external=(state?.projectRules||[]).filter(f=>(storageMode==='local'||f.name!=='FUGUE.md')&&f.name!=='本地项目说明').map(f=>f.name)
    const structuralKey=JSON.stringify([state?.root,state?.listed,storageMode,external,root.lang,pc.truncated])
    if(!projNoteCtrl||projNoteKey!==structuralKey){
      if(notesRoot&&projNoteCtrl){
@@ -1104,9 +1186,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        else projectDrafts.delete(notesRoot)
      }
      if(notesRoot!==state?.root){
-       planningAccess.open=false
+       planningAccess.open=checksBox.open=false
        pool.open=false
-       for(const panel of [models,run,manage])panel.open=false
+       for(const panel of [episodicGroup,models,run,manage])panel.open=false
        projConvGroup.open=true
        ruleList.replaceChildren()
      }
@@ -1115,11 +1197,13 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      projNoteCtrl=buildPlainNoteCard(projConvHost,{
        textValue:nextText,
        maxLen:pc.charBudget||4000,
-       placeholder:'例如，遵循项目代码风格，改完后运行单元测试',
-       placeholderEn:'For example: "Follow existing code style", "Keep config backward compatible", "Run tests after edits"',
-       helper:pc.truncated?'文件超过 4000 字，仅预览。请在文件编辑器中修改。':storageMode==='local'?'仅保存在本机 .agent-runs/project-instructions.md，不会进入 Git。':'保存至 FUGUE.md，供项目内的 Agent 共享。',
-       helperEn:storageMode==='local'?'Saved locally in .agent-runs/project-instructions.md':'Saved in FUGUE.md',
+       placeholder:'例如：遵循现有代码风格，修改后运行单元测试',
+       placeholderEn:'e.g. Follow existing code style, run unit tests after edits',
+       helper:pc.truncated?'超出 4,000 字上限，请在编辑器中修改':'',
+       helperEn:pc.truncated?'Over 4,000 chars — edit directly in your editor':'',
        disabled:!state?.listed||pc.truncated,
+       hideSummaryCount:true,
+       onCountChange:updateHint,
        onSave:async (val,before)=>{
          const rootDir=state.root
          if(rootDir!==current()?.root)throw Error('项目已切换，请重新打开项目说明')
@@ -1134,32 +1218,27 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        field.oninput()
      }
      extRules.replaceChildren()
-     for(const rule of state?.projectRules||[])if(rule.name!=='FUGUE.md'){
+     for(const rule of state?.projectRules||[])if((storageMode==='local'||rule.name!=='FUGUE.md')&&!rule.local){
        const details=el('details','rulesExtDetails')
-       details.append(el('summary','',rule.name),el('pre','',rule.preview||''))
+       const summary=el('summary','')
+       summary.append(el('span','',rule.name))
+       if(storageMode==='local'&&rule.name==='FUGUE.md'){
+         summary.append(el('span','rulesExtTag',en()?'Read-only':'只读'))
+       }
+       details.append(summary,el('pre','',rule.preview||''))
        extRules.append(details)
      }
-     projConvGroup.append(extRules)
+     extRules.hidden=!extRules.childElementCount
    }else{
      projNoteCtrl.syncValue(nextText)
    }
  }
- function projectSection(id,glyph,zh,english){
-   const box=fold(project,zh,english)
-   box.dataset.section=id
-   const head=box.firstElementChild
-   head.firstElementChild.replaceWith(icon(glyph,16))
-   head.lastElementChild.before(el('small','sectionHint'))
-   return box
- }
- const models=projectSection('models','model','模型与调度','Models & routing')
+ const models=projectSection('models','lock','账号与授权','Accounts & access')
  function action(id,zh,english){
    const b=text('button',zh,english)
    b.id=id
    return b
  }
- const projectPlanner=action('projectPlanner','选择模型','Choose model')
- row(models,'主 Agent','Main agent',projectPlanner,'可查阅当前项目源码、直接回答，或为自己和其他模型安排任务。','Can inspect the current project, answer questions, and assign tasks to itself or other models.')
  const linkMode=select('accountInheritance',[['follow','优先主 Agent 账号','Prefer main agent account'],['locked','锁定主 Agent 账号','Lock main agent account'],['pool','项目授权池','Project pool']])
  row(models,'账号与接力范围','Account & relay scope',linkMode,'优先模式允许限额时换号。锁定后本项目不自动换号，手动指定的分工仍有效。','Preferred accounts can relay on quota limits. Locking disables automatic account switches for this project. Explicit assignments remain valid.')
  linkMode.onchange=async()=>{
@@ -1171,25 +1250,11 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      await sync()
    }catch(e){report(e);refresh()}
  }
- const projectStrategy=select('projectStrategy',[['balanced','均衡','Balanced'],['economy','节省额度','Economy'],['quality','优先质量','Quality first'],['speed','优先速度','Speed first']])
- row(models,'调度策略','Routing strategy',projectStrategy,'控制本项目自动分工与多步规划时的成本、质量与速度倾向。','Balances cost, quality and speed for this project.')
- projectStrategy.onchange=async()=>{
-   const st=current()
-   if(!st?.root)return
-   projectStrategy.disabled=true
-   try{
-     await api('dispatch-mode',{root:st.root,mode:projectStrategy.value})
-     await sync()
-     updateSend()
-   }catch(e){report(e);refresh()}
-   finally{projectStrategy.disabled=false}
- }
  const projectAutoExecute=el('button','prefsSwitch')
  projectAutoExecute.id='projectAutoExecute'
  projectAutoExecute.type='button'
  projectAutoExecute.setAttribute('role','switch')
  projectAutoExecute.setAttribute('aria-checked','false')
- row(models,'自主执行','Auto-execute',projectAutoExecute,'开启后，明确要求执行时可跳过方案确认卡片，在隔离工作区直接开工（合并前仍需你确认）。','Skip the plan confirmation card on explicit execution requests; merging still requires approval.')
  projectAutoExecute.onclick=async()=>{
    projectAutoExecute.disabled=true
    try{await toggleAutoExecute()}
@@ -1224,7 +1289,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      tick.type='checkbox'
      tick.checked=enabled.has(id)
      tick.disabled=id===owner||id===linked
-     const name=state.profiles?.[id]?.label||agentLabel(id)
+     const name=accountLabel(id)
      tick.setAttribute('aria-label',name)
      line.append(mark(byProtocol(id)),el('span','memberName',name))
      line.title=name
@@ -1246,14 +1311,12 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      }
    }
  }
- const strategy=select('settingsStrategy',[['balanced','均衡','Balanced'],['economy','节省额度','Economy'],['quality','优先质量','Quality first'],['speed','优先速度','Speed first']])
- const strategyRow=row(globalStrategyGroup,'默认调度策略','Default routing',strategy,'默认策略对所有项目生效，可在项目设置中单独覆盖。','Default for all projects. Override per project in Project settings.')
  const expiringSwitch=el('button','prefsSwitch')
  expiringSwitch.id='routing-expiring'
  expiringSwitch.type='button'
  expiringSwitch.setAttribute('role','switch')
  expiringSwitch.setAttribute('aria-checked','true')
- row(globalStrategyGroup,'优先消耗临期 5h 额度','Use expiring 5h quota first',expiringSwitch,'自动调度与接力时，优先消耗即将重置的 5 小时窗口额度，减少额度浪费。','Prioritize soon-resetting 5-hour quota windows during auto scheduling and relay.')
+ row(globalStrategyGroup,'优先消耗临期 5h 额度','Use expiring 5h quota first',expiringSwitch,'在已授权的同模型账号中，优先使用即将重置的 5 小时窗口额度。','Prefer authorized accounts with a 5-hour quota window that resets soon for the same model.')
  expiringSwitch.onclick=()=>savePreferences({expiring:expiringSwitch.getAttribute('aria-checked')!=='true'})
  async function savePreferences(patch){
    members.inert=globalAdvanced.inert=list.inert=learning.inert=true
@@ -1269,7 +1332,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  }
  const learningToggles={}
  for(const [key,zh,english] of [
-   ['choices','学习手动编排习惯','Learn from manual routing'],
+   ['choices','学习选模习惯','Learn from model choices'],
    ['history','参考历史表现','Use past performance'],
    ['projectFirst','优先参考当前项目','Prioritize this project'],
  ]){
@@ -1293,7 +1356,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    const language=Number(en()),name=map=>map?.[language]||''
    learnedCount.textContent=!prefs.choices?(en()?'Paused':'已暂停'):(en()?rules.length+' patterns':rules.length+' 条习惯')
    learningStats.hidden=!prefs.choices
-   const stats=[en()?examples+' manual tasks in this project':'本项目手动编排 '+examples+' 次']
+   const stats=[en()?examples+' direct model tasks in this project':'本项目指定模型 '+examples+' 次']
    if(used)stats.push(en()?'Used in '+used+' tasks, '+delivered+' delivered, '+clean+' without rework':
      '参考习惯 '+used+' 次，交付 '+delivered+' 次，未返工 '+clean+' 次')
    else if(!rules.length)stats.push(en()?'Patterns appear after 3 consistent deliveries':'同类选择成功交付 3 次后开始参考')
@@ -1354,8 +1417,8 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  row(globalAdvanced,'调度偏好','Routing preferences',reset,'包括账号优先级和偏好模型，不改变接力权限。','Includes account and model preferences. Relay permissions are unchanged.')
  reset.onclick=()=>savePreferences({reset:true})
  const reserve=select('settingsReserve',[['0','不预留','None'],['5','5%','5%'],['10','10%','10%'],['20','20%','20%']])
- row(globalStrategyGroup,'预留额度','Quota reserve',reserve,'全局生效。自动调度会跳过额度未知或达到预留线的账号。','Global. Auto scheduling skips accounts with unknown quota or at the reserve threshold.')
- const policy=select('settingsPolicy',[['complex','仅复杂任务','Complex tasks only'],['manual','仅手动指定','Manual only'],['never','禁止使用','Never'],['allow','允许自动选择','Allow automatic selection']])
+ row(globalStrategyGroup,'预留额度','Quota reserve',reserve,'全局生效。自动规划会跳过额度未知或达到预留线的账号。','Global. Auto-planning skips accounts with unknown quota or at the reserve threshold.')
+ const policy=select('settingsPolicy',[['manual','仅手动指定','Manual only'],['never','禁止使用','Never'],['allow','允许自动选择','Allow automatic selection']])
  row(globalStrategyGroup,'高消耗模型','High-cost models',policy,'全局生效，控制高消耗旗舰模型的使用底线。','Global guardrail for high-cost flagship models.')
  const failover=select('settingsFailover',[
    ['pool-wait','授权接力，耗尽后等待','Switch, then wait'],['auto','仅授权接力','Switch only'],
@@ -1408,14 +1471,13 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  row(globalContextGroup,'并行上限','DAG parallel limit',concurrency,'全局默认。不同范围的独立任务可并行。','Global default. Independent tasks can run in parallel.')
  const compactThreshold=select('settingsCompactThreshold',[['0','跟随 CLI 默认','CLI default'],['60','60% 时自动压缩','Auto-compact at 60%'],['75','75% 时自动压缩','Auto-compact at 75%'],['85','85% 时自动压缩','Auto-compact at 85%']])
  row(globalContextGroup,'自动压缩阈值','Auto-compact threshold',compactThreshold,'全局生效。Codex / Claude 走原生阈值，Antigravity 调用原生压缩，其余支持计量的 CLI 轮后自动交接压缩。','Global. Native on Codex/Claude/Antigravity; automatic handoff compaction on other metered CLIs.')
- const maxSubtasks=select('settingsMaxSubtasks',[['0','关闭动态委派 (0)','Disabled (0)'],['2','最多 2 个子任务','Up to 2 subtasks'],['4','最多 4 个子任务','Up to 4 subtasks'],['8','最多 8 个子任务','Up to 8 subtasks']])
- row(globalAdvanced,'动态委派上限','Dynamic subtask limit',maxSubtasks,'每个目标执行中可追加的子任务数。0 表示关闭，不影响已确认的初始分工。仍受调用次数、并发和额度限制。','Extra tasks per goal during execution. Zero disables dynamic delegation. Call, quota and concurrency limits still apply.')
+ const maxSubtasks=select('settingsMaxSubtasks',[['0','仅主 Agent','Lead only'],['2','最多 2 个子任务','Up to 2 subtasks'],['4','最多 4 个子任务','Up to 4 subtasks'],['8','最多 8 个子任务','Up to 8 subtasks']])
+ row(globalAdvanced,'自主委派上限','Delegation limit',maxSubtasks,'初始委派和执行中追加的子任务共用上限。设为 0 时由主 Agent 自己完成，手动分工单独保留。','Initial and additional delegations share this limit. Zero keeps work with the lead. Manual assignments are preserved.')
  const subtaskTokens=select('settingsSubtaskTokens',[['0','不设 Token 阈值','No token cap'],['50000','50k Tokens','50k tokens'],['150000','150k Tokens','150k tokens'],['300000','300k Tokens','300k tokens']])
  row(globalAdvanced,'子任务 Token 阈值','Subtask token cap',subtaskTokens,'超过已上报消耗阈值时暂停继续委派新子任务。','Pauses further subtask dispatch once reported tokens reach this cap.')
- for(const field of [strategy,reserve,policy,concurrency,compactThreshold,maxSubtasks,subtaskTokens])field.onchange=async()=>{
+ for(const field of [reserve,policy,concurrency,compactThreshold,maxSubtasks,subtaskTokens])field.onchange=async()=>{
    try{
-     if(field===strategy)await api('dispatch-mode',{mode:field.value})
-     else if(field===reserve)await api('planning-policy',{reserve:Number(field.value)})
+     if(field===reserve)await api('planning-policy',{reserve:Number(field.value)})
      else if(field===policy)await api('planning-policy',{expensive:field.value})
      else if(field===compactThreshold)await api('planning-policy',{compactThreshold:Number(field.value)})
      else if(field===maxSubtasks)await api('planning-policy',{maxSubtasks:Number(field.value)})
@@ -1426,10 +1488,15 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    }catch(e){report(e);refresh()}
  }
  const run=projectSection('execution','shield','权限与执行','Permissions & execution')
- const checksBox=group(run,'原生检查命令','Native project checks')
+ row(run,'规划后自动开始','Auto-start after planning',projectAutoExecute,'仅限符合条件的隔离任务，合并仍需确认。','Eligible isolated tasks only. Merges still require approval.')
+ const checksBox=el('details','planningAccess projectChecks')
+ const checksHead=el('summary'),checksCount=el('small','checkCount')
+ checksHead.append(text('span','检查命令','Check commands'),checksCount,icon('right',14))
+ checksBox.append(checksHead)
+ run.append(checksBox)
  const checksWrap=el('div','projectChecksPanel')
  checksBox.append(checksWrap)
- let checksRoot='', checksLoading=false
+ let checksRoot='', checksLoading=''
  function renderProjectChecks(data){
    checksWrap.replaceChildren()
    const isEn=en()
@@ -1437,16 +1504,14 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    const checks=Array.isArray(data?.checks)?data.checks:[]
    const suggestions=(Array.isArray(data?.suggestions)?data.suggestions:[])
      .filter(s=>!checks.some(c=>c.command===s.command))
-   const intro=el('div','projectChecksHint',readOnly
-     ?(isEn?'Check commands can only be edited on the local host. Remote devices may run approved checks.':'检查命令仅允许在本机修改，远程设备只能触发已批准检查。')
-     :(isEn?'Host-approved commands run directly in task worktrees with zero LLM tokens (also triggerable from mobile).':'由本机批准后，可在隔离工作区零 Token 一键复验（支持手机端触发）。'))
-   checksWrap.append(intro)
+   checksCount.textContent=String(checks.length)
+   const rootDir=current()?.root
    const saveList=async(nextChecks)=>{
-     const rootDir=current()?.root
-     if(!rootDir||readOnly)return
+     if(!rootDir||rootDir!==current()?.root||readOnly)return
      try{
        const saved=await api('project-checks',{root:rootDir,op:'save',checks:nextChecks})
-       renderProjectChecks(saved)
+       if(current()?.root===rootDir)renderProjectChecks(saved)
+       return true
      }catch(err){report(err)}
    }
    if(checks.length){
@@ -1457,11 +1522,16 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        sw.type='button'
        sw.setAttribute('role','switch')
        sw.setAttribute('aria-checked',String(item.enabled!==false))
+       sw.setAttribute('aria-label',item.name)
        sw.disabled=readOnly
        sw.onclick=()=>saveList(checks.map(c=>c.id===item.id?{...c,enabled:c.enabled===false}:c))
        const info=el('div','projectCheckInfo')
-       info.append(el('strong','',item.name),el('code','',item.command))
-       const del=el('button','plainNoteCancel',isEn?'Remove':'删除')
+       info.append(el('strong','',item.name))
+       if(item.name!==item.command)info.append(el('code','',item.command))
+       const del=el('button','textButton')
+       del.title=isEn?'Remove':'删除'
+       del.setAttribute('aria-label',del.title+' '+item.name)
+       del.append(icon('close',14))
        del.type='button'
        del.disabled=readOnly
        del.onclick=()=>saveList(checks.filter(c=>c.id!==item.id))
@@ -1469,40 +1539,60 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        list.append(line)
      }
      checksWrap.append(list)
-   }else{
-     checksWrap.append(el('div','projectChecksEmpty',isEn?'No approved checks yet.':'尚未批准任何检查命令。'))
    }
-   if(!readOnly&&suggestions.length){
-     const sugRow=el('div','projectChecksSuggest')
-     sugRow.append(el('small','',isEn?'Detected scripts (click to approve):':'检测到项目脚本（点击批准）：'))
-     for(const s of suggestions){
-       const addBtn=el('button','plainNoteCancel',`+ ${s.name} (${s.command})`)
-       addBtn.type='button'
-       addBtn.onclick=()=>saveList([...checks,{name:s.name,command:s.command,enabled:true}])
-       sugRow.append(addBtn)
+   if(readOnly){
+     if(!checks.length)checksWrap.append(el('small','',isEn?'No checks':'暂无检查命令'))
+     return
+   }
+   function editCheck(suggestion){
+     const dialog=el('dialog','checkEditor')
+     const form=el('form','projectChecksAdd')
+     const name=el('input'),command=el('input')
+     name.placeholder=isEn?'Name (optional)':'名称（选填）'
+     command.placeholder=isEn?'Command, e.g. npm test':'命令，如 npm test'
+     for(const input of [name,command])input.setAttribute('aria-label',input.placeholder)
+     name.value=suggestion?.name||''
+     command.value=suggestion?.command||''
+     command.required=true
+     const footer=el('div','checkButtons')
+     const cancel=el('button','textButton',isEn?'Cancel':'取消')
+     cancel.type='button'
+     cancel.onclick=()=>dialog.close()
+     const approve=el('button','plainNoteSave',isEn?'Approve & add':'批准添加')
+     footer.append(cancel,approve)
+     form.append(el('strong','',isEn?'Add check':'添加检查命令'),name,command,
+       el('small','',isEn?'Local and remote devices can run this command in an isolated worktree.':'批准后，可从本机或远程设备在隔离工作区运行此命令。'),footer)
+     form.onsubmit=async event=>{
+       event.preventDefault()
+       const cmd=command.value.trim()
+       if(!cmd||approve.disabled)return
+       approve.disabled=true
+       if(await saveList([...checks,{name:name.value.trim()||cmd,command:cmd,enabled:true}]))dialog.close()
+       approve.disabled=false
      }
-     checksWrap.append(sugRow)
+     dialog.append(form)
+     dialog.onclose=()=>dialog.remove()
+     checksWrap.append(dialog)
+     dialog.showModal()
    }
-   if(!readOnly){
-     const form=el('div','projectChecksAdd')
-     const nameIn=el('input'), cmdIn=el('input')
-     nameIn.placeholder=isEn?'Check name (e.g. Unit tests)':'名称（如：单元测试）'
-     cmdIn.placeholder=isEn?'Command (e.g. npm test)':'命令（如：npm test）'
-     const addBtn=el('button','plainNoteSave',isEn?'Approve & add':'批准添加')
-     addBtn.type='button'
-     addBtn.onclick=()=>{
-       const cmd=cmdIn.value.trim()
-       if(!cmd)return report(isEn?'Please enter a command':'请输入检查命令')
-       saveList([...checks,{name:nameIn.value.trim()||cmd,command:cmd,enabled:true}])
-     }
-     form.append(nameIn,cmdIn,addBtn)
-     checksWrap.append(form)
+   for(const s of suggestions){
+     const add=el('button','checkSuggestion')
+     add.append(el('span','',s.name),el('code','',s.command),icon('plus',15))
+     add.onclick=()=>editCheck(s)
+     checksWrap.append(add)
    }
+   const custom=el('button','checkSuggestion')
+   custom.append(icon('plus',15),el('span','',isEn?'Add custom check':'添加自定义命令'))
+   custom.onclick=()=>editCheck()
+   checksWrap.append(custom)
  }
  async function refreshProjectChecks(force=false){
    const rootDir=current()?.root
-   if(!rootDir||checksLoading||(!force&&checksRoot===rootDir))return
-   checksLoading=true
+   if(!rootDir||checksLoading===rootDir||(!force&&checksRoot===rootDir))return
+   checksLoading=rootDir
+   checksRoot=''
+   checksWrap.replaceChildren()
+   checksCount.textContent=''
    try{
      const data=await api('project-checks',{root:rootDir})
      if(current()?.root===rootDir){
@@ -1510,7 +1600,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        renderProjectChecks(data)
      }
    }catch{}
-   finally{checksLoading=false}
+   finally{if(checksLoading===rootDir)checksLoading=''}
  }
  const planningAccess=el('details','planningAccess')
  const accessTitle=el('summary')
@@ -1526,12 +1616,10 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    catch(error){report(error)}finally{defaultAccess.disabled=false;updatePermission()}
  }
  const access=select('agentPermission',[['inherit','跟随全局','Use global default'],...routineAccess])
- const help=el('small')
- row(run,'执行权限','Agent permissions',access).firstChild.append(help)
+ run.firstElementChild.after(row(run,'执行权限','Agent permissions',access))
  let pendingGrant=null
  const permTrigger=$('#permissionTrigger'), permMenu=$('#permissionMenu')
  const permMeta={
-   readonly:{icon:'eye',zh:'只读',en:'Read-only',descZh:'仅分析与排查，不修改任何文件',descEn:'Inspect and analyze without edits'},
    default:{icon:'lock',zh:'请求审查',en:'Request review',descZh:'在工作区内修改；敏感或越界操作前先询问',descEn:'Edit inside workspace; ask before sensitive actions'},
    auto:{icon:'shield',zh:'自动',en:'Auto',descZh:'自动决定常规命令与修改，高危操作仍受规则保护',descEn:'Auto-approve routine commands within project guardrails'},
    full:{icon:'shieldAlert',zh:'完全访问',en:'Full access',descZh:'可跨目录和联网，发送前需二次确认',descEn:'Disk and network access, confirm before sending'},
@@ -1558,7 +1646,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    defaultAccess.value=state?.defaultAccess||'default'
    const info=permMeta[mode]||permMeta.default
    const saved=permMeta[state?.permission]||permMeta.default
-   help.textContent=access.value==='inherit'?(en()?saved.en:saved.zh):(en()?saved.descEn:saved.descZh)
+   access.title=access.value==='inherit'?(en()?saved.en:saved.zh):(en()?saved.descEn:saved.descZh)
    access.dataset.mode=access.value
    $('#settingsToggle').toggleAttribute('data-pending-access',pendingGrant?.mode==='full')
    if(permTrigger){
@@ -1578,11 +1666,11 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      const tempMode=pendingGrant?.root===state?.root?pendingGrant.mode:null
      const activeAgent=getActiveAgent?.()||state?.routingOwner||state?.agents?.[0]
      const caps=state?.agentCapabilities?.[activeAgent]
-     const supported=new Set(caps?.permissions||['default','auto','readonly','full'])
+     const supported=new Set((caps?.permissions||['default','auto','full']).filter(k=>k!=='readonly'))
      permMenu.replaceChildren()
-     permMenu.append(el('div','permGroupLabel',en()?'Task permissions (low → high)':'本次任务权限（按风险递增）'))
-     const capNote=caps?`${activeAgent||'当前 CLI'} 实测支持：${(caps.permissions||['default','auto','readonly','full']).map(k=>permMeta[k]?.zh||k).join(' / ')}`:'各 CLI 沙箱能力以实际协议为准'
-     for(const key of ['readonly','default','auto','full']){
+     permMenu.append(el('div','permGroupLabel',en()?'Task permissions':'本次任务权限'))
+     const capNote=caps?`${activeAgent||'当前 CLI'} 实测支持：${[...supported].map(k=>permMeta[k]?.zh||k).join(' / ')}`:'各 CLI 沙箱能力以实际协议为准'
+     for(const key of ['default','auto','full']){
        const inherited=key===savedDefault
        if(!inherited&&!supported.has(key))continue
        const info=permMeta[key]
@@ -1592,23 +1680,35 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
        permMenu.append(permissionItem(key,title,en()?info.descEn:info.descZh,selected,()=>{
          permMenu.hidePopover()
          pendingGrant=inherited?null:{root:state.root,mode:key,agent:getActiveAgent?.(),revision:state.bindingRevision}
-         if(key==='readonly'&&getDirect?.())toggleDirect?.()
          updatePermission()
        },{icon:info.icon,badge,badgeInfo:inherited?capNote:'',tooltip:capNote}))
      }
-     permMenu.append(el('div','permDivider'))
-     const isDirect=!!getDirect?.()
-     const isoBtn=el('button','permOption permWsRow'+(isDirect?' directActive':''))
-     isoBtn.type='button'
-     isoBtn.disabled=!!state?.folder||tempMode==='readonly'
-     isoBtn.setAttribute('aria-pressed',String(isDirect))
-     const isoTop=el('div','permOptionHead')
-     isoTop.append(icon(isDirect?'unlock':'shield',15),el('strong','',en()?'Workspace':'工作区'),
-       el('span','permWsPill'+(isDirect?' warn':''),isDirect?(en()?'Direct write · once':'本次直写（点击恢复隔离）'):(en()?'Isolated copy':'隔离副本（点击切直写）')))
-     isoBtn.title=isDirect?'直接修改主目录，点击恢复隔离副本':'在独立 Worktree 副本中修改，不影响主分支'
-     isoBtn.append(isoTop)
-     isoBtn.onclick=()=>{permMenu.hidePopover();toggleDirect?.()}
-     if(!state?.folder)permMenu.append(isoBtn)
+     if(!state?.folder){
+       const section=el('div','permWorkspace')
+       const label=en()?'Workspace':'工作区'
+       section.append(el('div','permGroupLabel',label))
+       const choices=el('div','permWorkspaceChoices')
+       choices.setAttribute('role','group')
+       choices.setAttribute('aria-label',label)
+       const direct=!!getDirect?.()
+       for(const [write,name,glyph] of [
+         [false,en()?'Isolated copy':'隔离副本','copy'],
+         [true,en()?'Direct write':'本次直写','edit'],
+       ]){
+         const option=el('button')
+         option.type='button'
+         option.dataset.workspace=write?'direct':'isolated'
+         option.setAttribute('aria-pressed',String(direct===write))
+         option.append(icon(glyph,15),el('span','',name))
+         option.onclick=()=>{
+           permMenu.hidePopover()
+           setWorkspace(write)
+         }
+         choices.append(option)
+       }
+       section.append(choices,el('p','',en()?'Direct write edits project files for one task.':'直写仅本次生效，直接修改项目文件。'))
+       permMenu.append(section)
+     }
 
      const manageLink=el('button','permManageLink')
      manageLink.type='button'
@@ -1640,9 +1740,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      updatePermission()
      throw Error(en()?'Account changed. Confirm task permissions again.':'账号已变化，请重新选择本次任务权限。')
    }
-   if(pendingGrant.mode==='readonly'){
-     return {readOnly:true}
-   }
    if(['default','auto'].includes(pendingGrant.mode))return {taskPermission:pendingGrant.mode}
    return confirmAccess(project)?{fullAccess:true}:{}
  }
@@ -1665,9 +1762,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  planningAccess.ontoggle=()=>{if(planningAccess.open)loadRules().catch(report)}
  planningAccess.append(ruleList)
  run.append(planningAccess)
- const manage=projectSection('advanced','settings','高级设置','Advanced')
+ const manage=projectSection('advanced','settings','项目管理','Project management')
  const storage=select('planStorage',[['project','同步 PLAN.md','Sync PLAN.md'],['local','仅本地','Local only']])
- row(manage,'任务记录（PLAN.md 兼容）','Task records (PLAN.md)',storage,'仅本地时保存在 .agent-runs，保留原文件。切回同步将写入当前任务列表。','Local mode keeps the original file. Switching back writes the current task list.')
+ row(manage,'任务记录存储','Task records (PLAN.md)',storage,'仅本地时保存在 .agent-runs，保留原文件。切回同步将写入当前任务列表。','Local mode keeps the original file. Switching back writes the current task list.')
  storage.onchange=async()=>{
    const state=current()
    storage.disabled=true
@@ -1676,16 +1773,11 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      await sync()
    }catch(error){report(error);refresh()}finally{storage.disabled=false}
  }
- if (typeof openLegacyManager === 'function') {
-   const legacyBtn=action('openLegacyManager','打开清单','Open list')
-   row(manage,'旧版任务清单','Legacy task outline',legacyBtn,'查看已保存待办、已归档卡片或旧版大纲任务。','View saved backlog, archived cards, or legacy outline tasks.')
-   legacyBtn.onclick=()=>openLegacyManager()
- }
- const clearRecords=action('clearProjectRecords','清空记录','Clear history')
- row(manage,'任务清单与记录','Task list and history',clearRecords)
+ const clearRecords=action('clearProjectRecords','清空全部记录','Reset all history')
+ row(manage,'重置全部任务记录','Reset all task history',clearRecords,'彻底清空本项目的全部任务记录与草稿（不可撤销）。若只需清理已完成或旧任务，可在左侧项目菜单使用「清理旧任务」。','Permanently clear all task records and drafts. Use "Clean old tasks" in the project menu for selective cleanup.')
  clearRecords.onclick=async()=>{
    const target=current().root
-   if(!confirm('清空此项目的任务清单、草稿和执行记录？此操作无法撤销，项目源码将保留。'))return
+   if(!confirm('清空此项目的全部任务清单、草稿和执行记录？此操作无法撤销，项目源码将保留。'))return
    try{await resetProject(target)}catch(e){report(e)}
  }
  const envInfo=el('div','envInformation')
@@ -1701,13 +1793,8 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  async function toggleAutoExecute(next){
    const state=current()
    if(!state?.root)return false
-   const target=typeof next==='boolean'?next:!state.scheduling?.autoExecute
-   if(target&&!state.scheduling?.autoExecute){
-     const warning=en()
-       ? 'Enable automatic execution?\n\nFugue will skip the allocation confirmation step and immediately start running tasks using your authorized agent quotas in an isolated worktree. Merging changes into your branch still requires your approval.'
-       : '开启「自主执行」？\n\n明确要求执行时，主 Agent 可跳过方案确认，在隔离工作区自行完成或分配给已授权模型，消耗相应账号的额度。合并改动到项目分支前仍需你最终确认。'
-     if(!confirm(warning))return false
-   }
+   const currentlyOn=state.scheduling?.autoExecute!==false
+   const target=typeof next==='boolean'?next:!currentlyOn
    try{
      await api('planning-policy',{root:state.root,autoExecute:target})
      await sync()
@@ -1848,19 +1935,8 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    renderUserPrefs(state)
    renderModelStrengths(state)
    renderProjConv(state)
-   renderMemory(state)
    renderPool(state)
    storage.value=state?.localPlan?'local':'project'
-   strategyRow.hidden=false
-   strategy.value=state?.scheduling?.mode||'balanced'
-   const description={
-     balanced:['兼顾质量、速度与用量','Balance quality, speed and usage'],
-     quality:['优先保障复杂任务的交付质量','Prioritize reliable results for complex tasks'],
-     economy:['优先降低完成任务的实际用量','Reduce quota per successful task'],
-     speed:['优先缩短完成任务所需的时间','Prioritize faster delivery']
-   }
-   const hint=description[strategy.value]||description.balanced
-   strategyRow.querySelector('small').textContent=en()?hint[1]:hint[0]
    restorePreferenceFields(state)
    renderLearning(state)
    reserve.value=String(state?.scheduling?.reserve||0)
@@ -1871,17 +1947,9 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    relayScope.value=state?.scheduling?.relayScope||'exact'
    relayScope.disabled=!['auto','pool-wait'].includes(mode)
    linkMode.value=state?.scheduling?.lockAccount?'locked':state?.scheduling?.inheritAccount===false?'pool':'follow'
-   projectStrategy.value=state?.scheduling?.mode||'balanced'
-   projectAutoExecute.setAttribute('aria-checked',String(!!state?.scheduling?.autoExecute))
-   const planner=state?.scheduling?.planner
-   if(planner){
-     const [id,spec]=planner.slice(1).split(':')
-     const [model,level]=decodeURIComponent(spec||id).split('~')
-      const effort=en()?level:({minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'极高'}[level]||level)
-      projectPlanner.textContent=[formatModelName(model),effort].filter(Boolean).join(' · ')
-     projectPlanner.title=agentLabel(id)+' · '+projectPlanner.textContent
-   }else {projectPlanner.title='';projectPlanner.textContent=en()?'Choose model':'选择模型'}
-   models.querySelector('.sectionHint').textContent=projectPlanner.textContent
+   const autoOn=state?.scheduling?.autoExecute!==false
+   projectAutoExecute.setAttribute('aria-checked',String(autoOn))
+   models.querySelector('.sectionHint').textContent=linkMode.selectedOptions[0]?.textContent||''
    run.querySelector('.sectionHint').textContent=access.selectedOptions[0]?.textContent||''
    manage.querySelector('.sectionHint').textContent=state?.folder?(en()?'Local folder':'本地文件夹'):'Git'
    hoursNotice.hidden=!state?.relayHoursConflict
@@ -1949,7 +2017,7 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
      saveBinding(recordingId,combo)
      return
    }
-   if($('dialog').open||$('#agentMention:not([hidden])')||document.querySelector(':popover-open,select:open'))return
+   if($('dialog').open||document.querySelector(':popover-open,select:open'))return
    if(matchesAction(e,'toggleSettings',currentBindings())){
      e.preventDefault();e.stopImmediatePropagation()
      if(!e.repeat)show(page.hidden)
@@ -1963,14 +2031,16 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
  refresh()
  return {
    show,
-   quick,placeProject,
+   placeProject,
    showProject(section){
      placeProject()
      refresh()
      if(section==='instructions')projConvGroup.open=true
+     if(section==='memory')episodicGroup.open=true
      if(section==='permissions')run.open=planningAccess.open=true
      const scroller=$('#projectSettings').parentElement
-     scroller.scrollTop=section==='permissions'?Math.max(0,planningAccess.getBoundingClientRect().top-scroller.getBoundingClientRect().top+scroller.scrollTop-20):0
+     const target=section==='permissions'?planningAccess:section==='memory'?episodicGroup:null
+     scroller.scrollTop=target?Math.max(0,target.getBoundingClientRect().top-scroller.getBoundingClientRect().top+scroller.scrollTop-20):0
      if(section==='instructions')projConvHost.querySelector('textarea')?.focus({preventScroll:true})
    },
    refreshModels(){if(!page.hidden)renderModelStrengths(current())},
@@ -1981,6 +2051,6 @@ export function settingsPage({api,sync,report,current,icon,updateSend,playChime,
    nextGrant:project=>pendingGrant?.root===project?pendingGrant:null,
    completeGrant(grant){if(grant===pendingGrant){pendingGrant=null;updatePermission()}},
    toggleAutoExecute,
-   refresh(){updatePermission();if(!page.hidden||!$('#projectSettings').hidden)refresh();else if(!quickPane.hidden)refresh()}
+   refresh(){updatePermission();if(!page.hidden||!$('#projectSettings').hidden)refresh()}
  }
 }

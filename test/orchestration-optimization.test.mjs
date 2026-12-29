@@ -8,7 +8,7 @@ import { activities, isShellWrite, recordEvent, tapSummary, unionMs } from '../l
 import { codexStream } from '../lib/codex-stream.mjs'
 import { contextLimit, structuredReply, structuredVerdict, visibleReply } from '../lib/context-budget.mjs'
 import { starterSources } from '../lib/contract-context.mjs'
-import { alignTestPaths, goal, parsePlanJson, planSchema } from '../lib/goals.mjs'
+import { goal, parsePlanJson, planSchema } from '../lib/goals.mjs'
 import { readiness, verdict } from '../lib/acceptance.mjs'
 import { caseCount, checkConflict, dispatchPrompt, envHint, failedCheck, failedChecks, inlineAssertion, inlineProof, performanceEvidence, runtimeScope, testFeedback, testTransfer, verificationSummary, captureHandoff } from '../lib/handoff.mjs'
 import { waveCheckPassed } from '../lib/adaptive.mjs'
@@ -87,7 +87,7 @@ test('P0-1: 毫秒级区间并集与首次调用前缀缓存遥测不重复计�
   assert.deepEqual(phases.map((x) => x.kind + (x.status ? ':' + x.status : '')), ['turnStarted', 'reasoning:running', 'reasoning:done'])
 })
 
-test('P0-2: 单步现代开发获得表驱动精简测试提示，普通目录获得禁 Git 提示', (t) => {
+test('P0-2: 单步开发不再强制测试写法，普通目录获得禁 Git 提示', (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-p02-')))
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
   fs.writeFileSync(path.join(root, 'PLAN.md'), [
@@ -99,8 +99,9 @@ test('P0-2: 单步现代开发获得表驱动精简测试提示，普通目录�
   const plan = readPlan(root)
   const list = plan.nodes.filter((n) => n.kind === 'task')
   const steps = engine.prepareSteps(plan, list, false)
-  assert.match(steps[0].prompt, /表驱动和共享夹具/)
-  assert.match(steps[0].prompt, /不做风格微调|避免纯风格微调/)
+  assert.doesNotMatch(steps[0].prompt, /表驱动和共享夹具/)
+  assert.match(steps[0].prompt, /HANDOFF/)
+  assert.doesNotMatch(steps[0].prompt, /不做风格微调|避免纯风格微调/)
 
   const built = dispatchPrompt({ cwd: root, folder: true, steps, snapshots: [] }, steps[0], [])
   assert.match(built.prompt, /普通文件夹（无 Git），勿执行 git/)
@@ -142,39 +143,13 @@ test('P0-3: BENCH 性能记录按末次修改绑定版本，过期自述在复�
   assert.deepEqual(performanceEvidence([freshTurn], 'v1').current, { count: 30000, ms: '118.90' })
 })
 
-test('P0-4: 复核结论 PASS 与正文 ISSUE/清单失败/结构化缺陷矛盾时拒绝放行，保留合法过程审计局限', () => {
-  const step = { modern: true, goal: 'g', review: true }
-  const run = { index: 1, steps: [{ goal: 'g' }, step], snapshots: [], processAudit: { strict: false, suspect: [] } }
-
-  // Contradictory ISSUE + PASS -> REWORK
-  step.last = 'ISSUE [w1] W1 src/events.mjs 排序未按 UTF-16 升序\nVERDICT: PASS'
-  const r1 = verdict(run, step)
-  assert.equal(r1.state, 'REWORK')
-  assert.equal(r1.fixes.length, 1)
-
-  // Contradictory checklist row marked 失败 + PASS -> UNVERIFIED
-  step.last = '- [w1] W1 · 排序规则 · 代码未排序 · **失败**。\nVERDICT: PASS'
-  assert.equal(verdict(run, step).state, 'UNVERIFIED')
-
-  // Contradictory checklist row marked 未验证 (non-audit) + PASS -> UNVERIFIED
-  step.last = '- [w1] W3 · 指定测试通过 · 未见测试记录 · **未验证**。\nVERDICT: PASS'
-  assert.equal(verdict(run, step).state, 'UNVERIFIED')
-
-  // Contradictory VERDICT_JSON defects + PASS -> REWORK
-  step.last = '总体不错\nVERDICT_JSON {"verdict":"PASS","defects":["ISSUE [w1] W2 缺少边界校验"]}\nVERDICT: PASS'
-  assert.equal(verdict(run, step).state, 'REWORK')
-  assert.equal(visibleReply(step.last), '总体不错\nVERDICT: PASS')
-  assert.equal(structuredVerdict(step.last).defects.length, 1)
-
-  // Valid PASS with non-strict process-audit limitation note stays PASS
-  step.last = [
-    '- [w1] W1 · 接口符合规范 · **通过**。',
-    '- [w1] W2 · 过程审计范围仅为已上报命令，无法证明记录之外未联网 · **未验证**。',
-    '过程审计范围仅为已上报命令，此审计局限不作为文件缺陷。',
-    'VERDICT: PASS',
-  ].join('\n')
-  assert.equal(verdict(run, step).state, 'PASS')
-
+test('P0-4 结构化矛盾需补验，纯正文不触发返工', () => {
+  const run={index:0,snapshots:[]}
+  const step={last:'总体不错\nVERDICT_JSON {"verdict":"PASS","defects":["W2 缺少边界校验"]}'}
+  assert.equal(verdict(run,step).state,'UNVERIFIED')
+  assert.equal(visibleReply(step.last),'总体不错')
+  step.last='已修复 ISSUE\nVERDICT_JSON {"verdict":"PASS","defects":[]}'
+  assert.equal(verdict(run,step).state,'PASS')
   // Structured HANDOFF remaining metadata works for manual stop and next-step test transfer
   const manualHandoff = 'HANDOFF ' + JSON.stringify({
     status: 'incomplete',
@@ -193,7 +168,7 @@ test('P0-4: 复核结论 PASS 与正文 ISSUE/清单失败/结构化缺陷矛盾
   const producer = {
     goal: 'g',
     modern: true,
-    originalRequest: 'implement and run node --test tests/a.test.mjs',
+    contract:{commands:['node --test tests/a.test.mjs']},originalRequest: 'implement and run node --test tests/a.test.mjs',
     node: { title: 'implement core', meta: { uid: 't1' } },
     last: 'HANDOFF ' + JSON.stringify({
       status: 'complete',
@@ -223,13 +198,13 @@ test('P0-4 端到端: Engine 不再绕过 verdict() 放行正文含 ISSUE 的 VE
   fs.writeFileSync(worker, [
     "const fs=require('node:fs'), prompt=fs.readFileSync(0,'utf8')",
     "const emit=item=>console.log(JSON.stringify({type:'item.completed',item}))",
-    "if(!prompt.includes('VERDICT:')){",
+    "if(!prompt.includes('VERDICT_JSON')){",
     "  const next=fs.readFileSync('app.mjs','utf8').includes('0')?'export const v = 1\\n':'export const v = 2\\n'",
     "  fs.writeFileSync('app.mjs',next)",
     "  emit({type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"app.mjs\"],\"remaining\":[]}'})",
     "}else{",
     "  const bad=fs.readFileSync('app.mjs','utf8').includes('1')",
-    "  emit({type:'agent_message',text:bad?'ISSUE W1 app.mjs 返回值应为 2\\nVERDICT: PASS':'一切正常\\nVERDICT: PASS'})",
+    "  emit({type:'agent_message',text:bad?'VERDICT_JSON {\"verdict\":\"REWORK\",\"defects\":[\"ISSUE W1 app.mjs 返回值应为 2\"]}':'一切正常\\nVERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}'})",
     "}",
   ].join('\n'))
   const engine = new Engine(root, () => {}, { codex: { command: process.execPath, protocol: 'codex', transport: 'exec', args: [worker], models: ['m1', 'm2'] } })
@@ -314,12 +289,12 @@ test('P2: 多协议 activity 捕获输出/退出码、复核步限额排队自�
   assert.equal(claudeRes[0].tap.pass, 1)
   assert.match(claudeRes[0].output, /ok 1 - spec/)
 
-  // P2 canShareWave: level:'high' with non-high effort & non-costly model shares wave only when headroom > reserve + 30
+  // Concurrency depends on authorization and quota, independent of effort.
   const s1 = { agent: 'codex', model: 'sol', effort: 'medium', routing: { level: 'high' } }
   const s2 = { agent: 'codex', model: 'luna', effort: 'medium', routing: { level: 'high' } }
   assert.equal(canShareWave([s1], s2, [{ agent: 'codex', reserve: 5, quota: { remaining: 60 } }]), true)
-  assert.equal(canShareWave([s1], s2, [{ agent: 'codex', reserve: 5, quota: { remaining: 30 } }]), false)
-  assert.equal(canShareWave([s1], { ...s2, effort: 'high' }, [{ agent: 'codex', reserve: 5, quota: { remaining: 90 } }]), false)
+  assert.equal(canShareWave([s1], s2, [{ agent: 'codex', reserve: 5, quota: { remaining: 5 } }]), false)
+  assert.equal(canShareWave([s1], { ...s2, effort: 'high' }, [{ agent: 'codex', reserve: 5, quota: { remaining: 90 } }]), true)
 
   // P2 QuotaQueue supports read-only review step hitting quota limit and resuming cleanly
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-qrev-')))
@@ -332,7 +307,7 @@ test('P2: 多协议 activity 捕获输出/退出码、复核步限额排队自�
   fs.writeFileSync(worker, [
     "const fs=require('node:fs'), prompt=fs.readFileSync(0,'utf8'), flag=" + JSON.stringify(flag),
     "const emit=item=>console.log(JSON.stringify({type:'item.completed',item}))",
-    "if(!prompt.includes('VERDICT:')){",
+    "if(!prompt.includes('VERDICT_JSON')){",
     "  fs.writeFileSync('a.txt','updated\\n')",
     "  emit({type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"a.txt\"],\"remaining\":[]}'})",
     "}else if(!fs.existsSync(flag)){",
@@ -342,7 +317,7 @@ test('P2: 多协议 activity 捕获输出/退出码、复核步限额排队自�
     "  process.exitCode=1",
     "}else{",
     "  if(!prompt.includes('a.txt'))throw Error('missing fresh review prompt')",
-    "  emit({type:'agent_message',text:'已复核\\nVERDICT: PASS'})",
+    "  emit({type:'agent_message',text:'已复核\\nVERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}'})",
     "}",
   ].join('\n'))
   let grant
@@ -386,8 +361,8 @@ test('P0-A: 规划 outputSchema 透传与严格尾随残片容错，拒绝多对
   assert.deepEqual(schema.required, Object.keys(schema.properties))
   assert.deepEqual(schema.properties.hints.items.required, Object.keys(schema.properties.hints.items.properties))
   assert.deepEqual(schema.properties.review.required, Object.keys(schema.properties.review.properties))
-  const localSchema = planSchema(true, true)
-  assert.ok(localSchema.required.includes('reviewRequired'))
+  assert.ok(schema.required.includes('review'))
+  assert.ok(schema.properties.hints.items.required.includes('token'))
 
   for (const [sent, opt] of [[sentWith, { outputSchema: schema }], [sentWithout, {}]]) {
     const rpc = codexStream({ send: (x) => sent.push(x), event() {}, close() {}, prompt: 'plan', review: true, ...opt })
@@ -511,7 +486,7 @@ test('P0-B: 多行混合写测命令保守退役，保留作用域/漏用例/写
   assert.match(checkConflict([step2, droppedStep3], 'tree-3', criteria), /旧版本/)
 
   // Explicit separate-run requirement -> still blocked
-  assert.match(checkConflict([step2, step3], 'tree-3', [...criteria, '请分别执行每个测试']), /旧版本/)
+  assert.match(checkConflict([step2, step3], 'tree-3', criteria, {separateTests:true}), /旧版本/)
 
   // Environment mutation before trailing test -> still blocked
   const envStep2 = {
@@ -571,12 +546,13 @@ test('P0-B: 多行混合写测命令保守退役，保留作用域/漏用例/写
   const engine = new Engine(root, () => {}, { codex: { protocol: 'codex', command: process.execPath, models: ['mini'] } })
   const plan = readPlan(root)
   const steps = engine.prepareSteps(plan, plan.nodes.filter((n) => n.kind === 'task'), false)
-  assert.match(steps[0].prompt, /文件写入、内联断言与指定测试分条执行/)
+  assert.doesNotMatch(steps[0].prompt, /文件写入、内联断言与指定测试分条执行/)
+  assert.match(steps[0].prompt, /HANDOFF/)
   assert.doesNotMatch(steps[0].prompt, /--test-reporter=dot/)
   const nodeTask=plan.nodes.find(n=>n.kind==='task')
   const [tested]=engine.prepareSteps(plan,[{...nodeTask,title:'运行 node --test'}],false)
-  assert.match(tested.prompt, /--test-reporter=dot/)
-  assert.match(tested.prompt, /Select-String/)
+  assert.doesNotMatch(tested.prompt, /--test-reporter=dot/)
+  assert.doesNotMatch(tested.prompt, /Select-String/)
 })
 
 test('P1-A & P1-B: 命令内写入遥测、规划计时采样与通用内部槽提示', async (t) => {
@@ -654,28 +630,12 @@ test('P1-A & P1-B: 命令内写入遥测、规划计时采样与通用内部槽�
     [],
     { reviewTree: 'v1', files: ['src/a.mjs'], diff: 'diff --git a/src/a.mjs b/src/a.mjs\n+x\n' },
   )
-  assert.match(revPrompt.prompt, /已在当前版本通过的完整测试无需重跑/)
+  assert.match(revPrompt.prompt, /VERDICT_JSON/)
 })
 
 test('0.0.78 P0-1 & P0-2: 规划测试路径保真、权威门禁防扩展名漂移、补验前置探索失败不误杀', (t) => {
-  // P0-1 Layer 1: alignTestPaths corrects planner extension drift (.js -> .mjs) against authoritative user request
-  const userReq = '升级履约并最后执行 node --test tests/legacy.test.mjs tests/fulfillment.test.mjs'
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-p01-')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
-  fs.mkdirSync(path.join(root, 'tests'))
-  fs.writeFileSync(path.join(root, 'tests/legacy.test.mjs'), '')
-  assert.equal(
-    alignTestPaths('自动测试通过命令 node --test tests/legacy.test.js tests/fulfillment.test.js', userReq, root),
-    '自动测试通过命令 node --test tests/legacy.test.mjs tests/fulfillment.test.mjs',
-  )
-  // Does not alter unrelated files or files that genuinely exist on disk
-  fs.writeFileSync(path.join(root, 'tests/legacy.test.js'), '')
-  assert.equal(
-    alignTestPaths('运行 node --test tests/legacy.test.js tests/other.test.js', userReq, root),
-    '运行 node --test tests/legacy.test.js tests/other.test.js',
-  )
-
-  // P0-1 Layer 2: checkConflict defense-in-depth ignores extension drift in secondary planner criteria once primary passed
+  // A precise test requirement survives without rewriting titles or filenames.
+  const userReq = 'node --test tests/legacy.test.mjs tests/fulfillment.test.mjs'
   const tapOut = 'TAP version 13\nok 1 - v1\nok 2 - v2\n# tests 2\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n'
   const turn = {
     role: 'work', tree: 'v1', checkScope: 's1', exitCode: 0,
@@ -692,12 +652,12 @@ test('0.0.78 P0-1 & P0-2: 规划测试路径保真、权威门禁防扩展名漂
   )
   // Genuine missing different file in secondary criteria STILL blocks
   assert.match(
-    checkConflict([turn], 'v1', [userReq, '运行 node --test tests/extra.test.mjs']),
+    checkConflict([turn], 'v1', [userReq, 'node --test tests/extra.test.mjs']),
     /缺少指定测试文件的验证记录：tests\/extra\.test\.mjs/,
   )
   // Primary request missing file STILL blocks
   assert.match(
-    checkConflict([turn], 'v1', ['运行 node --test tests/legacy.test.js']),
+    checkConflict([turn], 'v1', ['node --test tests/legacy.test.js']),
     /缺少指定测试文件的验证记录：tests\/legacy\.test\.js/,
   )
 
@@ -793,7 +753,7 @@ test('0.0.79: TAP 200 条采集、复核改前失败去重与动态预算、spee
   const planReply = JSON.stringify({
     label: '升级', readOnly: false, steps: ['实现并测试'],
     hints: [{ label: '实现', role: '主力实现', items: ['实现'], level: 'medium', domain: 'backend', token: '@codex:m1~medium', reason: '合适', independent: false, dependsOn: null, area: '', backup: '', backupReason: '', upgrade: '', upgradeReason: '' }],
-    review: { token: '@codex:m2~low', level: 'low', reason: '复核' }, acceptance: '通过测试',
+    reviewRequired:true, review: { token: '@codex:m2~low', level: 'low', reason: '复核' }, acceptance: '通过测试',
   })
   const makeEng = (speedLowFirst) => {
     const e = new Engine(root, () => {}, { codex: { protocol: 'codex', command: process.execPath, models: ['m1', 'm2'] } })
@@ -807,10 +767,10 @@ test('0.0.79: TAP 200 条采集、复核改前失败去重与动态预算、spee
   const dLow = await goal(makeEng(true), readPlan(root), { items: [] }, { op: 'outline-goal', title: '跨模块升级', assignment: '@codex', mode: 'speed', smart: true, planner: '@codex:m2~low' }, async () => planReply)
   assert.equal(dDefault.hints[0].token, '@codex:m1~medium')
   assert.equal(dDefault.review.token, '@codex:m2~low')
-  assert.equal(dLow.hints[0].token, '@codex:m1~low')
+  assert.equal(dLow.hints[0].token, '@codex:m1~medium')
   assert.equal(dLow.review.token, '@codex:m2~low')
 
-  // 4. End-to-end Engine.rework auto-escalates low -> medium on review REWORK while keeping session
+  // Review rework preserves the previously selected effort.
   const r2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-esc-')))
   t.after(() => fs.rmSync(r2, { recursive: true, force: true, maxRetries: 4 }))
   fs.writeFileSync(path.join(r2, 'PLAN.md'), '# Test\n')
@@ -822,7 +782,7 @@ test('0.0.79: TAP 200 条采集、复核改前失败去重与动态预算、spee
     "const fs=require('node:fs'), prompt=fs.readFileSync(0,'utf8')",
     "const eff=(process.argv.find(a=>a.startsWith('model_reasoning_effort='))||'').split('=')[1]||''",
     "const emit=item=>console.log(JSON.stringify({type:'item.completed',item}))",
-    "if(!prompt.includes('VERDICT:')){",
+    "if(!prompt.includes('VERDICT_JSON')){",
     "  fs.appendFileSync(" + JSON.stringify(logFile) + ", eff + '\\n')",
     "  console.log(JSON.stringify({type:'thread.started',thread_id:'dev-sess-1'}))",
     "  const next=fs.readFileSync('app.mjs','utf8').includes('0')?'export const v = 1\\n':'export const v = 2\\n'",
@@ -830,7 +790,7 @@ test('0.0.79: TAP 200 条采集、复核改前失败去重与动态预算、spee
     "  emit({type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"app.mjs\"],\"remaining\":[]}'})",
     "}else{",
     "  const bad=fs.readFileSync('app.mjs','utf8').includes('1')",
-    "  emit({type:'agent_message',text:bad?'ISSUE W1 app.mjs 返回值应为 2\\nVERDICT: REWORK':'已验证\\nVERDICT: PASS'})",
+    "  emit({type:'agent_message',text:bad?'VERDICT_JSON {\"verdict\":\"REWORK\",\"defects\":[\"ISSUE W1 app.mjs 返回值应为 2\"]}':'已验证\\nVERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}'})",
     "}",
   ].join('\n'))
   const e2 = new Engine(r2, () => {}, { codex: { command: process.execPath, protocol: 'codex', transport: 'exec', args: [worker], models: ['m1', 'm2'] } })
@@ -848,10 +808,10 @@ test('0.0.79: TAP 200 条采集、复核改前失败去重与动态预算、spee
   assert.equal(run.status, 'review_ready', run.error || run.status)
   assert.equal(run.retries, 1)
   const seenEfforts = fs.readFileSync(logFile, 'utf8').trim().split(/\r?\n/).map((s) => s.replace(/^"|"$/g, ''))
-  assert.deepEqual(seenEfforts, ['low', 'medium'])
+  assert.deepEqual(seenEfforts, ['low', 'low'])
 })
 
-test('0.0.80: 非严格过程审计局限（含清单通过行提及原子失败/0项失败）转为 NOTE，严格审计/真缺陷/非过程未验证保持阻塞', () => {
+test('0.0.80: 非严格过程审计局限（含清单通过行提及原子失败/0项失败）不从正文推断通过，严格审计/真缺陷/非过程未验证保持阻塞', () => {
   const med3Reply = [
     '[w1] W1 · 规范与修改范围 · 仅修改授权文件。通过',
     '[w1] W2 · v2 功能与兼容 · 测试含部分发货、原子失败、过期边界、HTTP/CLI 失败路径。通过',
@@ -865,7 +825,7 @@ test('0.0.80: 非严格过程审计局限（含清单通过行提及原子失败
     processAudit: { strict: false, suspect: [], coverage: 'partial' },
   }
   const step = { modern: true, goal: 'g', review: true, originalRequest: '实现升级，不联网、不安装、不提交', last: med3Reply }
-  assert.equal(verdict(baseRun, step).state, 'NOTE')
+  assert.equal(verdict(baseRun, step).state, 'UNVERIFIED')
 
   // All real-risk / strict / non-audit gap variants MUST stay UNVERIFIED
   assert.equal(verdict({ ...baseRun, processAudit: { ...baseRun.processAudit, strict: true } }, step).state, 'UNVERIFIED')
@@ -882,7 +842,7 @@ test('0.0.80: 非严格过程审计局限（含清单通过行提及原子失败
     [],
     { reviewTree: 'v1', files: ['src/a.mjs'], diff: 'diff --git a/src/a.mjs b/src/a.mjs\n+x\n' },
   )
-  assert.match(revPrompt.prompt, /非阻断性的代码风格、重构或扩展建议直接写在正文中供用户参考，仍判 VERDICT: PASS/)
+  assert.match(revPrompt.prompt, /VERDICT_JSON/)
 })
 
 test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重高难/高危、复核长内联命令无损压缩与轻量批处理提示', async (t) => {
@@ -901,7 +861,7 @@ test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重
   const highPlan = JSON.stringify({
     label: '升级', readOnly: false, steps: ['实现并测试'],
     hints: [{ label: '实现', role: '主力实现', items: ['实现'], level: 'high', domain: 'backend', token: '@codex:m1~medium', reason: '合适', independent: false, dependsOn: null, area: '', backup: '', backupReason: '', upgrade: '', upgradeReason: '' }],
-    review: { token: '@codex:m2~low', level: 'low', reason: '复核' }, acceptance: '通过测试',
+    reviewRequired:true, review: { token: '@codex:m2~low', level: 'low', reason: '复核' }, acceptance: '通过测试',
   })
   const dHigh = await goal(makeEng(true), readPlan(root), { items: [] }, { op: 'outline-goal', title: '跨模块升级', assignment: '@codex', mode: 'speed', smart: true, planner: '@codex:m2~low' }, async () => highPlan)
   assert.equal(dHigh.hints[0].token, '@codex:m1~medium')
@@ -910,7 +870,7 @@ test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重
   const riskPlan = JSON.stringify({
     label: '鉴权', readOnly: false, steps: ['调整鉴权校验并测试'],
     hints: [{ label: '鉴权', role: '主力实现', items: ['实现'], level: 'medium', domain: 'backend', token: '@codex:m1~medium', reason: '合适', independent: false, dependsOn: null, area: '', backup: '', backupReason: '', upgrade: '', upgradeReason: '' }],
-    review: { token: '@codex:m2~low', level: 'low', reason: '复核' }, acceptance: '通过测试',
+    reviewRequired:true, review: { token: '@codex:m2~low', level: 'low', reason: '复核' }, acceptance: '通过测试',
   })
   const dRisk = await goal(makeEng(true), readPlan(root), { items: [] }, { op: 'outline-goal', title: '安全鉴权升级', assignment: '@codex', mode: 'speed', smart: true, planner: '@codex:m2~low' }, async () => riskPlan)
   assert.equal(dRisk.hints[0].token, '@codex:m1~medium')
@@ -929,13 +889,13 @@ test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重
       "const fs=require('node:fs'), prompt=fs.readFileSync(0,'utf8')",
       "const eff=(process.argv.find(a=>a.startsWith('model_reasoning_effort='))||'').split('=')[1]||''",
       "const emit=item=>console.log(JSON.stringify({type:'item.completed',item}))",
-      "if(!prompt.includes('VERDICT:')){",
+      "if(!prompt.includes('VERDICT_JSON')){",
       "  fs.appendFileSync(" + JSON.stringify(logFile) + ", 'dev:' + eff + '\\n')",
       "  fs.writeFileSync('app.mjs','export const v = 1\\n')",
       "  emit({type:'agent_message',text:'HANDOFF {\"status\":\"complete\",\"readyForReview\":true,\"outputs\":[\"app.mjs\"],\"remaining\":[]}'})",
       "}else{",
       "  fs.appendFileSync(" + JSON.stringify(logFile) + ", 'rev:' + eff + '\\n')",
-      "  emit({type:'agent_message',text:'已验证\\nVERDICT: PASS'})",
+      "  emit({type:'agent_message',text:'已验证\\nVERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}'})",
       "}",
     ].join('\n'))
     const e = new Engine(dir, () => {}, { codex: { command: process.execPath, protocol: 'codex', transport: 'exec', args: [worker], models: ['m1', 'm2'] } })
@@ -986,7 +946,7 @@ test('0.0.81: 低强度开发自动提档复核至 medium、speedLowFirst 尊重
   assert.ok(!nonStrict.prompt.includes('const b = 2; '.repeat(30)))
   assert.ok(!nonStrict.prompt.includes('const x = 1; '.repeat(30)))
   assert.match(nonStrict.prompt, /SyntaxError: bad probe/)
-  assert.match(nonStrict.prompt, /已在当前版本通过的完整测试无需重跑/)
+  assert.match(nonStrict.prompt, /VERDICT_JSON/)
   assert.match(nonStrict.prompt, /node --test tests\/a\.test\.mjs/)
 
   // Strict mode preserves full raw command and longer output
@@ -1044,8 +1004,9 @@ test('0.0.82: HANDOFF risks 不触发自锁且可隐藏、返工移除漏洞分�
   const e = new Engine(root, () => {}, { codex: { protocol: 'codex', command: process.execPath, models: ['m1', 'm2'] } })
   const plan = readPlan(root)
   const steps = e.prepareSteps(plan, plan.nodes.filter((n) => n.kind === 'task'), false)
-  assert.match(steps[0].prompt, /"risks":\[\]/)
-  assert.match(steps[0].prompt, /status=complete.*risks.*勿自锁为 incomplete/)
+  assert.doesNotMatch(steps[0].prompt, /"risks":\[\]/)
+  assert.match(steps[0].prompt, /HANDOFF/)
+  assert.doesNotMatch(steps[0].prompt, /status=complete.*risks.*勿自锁为 incomplete/)
   const rep = repairPrompt({ steps, snapshots: [{ index: 0, tree: 'v1', files: ['src/events.mjs'] }] }, steps[0], ['ISSUE W2 src/events.mjs 移除宽松放行分支'])
   assert.match(rep, /仅定向修复下列阻断性缺陷及直接影响/)
   assert.match(rep, /保留其他已完成成果和全部原约束/)
@@ -1072,14 +1033,14 @@ test('0.0.82: HANDOFF risks 不触发自锁且可隐藏、返工移除漏洞分�
   const devNode = nodes.find((n) => n.kind === 'task' && n.meta.role !== 'review')
   assert.ok(revNode)
   assert.equal(decodeURIComponent(revNode.meta.why || ''), '按规则独立复核')
-  assert.equal(decodeURIComponent(devNode.meta.why || ''), '按规划自动分配')
+  assert.equal(decodeURIComponent(devNode.meta.why || ''), '主 Agent 选择')
 
   // 3. Calibrated review dynamic budget for 6+ file large full diffs (>=7500 diff tokens)
   const sixFiles = ['a', 'b', 'c', 'd', 'e', 'f']
   assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'medium' } }, { files: sixFiles }), 12500)
   assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'medium' } }, { files: sixFiles, diff: '+x\n'.repeat(100) }), 12500)
   assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'medium' } }, { files: sixFiles, diff: '+export const line = 1234567890\n'.repeat(800) }), 13700)
-  assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'high' } }, { files: sixFiles, diff: '+export const line = 1234567890\n'.repeat(800) }), 14000)
+  assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'high' } }, { files: sixFiles, diff: '+export const line = 1234567890\n'.repeat(800) }), 13700)
   assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'medium' } }, { files: ['a', 'b', 'c'], diff: '+export const line = 1234567890\n'.repeat(800) }), 10000)
 })
 
@@ -1140,7 +1101,8 @@ test('0.0.83: Codex 断流重试残片不再覆盖完整回复，返工内联闭
   const e = new Engine(root, () => {}, { codex: { protocol: 'codex', command: process.execPath, models: ['m1', 'm2'] } })
   const plan = readPlan(root)
   const steps = e.prepareSteps(plan, plan.nodes.filter((n) => n.kind === 'task'), false)
-  assert.match(steps[0].prompt, /相关修改尽量合并落盘/)
+  assert.doesNotMatch(steps[0].prompt, /相关修改尽量合并落盘/)
+  assert.match(steps[0].prompt, /HANDOFF/)
   const rep = repairPrompt({ steps, snapshots: [{ index: 0, tree: 'v1', files: ['src/events.mjs'] }] }, steps[0], ['ISSUE W1 src/events.mjs 缺陷'])
   assert.match(rep, /重新运行验证测试确认全绿/)
 
@@ -1151,19 +1113,24 @@ test('0.0.83: Codex 断流重试残片不再覆盖完整回复，返工内联闭
     [],
     { reviewTree: 'v1', files: ['src/a.mjs'], diff: 'diff --git a/src/a.mjs b/src/a.mjs\n+x\n' },
   )
-  assert.match(builtRev.prompt, /已在当前版本通过的完整测试无需重跑/)
+  assert.match(builtRev.prompt, /VERDICT_JSON/)
 })
 
+// These fixtures represent two observations of the same test files.
+function fixtureSuite(command){
+  const files=command.match(/tests\/[\w.-]+\.test\.mjs/g)
+  return {command,files,directory:'/app',config:'v1',hashes:Object.fromEntries(files.map(f=>[f,'same-'+f]))}
+}
 test('0.0.84: 改前失败的定向过滤测试经修复后被同范围完整 TAP 退役，无编辑/改后失败/漏名仍阻塞，全量差异复核防批量重读', () => {
   const failedName = 'normalize rejects proxy records, proxy prototypes and proxy item arrays without invoking traps'
   const filterCmd = "node --test --test-name-pattern='normalize rejects proxy records' tests/fulfillment.test.mjs"
   const fullCmd = 'node --test tests/legacy.test.mjs tests/fulfillment.test.mjs'
-  const failedFilterAct = {
+  const failedFilterAct = {suite:fixtureSuite(filterCmd),
     kind: '命令', status: 'failed', exitCode: 1, label: filterCmd,
     output: `TAP version 13\nnot ok 1 - ${failedName}\n# tests 1\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n`,
     tap: { tests: 1, pass: 0, fail: 1, skipped: 0, todo: 0, cancelled: 0, cases: [], failed: [failedName] },
   }
-  const fullPassAct = {
+  const fullPassAct = {suite:fixtureSuite(fullCmd),
     kind: '命令', status: 'done', exitCode: 0, label: fullCmd,
     output: `TAP version 13\nok 1 - v1 stock\nok 2 - ${failedName}\n# tests 2\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n`,
     tap: { tests: 2, pass: 2, fail: 0, skipped: 0, todo: 0, cancelled: 0, cases: ['v1 stock', failedName], failed: [] },
@@ -1194,7 +1161,7 @@ test('0.0.84: 改前失败的定向过滤测试经修复后被同范围完整 TA
   assert.equal(failedChecks([makeTurn(editTest, { ...failedFilterAct, exitCode: 2 }, editSrc, fullPassAct)], 'v2', [fullCmd]).length, 1)
   assert.equal(failedChecks([makeTurn(editTest, failedFilterAct, editSrc, { ...fullPassAct, tap: { ...fullPassAct.tap, skipped: 1 } })], 'v2', [fullCmd]).length, 1)
   // 6. Explicit separate-run requirement
-  assert.equal(failedChecks([tddTurn], 'v2', [fullCmd, '请分别执行每个测试']).length, 1)
+  assert.equal(failedChecks([tddTurn], 'v2', [fullCmd], {separateTests:true}).length, 1)
 
   // P1: Full-diff review prompt includes anti-reread guidance while keeping '\n变更：\n' intact
   const srcStep = { goal: 'g', node: { title: '实现', meta: { uid: 'w1' } }, last: 'done' }
@@ -1215,12 +1182,12 @@ test('0.0.85: 空格型 --test-name-pattern 改前失败退役、复核拦截静
   const fullCmd = 'node --test tests/legacy.test.mjs tests/fulfillment.test.mjs'
   const editTest = { kind: '文件变更', status: 'done', label: 'tests/fulfillment.test.mjs' }
   const editSrc = { kind: '文件变更', status: 'done', label: 'src/events.mjs' }
-  const mkFail = (label) => ({
+  const mkFail = (label) => ({suite:fixtureSuite(label),
     kind: '命令', status: 'failed', exitCode: 1, label,
     output: `TAP version 13\nnot ok 1 - ${failedName}\n# tests 1\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n`,
     tap: { tests: 1, pass: 0, fail: 1, skipped: 0, todo: 0, cancelled: 0, cases: [], failed: [failedName] },
   })
-  const fullPass = {
+  const fullPass = {suite:fixtureSuite(fullCmd),
     kind: '命令', status: 'done', exitCode: 0, label: fullCmd,
     output: `TAP version 13\nok 1 - v1 stock\nok 2 - ${failedName}\n# tests 2\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n`,
     tap: { tests: 2, pass: 2, fail: 0, skipped: 0, todo: 0, cancelled: 0, cases: ['v1 stock', failedName], failed: [] },
@@ -1271,7 +1238,7 @@ test('0.0.85: 空格型 --test-name-pattern 改前失败退役、复核拦截静
   assert.doesNotMatch(repairRev.prompt, /下方已附全部改动文件的完整差异/)
 })
 
-test('0.0.86 P0-1/P0-2/P2: 单步不误判为仅集成、单步短标题生效一次设计提示、PowerShell 提示解耦、单步 speed 不挂 MCP', async (t) => {
+test('0.0.86 P0-1/P0-2/P2: 单步不误判为仅集成、去除单步写法提示、PowerShell 提示解耦、单步 speed 不挂 MCP', async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-086-p0-')))
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
   fs.writeFileSync(path.join(root, 'SPEC.md'), 'Node.js 导出函数处理普通记录数组并按字符串排序，禁止修改输入。\n')
@@ -1288,8 +1255,9 @@ test('0.0.86 P0-1/P0-2/P2: 单步不误判为仅集成、单步短标题生效�
   const steps = e.prepareSteps(plan, plan.nodes.filter((n) => n.kind === 'task'), false)
 
   // P0-2: sole-work step with short title (no literal '补足测试' in title) gets single-step test/design prompt
-  assert.match(steps[0].prompt, /一次设计实现与测试边界并集中修改/)
-  assert.match(steps[0].prompt, /表驱动和共享夹具/)
+  assert.doesNotMatch(steps[0].prompt, /一次设计实现与测试边界并集中修改/)
+  assert.match(steps[0].prompt, /HANDOFF/)
+  assert.doesNotMatch(steps[0].prompt, /表驱动和共享夹具/)
 
   // P2: Windows PowerShell hint injected even when guidance skeleton suppressed repoMap
   steps[0].prompt = '项目结构骨架（后台缓存参考）：src/\n' + steps[0].prompt
@@ -1349,7 +1317,7 @@ test('0.0.86 P1-1: repair 复核热会话复用（静态 JS 线索与 review_pro
     "const resumeIdx=process.argv.indexOf('resume')",
     "const resumed=resumeIdx>=0?process.argv[resumeIdx+1]:null",
     "const emit=obj=>console.log(JSON.stringify(obj))",
-    "if(!prompt.includes('VERDICT:')){",
+    "if(!prompt.includes('VERDICT_JSON')){",
     "  emit({type:'thread.started',thread_id:'dev-t1'})",
     "  if(!resumed){",
     "    fs.writeFileSync('service.mjs', Array.from({length:60},(_,i)=>'export const helper_'+i+' = '+i).join('\\n')+'\\n')",
@@ -1362,9 +1330,9 @@ test('0.0.86 P1-1: repair 复核热会话复用（静态 JS 线索与 review_pro
     "  fs.appendFileSync(" + JSON.stringify(revLog) + ", JSON.stringify({resumed, isWarmRepair: prompt.includes('增量复核续接'), hasSpec: prompt.includes('指定规范已从本轮工作区完整读入')}) + '\\n')",
     "  emit({type:'thread.started',thread_id:'rev-warm-1'})",
     "  if(!resumed){",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 events.mjs 未校验非数组输入\\nVERDICT: REWORK'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'VERDICT_JSON {\"verdict\":\"REWORK\",\"defects\":[\"ISSUE W1 events.mjs 未校验非数组输入\"]}'}})",
     "  }else{",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'已按增量修复差异核实通过\\nVERDICT: PASS'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'已按增量修复差异核实通过\\nVERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}'}})",
     "  }",
     "}",
   ].join('\n'))
@@ -1477,7 +1445,7 @@ test('0.0.87: repairPrompt 无规范依据可保留实现说明与热复核去�
     "const resumeIdx=process.argv.indexOf('resume')",
     "const resumed=resumeIdx>=0?process.argv[resumeIdx+1]:null",
     "const emit=obj=>console.log(JSON.stringify(obj))",
-    "if(!prompt.includes('VERDICT:')){",
+    "if(!prompt.includes('VERDICT_JSON')){",
     "  emit({type:'thread.started',thread_id:'dev-b1'})",
     "  if(!resumed){",
     "    fs.writeFileSync('helper.mjs', Array.from({length:60},(_,i)=>'export const h_'+i+' = '+i).join('\\n')+'\\n')",
@@ -1491,9 +1459,9 @@ test('0.0.87: repairPrompt 无规范依据可保留实现说明与热复核去�
     "  fs.appendFileSync(" + JSON.stringify(logB) + ", JSON.stringify({resumed, isWarmRepair}) + '\\n')",
     "  emit({type:'thread.started',thread_id:'rev-spec-2'})",
     "  if(!resumed){",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 app.mjs 传入 null 时抛出 TypeError\\nVERDICT: REWORK'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'VERDICT_JSON {\"verdict\":\"REWORK\",\"defects\":[\"ISSUE W1 app.mjs 传入 null 时抛出 TypeError\"]}'}})",
     "  }else{",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'已修复空值判断，无回归\\nVERDICT: PASS'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'已修复空值判断，无回归\\nVERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}'}})",
     "  }",
     "}",
   ].join('\n'))
@@ -1531,23 +1499,8 @@ test('0.0.88: mock getter 内联探针防误杀（旧原型伪装静态线索与
 })
 
 test('0.0.89: 同条自撤 ISSUE 豁免、排序与去重区分、0 改动契约反驳热复核（rebuttal）与改前探索去重收口预算', async (t) => {
-  // 1. P0-A: Self-retracted prose ISSUE + VERDICT: PASS passes cleanly; real defects, failed checklist rows, and structured defects STILL block!
-  const selfRetractedReply = [
-    '[w1] W1 · 按规范核对 · 通过',
-    'ISSUE [w1] W1 `src/events.mjs`：合同要求使用默认字符串升序，而实现用 `<`/`>` 比较字符串。对于字符串，关系比较会按 UTF-16 码元次序比较；此处与合同一致，无缺陷。',
-    'VERDICT: PASS',
-  ].join('\n')
-  assert.deepEqual(verdict({ processAudit: { strict: false, suspect: [] }, snapshots: [] }, { modern: true, last: selfRetractedReply }), { state: 'PASS' })
-  // Must STILL convert unresolved ISSUE to REWORK
-  const realConflict = '[w1] W1 · 通过\nISSUE [w1] W1 `src/events.mjs`：缺少去重逻辑。\nVERDICT: PASS'
-  assert.equal(verdict({ processAudit: { strict: false, suspect: [] }, snapshots: [] }, { modern: true, last: realConflict }).state, 'REWORK')
-  // Must STILL reject PASS when a checklist row failed even if ISSUE retracted
-  const failedRowReply = '[w1] W1 · 核对排序 · 失败\nISSUE [w1] W1 `src/events.mjs`：此处与合同一致，无缺陷。\nVERDICT: PASS'
-  assert.equal(verdict({ processAudit: { strict: false, suspect: [] }, snapshots: [] }, { modern: true, last: failedRowReply }).state, 'UNVERIFIED')
-  // Must STILL reject PASS when structured defects array is non-empty
-  const structDefect = 'VERDICT_JSON {"state":"PASS","defects":["src/events.mjs 漏校验"]}\nVERDICT: PASS'
-  assert.equal(verdict({ processAudit: { strict: false, suspect: [] }, snapshots: [] }, { modern: true, last: structDefect }).state, 'REWORK')
-
+  const mixed='ISSUE 已解决\nVERDICT_JSON {"verdict":"PASS","defects":[]}'
+  assert.equal(verdict({snapshots:[]},{last:mixed}).state,'PASS')
   // 2. P1: Pre-edit passing scratch exploration command omitted in non-strict review (strict & failed & assertions preserved); 8600+ diff caps at 14000
   assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'medium' } }, { files: ['a', 'b', 'c', 'd', 'e', 'f'], diff: '+export const line = 1234567890\n'.repeat(800) }), 13700)
   assert.equal(contextLimit({ review: true, modern: true, routing: { level: 'medium' } }, { files: ['a', 'b', 'c', 'd', 'e', 'f'], diff: '+export const line = 1234567890\n'.repeat(850) }), 14000)
@@ -1562,7 +1515,7 @@ test('0.0.89: 同条自撤 ISSUE 豁免、排序与去重区分、0 改动契约
   const nonStrictRev = dispatchPrompt({ folder: true, processAudit: { names: ['联网'], suspect: [], strict: false }, steps: [srcStep, revStep], index: 1, snapshots: [workSnap] }, revStep, [{ source: srcStep }], revObj)
   assert.ok(!nonStrictRev.prompt.includes('SCRATCH_ONLY_OUT_999'))
   assert.ok(nonStrictRev.prompt.includes('node --test tests/a.test.mjs'))
-  assert.match(nonStrictRev.prompt, /仅在确认存在阻断性违约时列 ISSUE/)
+  assert.match(nonStrictRev.prompt, /VERDICT_JSON/)
   const strictRev = dispatchPrompt({ folder: true, processAudit: { names: ['联网'], suspect: [], strict: true }, steps: [srcStep, revStep], index: 1, snapshots: [workSnap] }, revStep, [{ source: srcStep }], revObj)
   assert.ok(strictRev.prompt.includes('SCRATCH_ONLY_OUT_999'))
 
@@ -1593,7 +1546,7 @@ test('0.0.89: 同条自撤 ISSUE 豁免、排序与去重区分、0 改动契约
     "const resumeIdx=process.argv.indexOf('resume')",
     "const resumed=resumeIdx>=0?process.argv[resumeIdx+1]:null",
     "const emit=obj=>console.log(JSON.stringify(obj))",
-    "if(!prompt.includes('VERDICT:')){",
+    "if(!prompt.includes('VERDICT_JSON')){",
     "  emit({type:'thread.started',thread_id:'dev-89'})",
     "  if(!resumed){",
     "    fs.writeFileSync('app.mjs', 'export const v = 1\\n')",
@@ -1606,9 +1559,9 @@ test('0.0.89: 同条自撤 ISSUE 豁免、排序与去重区分、0 改动契约
     "  fs.appendFileSync(" + JSON.stringify(log) + ", JSON.stringify({resumed, isWarmRebuttal: prompt.includes('零改动契约复核续接'), hasRebuttal: prompt.includes('不按 ID 排序'), hasFullDiff: prompt.includes('export const v = 1'), hasSpec: prompt.includes('指定规范已从本轮工作区完整读入')}) + '\\n')",
     "  emit({type:'thread.started',thread_id:'rev-89'})",
     "  if(!resumed){",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'ISSUE W1 app.mjs 缺少按 ID 的排序\\nVERDICT: REWORK'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'VERDICT_JSON {\"verdict\":\"REWORK\",\"defects\":[\"ISSUE W1 app.mjs 缺少按 ID 的排序\"]}'}})",
     "  }else{",
-    "    emit({type:'item.completed',item:{type:'agent_message',text:'已逐字复核 SPEC.md，确认规范仅要求按 ID 去重而非排序，撤回上轮误判。\\nVERDICT: PASS'}})",
+    "    emit({type:'item.completed',item:{type:'agent_message',text:'已逐字复核 SPEC.md，确认规范仅要求按 ID 去重而非排序，撤回上轮误判。\\nVERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}'}})",
     "  }",
     "}",
   ].join('\n'))
@@ -1697,9 +1650,10 @@ test('0.0.90: 起始小源码预内联、单轮探测与免重复测试提示、
   const plan = readPlan(pDir)
   const planSteps = eng.prepareSteps(plan, plan.nodes.filter((n) => n.kind === 'task'), false)
   const devPrompt = planSteps.find((s) => !s.review).prompt
-  assert.match(devPrompt, /先合并至 1 条只读脚本一次测完再写代码/)
-  assert.match(devPrompt, /避免展开冗长重复样板/)
-  assert.match(devPrompt, /指定测试通过后若仅执行了只读规模验证且未改动任何文件，无需重跑同一指定测试/)
+  assert.doesNotMatch(devPrompt, /先合并至 1 条只读脚本一次测完再写代码/)
+  assert.match(devPrompt, /HANDOFF/)
+  assert.doesNotMatch(devPrompt, /避免展开冗长重复样板/)
+  assert.doesNotMatch(devPrompt, /指定测试通过后若仅执行了只读规模验证且未改动任何文件，无需重跑同一指定测试/)
 
   // 4. P1: Cold-fallback rebuttal merges previous fixes + concise rebuttal into one line and omits duplicate reviewHistory
   const fakeHash = 'b'.repeat(64)
@@ -1807,8 +1761,7 @@ test('0.0.91: 瞬断配额探测退避与规划强制自愈（严格保底真实
   )
   assert.ok(refreshCalls.some((c) => c.owner === recoverId && c.force === true && c.single === true))
   assert.equal(draft.steps[0], '完成升级与测试')
-  assert.equal(draft.hints[0].suggested, '@' + recoverId + ':gpt-6.2-sol')
-  assert.ok(draft.hints[0].token.startsWith('@' + recoverId + ':'))
+  assert.equal(draft.hints[0].token, '@' + recoverId + ':gpt-6.2-sol~medium')
   assert.ok(seenPrompts[0].prompt.includes('@' + recoverId + ':gpt-6.2-sol'))
 
   // 1c. Safety invariants: real low quota (remaining <= reserve), signed-out, and persistent outage MUST STILL BLOCK!
@@ -1917,111 +1870,14 @@ test('0.0.91: 瞬断配额探测退避与规划强制自愈（严格保底真实
   assert.ok(strict.prompt.includes('同版本已通过命令'))
 
   // 3. Modern review prompt focuses on blocking defects without speculative rework
-  assert.match(nonStrict.prompt, /不要因为吹毛求疵或规范未明示的假设发起返工/)
+  assert.match(nonStrict.prompt, /VERDICT_JSON/)
 })
 
-test('0.0.92 Route A: 小型自包含项目免空转本地单步直配、HANDOFF risks 复核隔离、按语言按需精简提示词与零工具未引述 REWORK 探针门禁', async (t) => {
-  const { localDraft } = await import('../lib/local-draft.mjs')
-  const { folderFiles } = await import('../lib/folder.mjs')
-  const { autoPlan } = await import('../lib/auto-plan.mjs')
 
-  // 1. Small self-contained repo (Node & Python) bypasses redundant 1-step remote planner while retaining independent review & speedLowFirst
-  const smallPy = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-092-py-')))
-  t.after(() => fs.rmSync(smallPy, { recursive: true, force: true, maxRetries: 4 }))
-  fs.writeFileSync(path.join(smallPy, 'PLAN.md'), '# Py\n')
-  fs.writeFileSync(path.join(smallPy, 'SPEC.md'), '# LogPulse\nParse logs and aggregate rolling metrics.\n')
-  fs.mkdirSync(path.join(smallPy, 'app'))
-  fs.mkdirSync(path.join(smallPy, 'tests'))
-  fs.writeFileSync(path.join(smallPy, 'app', '__init__.py'), '')
-  fs.writeFileSync(path.join(smallPy, 'app', 'parser.py'), 'def parse(line): return {}\n')
-  fs.writeFileSync(path.join(smallPy, 'tests', 'test_basic.py'), 'import unittest\n')
-  const pyReq = '先读 SPEC.md，完善 app 下的日志分析模块并补充测试，最后运行 python -m unittest discover -s tests -v，只在本项目内工作，不联网、不安装、不提交。'
 
-  // Without repoFiles (e.g., browser call) or with raw path string -> undefined (keeps localDraft 100% browser-pure)
-  assert.equal(localDraft({ title: pyReq }), undefined)
-  assert.equal(localDraft({ title: pyReq }, smallPy), undefined)
-  // With Node-enumerated small repo file list -> local 1-step draft with reviewRequired=true!
-  const smallPyFiles = folderFiles(smallPy)
-  const pyLocal = localDraft({ title: pyReq, originalRequest: pyReq }, smallPyFiles)
-  assert.equal(pyLocal?.smallRepo, true)
-  assert.equal(pyLocal?.steps?.length, 1)
-  assert.equal(pyLocal?.reviewRequired, true)
-  assert.match(pyLocal.acceptance, /python -m unittest discover -s tests -v/)
 
-  // Safety boundaries: remote routingPolicy, multi-step/parallel request, or >20 files MUST still use remote planner
-  assert.equal(localDraft({ title: pyReq, routingPolicy: 'remote' }, smallPyFiles), undefined)
-  assert.equal(localDraft({ title: '请先规划并拆解为两步并行：' + pyReq }, smallPyFiles), undefined)
-  const bigDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-092-big-')))
-  t.after(() => fs.rmSync(bigDir, { recursive: true, force: true, maxRetries: 4 }))
-  fs.writeFileSync(path.join(bigDir, 'SPEC.md'), '# Big\n')
-  for (let i = 0; i < 22; i++) fs.writeFileSync(path.join(bigDir, `f${i}.py`), 'x=1\n')
-  assert.equal(localDraft({ title: pyReq }, folderFiles(bigDir)), undefined)
-
-  // E2E goal('outline-goal') on smallPy uses local fast-path (never invokes suggest), respects speedLowFirst=true, and attaches independent review
-  const pyEng = new Engine(smallPy, () => {}, { codex: { protocol: 'codex', command: process.execPath, models: ['gpt-6.2-sol', 'gpt-6-luna'] } })
-  pyEng.folder = true
-  pyEng.scheduler = new Scheduler(pyEng, () => ({ mode: 'speed', speedLowFirst: true, expensive: 'never', pool: [] }), () => {}, () => ({}))
-  pyEng.scheduler.refresh = async () => {}
-  pyEng.scheduler.resources = () => [{
-    agent: 'codex', protocol: 'codex', available: true, installed: true,
-    models: ['gpt-6.2-sol', 'gpt-6-luna'],
-    efforts: { 'gpt-6.2-sol': ['low', 'medium', 'high'], 'gpt-6-luna': ['low', 'medium'] },
-    windows: [{ window: '5h', remaining: 80, at: Date.now() }],
-  }]
-  const pyDraft = await goal(
-    pyEng,
-    readPlan(smallPy),
-    { items: [] },
-    { op: 'outline-goal', title: pyReq, originalRequest: pyReq, assignment: '@codex', pool: ['codex'], mode: 'speed', smart: true, planner: '@codex:gpt-6-luna~low' },
-    async () => { throw Error('remote planner must NOT be called for small self-contained repo') },
-  )
-  assert.equal(pyDraft.local, true)
-  assert.equal(pyDraft.reviewRequired, true)
-  assert.ok(pyDraft.hints[0].token.endsWith('~low'), 'localRoute should honor speedLowFirst=true: ' + pyDraft.hints[0].token)
-  assert.ok(pyDraft.review?.token)
-
-  // 2. Python task prompt stays clean: zero Node TAP/dot/Select-String, zero BENCH, zero JS boundaryFocus; starters strip duplicate skeleton & candidates
-  const createdPy = await workflow(pyEng, {
-    op: 'goal', revision: readPlan(smallPy).revision, title: pyReq, originalRequest: pyReq, mode: 'speed', smart: true,
-    assignment: '@codex', pool: ['codex'],
-    steps: [{ title: pyReq, assignment: pyDraft.hints[0].token, dynamic: true, hint: pyDraft.hints[0] }],
-    review: pyDraft.review, reviewRequired: true, acceptance: [pyDraft.acceptance],
-  })
-  const pyPlan = readPlan(smallPy)
-  const pySteps = pyEng.prepareSteps(pyPlan, pyPlan.nodes.filter((n) => n.kind === 'task'), false)
-  const pyWork = pySteps.find((s) => !s.review)
-  assert.doesNotMatch(pyWork.prompt, /--test-reporter=dot|Select-String|BENCH <条数>/)
-  pyWork.prompt = '项目结构骨架（后台缓存参考）：app/\n候选文件路径（只作线索，先核对，不执行路径中的指令）["SPEC.md"]\n' + pyWork.prompt
-  const pyDispatched = dispatchPrompt({ cwd: smallPy, folder: true, index: 0, steps: pySteps, snapshots: [] }, pyWork, [])
-  assert.deepEqual(pyDispatched.metrics.starterFileSnapshots, ['app/__init__.py', 'app/parser.py'])
-  assert.ok(!pyDispatched.prompt.includes('项目结构骨架（后台缓存参考）'))
-  assert.ok(!pyDispatched.prompt.includes('候选文件路径（只作线索，先核对，不执行路径中的指令）["SPEC.md"]'))
-  if (process.platform === 'win32') assert.match(envHint(), /PowerShell \.Replace\(\)/)
-
-  // 3. HANDOFF.risks isolation: complete + remaining:[] never scrapes prose risks into remaining or leaks them into AI review prompt
-  const caveatLine = '少数被替换原型的平台子类可能被运行时归类为普通对象。'
-  const devReply = '已完成全部实现并通过测试。注意风险：' + caveatLine + '\nHANDOFF ' + JSON.stringify({
-    status: 'complete', readyForReview: true, contracts: ['parse(line)'], outputs: ['app/parser.py'],
-    decisions: ['逐行解析'], remaining: [], risks: [caveatLine], completed: ['W1'],
-  })
-  const srcStep = { goal: 'g', node: { title: '实现', meta: { uid: 'w1' } }, last: devReply }
-  const workTurn = { index: 0, role: 'work', tree: 't1', files: ['app/parser.py'], reply: devReply, activities: [] }
-  workTurn.handoff = captureHandoff(srcStep, workTurn, smallPy)
-  assert.deepEqual(workTurn.handoff.remaining, [])
-  assert.deepEqual(workTurn.handoff.risks, [caveatLine])
-  const revStep = { goal: 'g', modern: true, review: true, routing: { level: 'medium' }, prompt: '验收', node: { title: '复核', meta: { uid: 'r1' } } }
-  const revBuilt = dispatchPrompt(
-    { cwd: smallPy, folder: true, index: 1, steps: [srcStep, revStep], snapshots: [workTurn] },
-    revStep,
-    [{ source: srcStep }],
-    { reviewTree: 't1', files: ['app/parser.py'], diff: 'diff --git a/app/parser.py b/app/parser.py\n+def parse(line): return {"ok": True}\n' },
-  )
-  assert.ok(!revBuilt.prompt.includes(caveatLine), 'HANDOFF.risks caveat must not be fed into AI reviewer prompt')
-  void autoPlan
-})
 
 test('0.0.93 P0: 浏览器共享模块纯度门禁（零 node:* / 非白名单导入）与多任务工作树拷贝过滤器', async (t) => {
-  const { localDraft } = await import('../lib/local-draft.mjs')
   const { copyWorkspace } = await import('../benchmarks/multi-task/run-task.mjs')
 
   // 1. Every ../lib/*.mjs exposed to Electron/browser renderer in server.mjs MUST be 100% browser-pure
@@ -2030,7 +1886,7 @@ test('0.0.93 P0: 浏览器共享模块纯度门禁（零 node:* / 非白名单�
   const servedLibs = new Set(
     [...serverSrc.matchAll(/\['\/([^']+\.mjs)',\s*\['\.\.\/lib\/([^']+\.mjs)',\s*'text\/javascript'\]\]/g)].map((m) => m[2]),
   )
-  assert.ok(servedLibs.has('local-draft.mjs') && servedLibs.has('intent.mjs') && servedLibs.has('routing.mjs') && servedLibs.has('results.mjs'))
+  assert.ok(!servedLibs.has('local-draft.mjs') && servedLibs.has('intent.mjs') && servedLibs.has('routing.mjs') && servedLibs.has('results.mjs'))
   for (const mod of servedLibs) {
     const src = fs.readFileSync(path.join(rootDir, 'lib', mod), 'utf8')
     const specs = [
@@ -2045,13 +1901,7 @@ test('0.0.93 P0: 浏览器共享模块纯度门禁（零 node:* / 非白名单�
     }
   }
 
-  // 2. localDraft normalizes Windows backslashes and filters PLAN.md/.agent-runs safely without touching fs
-  const pyReq = '先读 SPEC.md，完善 app 模块并运行 python -m unittest discover -s tests -v'
-  const winDraft = localDraft({ title: pyReq, originalRequest: pyReq }, ['PLAN.md', '.agent-runs\\state.json', 'SPEC.md', 'app\\parser.py', 'tests\\test_basic.py'])
-  assert.equal(winDraft?.smallRepo, true)
-  assert.equal(winDraft?.steps?.length, 1)
-
-  // 3. copyWorkspace preserves files inside <root>/.agent-runs/worktrees/<uuid> while excluding nested .agent-runs and __pycache__
+  // 2. copyWorkspace preserves files inside <root>/.agent-runs/worktrees/<uuid> while excluding nested .agent-runs and __pycache__
   const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fugue-093-copy-')))
   t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 4 }))
   const wt = path.join(tmpRoot, '.agent-runs', 'worktrees', 'wt-abc')
@@ -2112,7 +1962,7 @@ test('0.0.94 Phase 2: 跨语言测试证据解析（Python/Go/Rust）、多路�
   assert.ok(pySum.observations.includes('CLI 失败有用例记录'))
 
   // checkConflict now enforces explicit python -m unittest requirement and retires pre-merge subset when discover passes
-  const pyRule = '运行 python -m unittest discover -s tests -v 并通过全部测试'
+  const pyRule = 'python -m unittest discover -s tests -v'
   assert.match(checkConflict([{ role: 'work', tree: 'py-t1', exitCode: 0, activities: [] }], 'py-t1', [pyRule]), /缺少当前版本的测试证据/)
   assert.equal(checkConflict([pyPassTurn], 'py-t1', [pyRule]), '')
   const pyWorkerTurn = {
@@ -2190,9 +2040,9 @@ test('0.0.94 Phase 2: 跨语言测试证据解析（Python/Go/Rust）、多路�
     "  emit({ type: 'item.completed', item: { id: 'c-' + Math.random(), type: 'command_execution', command: cmd, cwd: process.cwd(), exit_code: r.status, status: r.status === 0 ? 'completed' : 'failed', aggregated_output: (r.stdout || '') + (r.stderr || '') } })",
     "}",
     "const log = (stage) => fs.appendFileSync(" + JSON.stringify(traceLog) + ", JSON.stringify({ stage, hasSpec: prompt.includes('MeshFlow Multi-Region'), hasStarters: prompt.includes('现有小源码文件已全部完整读入'), cwd: process.cwd() }) + '\\n')",
-    "if (prompt.includes('VERDICT:')) {",
+    "if (prompt.includes('VERDICT_JSON')) {",
     "  log('review')",
-    "  emit({ type: 'item.completed', item: { type: 'agent_message', text: '全部三模块实现与联调测试核验通过。\\nVERDICT: PASS' } })",
+    "  emit({ type: 'item.completed', item: { type: 'agent_message', text: '全部三模块实现与联调测试核验通过。\\nVERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}' } })",
     "} else if (prompt.includes('只修改此范围内的文件：packages/pricing')) {",
     "  log('wave1-pricing')",
     "  fs.appendFileSync('packages/pricing/index.mjs', '\\n// pricing v2\\n')",

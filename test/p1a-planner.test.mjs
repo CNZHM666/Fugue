@@ -42,7 +42,7 @@ test('P1-A: 规划模型透传思考强度并支持实时活动回调与取消',
   scheduler.resources = (id) => [
     { agent: id, available: true, protocol: id, models: ['sonnet'], efforts: { default: ['low', 'medium', 'high'] } },
   ]
-  assert.equal(scheduler.planner('claude', 'balanced', ['claude']), '@claude:sonnet~high')
+  assert.equal(scheduler.planner('claude', ['claude']), '@claude:sonnet~high')
 
   const { args } = JSON.parse(await suggest(engine, 'plan', '@claude:sonnet~high', randomUUID()))
   assert.equal(args[args.indexOf('--model') + 1], 'sonnet')
@@ -84,9 +84,9 @@ test('流程由项目选择决定，需求复杂度和措辞不会隐式切换',
    assert.equal(launchMode({},text),'plan')
    assert.equal(launchMode({launchMode:'direct'},text),'direct')
  }
- assert.equal(launchMode({},'直接执行：优化项目'),'direct')
- assert.equal(launchMode({},'手动编排：优化项目'),'direct')
- assert.equal(launchMode({},'优化',true),'direct')
+ assert.equal(launchMode({},'直接执行：优化项目'),'plan')
+ assert.equal(launchMode({},'手动编排：优化项目'),'plan')
+ assert.equal(launchMode({},'优化',true),'plan')
 })
 test('多行分工保留正文、模型锁定与强度，模糊提及不触发',()=>{
  const agents=['codex','claude']
@@ -116,7 +116,7 @@ test('后台编排只重试临时规划错误，创建和启动只提交一次',
   const services={notify(){},workflow:async(_,b)=>{
     calls.push(b.op)
     if(calls.length===1)throw Error('ECONNRESET')
-    if(b.op==='outline-goal')return {steps:['修改布局'],hints:[{token:'@codex:test'}],planId:randomUUID()}
+    if(b.op==='outline-goal')return {startable:true,steps:['修改布局'],hints:[{token:'@codex:test'}],planId:randomUUID()}
     assert.equal(b.steps[0].assignment,'@codex:test')
     return {line:1}
   },start:()=>{calls.push('start');throw Error('需要审批')}}

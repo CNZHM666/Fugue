@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -25,10 +26,10 @@ function fixture(t, plan) {
   // Use canonical casing on Windows, matching the isolated worktree guard.
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "fugue-check-")));
   t.after(() =>
-    fs.rmSync(root, {
+    fs.promises.rm(root, {
       recursive: true,
       force: true,
-      maxRetries: 5,
+      maxRetries: 10,
       retryDelay: 100,
     }),
   );
@@ -49,11 +50,11 @@ function fixture(t, plan) {
 let prompt=''; process.stdin.setEncoding('utf8'); for await(const c of process.stdin)prompt+=c
 console.log(JSON.stringify({type:'thread.started',thread_id:'test-session'}))
 const reviewer=process.argv.includes('read-only')
-if(!reviewer){
+if(!reviewer&&!prompt.includes('为什么这样改')){
  fs.writeFileSync('code.txt',prompt.includes('REJECT')?'revised':'edited')
  fs.writeFileSync('new.txt','new')
 }
-const result=reviewer?(fs.readFileSync('code.txt','utf8')==='revised'?'VERDICT: PASS':'VERDICT: REJECT'):'Updated code.'
+const result=reviewer?(fs.readFileSync('code.txt','utf8')==='revised'?'VERDICT_JSON {"verdict":"PASS","defects":[]}':'VERDICT_JSON {"verdict":"REWORK","defects":["REJECT code.txt"]}'):'Updated code.'
 console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:result}}))
 `,
   );
@@ -69,6 +70,39 @@ async function wait(r, expected = "review_ready") {
   for (let i = 0; i < 300 && r.status === "running"; i++) await delay(40);
   assert.equal(r.status, expected, r.error);
 }
+test("普通任务只有显式清单触发验收，缺文件保留隔离区",async t=>{
+  const {root,e}=fixture(t,"# demo\n")
+  const dispatch=contract=>e.dispatch({task:"@codex 解释如何生成 report.md",contract,requestId:randomUUID()}).run
+  const r=dispatch({files:["report.md"]})
+  await wait(r,"blocked")
+  assert.match(r.error,/report\.md/)
+  assert.equal(fs.readFileSync(path.join(root,"code.txt"),"utf8"),"base\n")
+  assert.throws(()=>dispatch({files:["../report.md"]}))
+})
+test("合并后追问保留验收和大纲状态，重启不重复交付",async t=>{
+  const {e,root,start}=fixture(t,"- @codex 修改首页\n")
+  const r=start()
+  await wait(r)
+  e.action(r.id,"merge")
+  assert.equal(r.status,"merged")
+  const {commit,deliveredAt}=r
+  const result=structuredClone(r.deliveryResult)
+  const original=r.steps[0].last
+  e.action(r.id,"followup","为什么这样改？只解释")
+  await wait(r,"merged")
+  assert.equal(r.snapshots.at(-1).phase,"discussion")
+  assert.equal(r.steps[0].last,original)
+  assert.equal(r.commit,commit)
+  assert.equal(r.deliveredAt,deliveredAt)
+  assert.deepEqual(r.deliveryResult,result)
+  assert.equal(r.sessionRecord.deliveries.length,1)
+  assert.equal(readPlan(root).nodes[0].meta.status,"merged")
+  assert.equal(fs.existsSync(r.cwd),false)
+  const restored=new Engine(root,()=>{},e.commands).runs.get(r.id)
+  assert.equal(restored.commit,commit)
+  assert.equal(restored.snapshots.length,2)
+  assert.equal(restored.sessionRecord.deliveries.length,1)
+})
 test("任务追问沿用原会话，单轮分析不改变后续任务权限", async t=>{
   const {e,start}=fixture(t,"- @codex 修改首页\n")
   const run=start()
@@ -76,13 +110,40 @@ test("任务追问沿用原会话，单轮分析不改变后续任务权限", as
   e.action(run.id,"followup","为什么这样改？先别动代码")
   await wait(run)
   assert.equal(run.snapshots.at(-1).session,true)
-  assert.equal(run.snapshots.at(-1).phase,"analysis")
-  assert.match(run.snapshots.at(-1).reply,/VERDICT/)
+  assert.equal(run.snapshots.at(-1).phase,"discussion")
+  assert.equal(run.snapshots.at(-1).reply,'Updated code.')
   e.action(run.id,"followup","帮我修改布局")
   await wait(run)
-  assert.equal(run.snapshots.at(-1).phase,"work")
+  assert.ok(run.snapshots.at(-1).prompt.includes('修改布局'))
   assert.equal(run.snapshots.at(-1).reply,"Updated code.")
 })
+test("输入区决定隔离权限，CLI 先讨论再实施，重启后同一任务继续", async t=>{
+  const {e,root}=fixture(t,"- @codex 请只读审查，先别动代码\n")
+  e.commands.codex.transport='exec'
+  fs.writeFileSync(e.commands.codex.args[0],String.raw`import fs from 'node:fs'
+    let body=''; for await(const c of process.stdin)body+=c
+    console.log(JSON.stringify({type:'thread.started',thread_id:'native'}))
+    if(body.includes('现在授权')&&!process.argv.includes('read-only'))fs.writeFileSync('code.txt','fixed')
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'本轮回复'}}))
+  `)
+  const run=e.start(0,readPlan(root).revision,{taskPermission:'default'})
+  await wait(run,'completed')
+  assert.equal(run.readOnlyDirect,undefined)
+  assert.equal(run.snapshots[0].phase,'analysis')
+  assert.equal(run.verificationState,'unverified')
+  assert.match(run.snapshots[0].prompt,/先别动代码/)
+  const restarted=new Engine(root,()=>{},e.commands)
+  const current=restarted.runs.get(run.id)
+  const question='现在授权修复上轮的问题。只能改 code.txt，不改既有测试和其他文件。不能改变传入数组。'
+  restarted.action(run.id,'followup',question,current.snapshots.length,undefined,false,undefined,undefined,'default')
+  await wait(current)
+  assert.equal(current.snapshots.at(-1).user,question)
+  assert.equal(current.snapshots.at(-1).session,true)
+  assert.notEqual(current.cwd,root)
+  assert.equal(fs.readFileSync(path.join(current.cwd,'code.txt'),'utf8'),'fixed')
+  assert.equal(fs.readFileSync(path.join(root,'code.txt'),'utf8'),'base\n')
+})
+
 test("显式只读运行即使标题包含修改意图也以只读参数启动 CLI", async (t) => {
   const { root, e } = fixture(t, "- @codex 修改配置\n");
   const run = e.start(0, readPlan(root).revision, { readOnly: true });
@@ -137,6 +198,40 @@ test("快速派发失败后保留原节点和错误，重发同一请求及重�
   assert.equal(readPlan(root).nodes.filter((n) => n.kind === "task").length, 1);
   assert.equal(restored.dispatch(task).run.id, retry.run.id);
 });
+test("第二阶段复核实际收到新目标，阻塞回复不能触发下一次复核",async t=>{
+  const {e,root}=fixture(t,"- 先做预览 <!-- pipeline:sequential -->\n  - @codex 实现 preview\n  - @codex 本轮不启用 apply <!-- role:review -->\n")
+  e.commands.codex.transport='exec'
+  fs.writeFileSync(e.commands.codex.args[0],String.raw`import fs from 'node:fs'
+    let body='';for await(const c of process.stdin)body+=c
+    console.log(JSON.stringify({type:'thread.started',thread_id:'stage'}))
+    const review=process.argv.includes('read-only')
+    let text='已完成'
+    if(review)text='VERDICT_JSON {"verdict":"PASS","defects":[]}'
+    else if(body.includes('受阻样本'))text='HANDOFF {"status":"blocked","readyForReview":false,"remaining":["需要授权"]}'
+    else {fs.writeFileSync('code.txt',body.includes('授权完成')?'apply':'preview');if(body.includes('授权完成'))text+='\nFUGUE_TURN {"action":"extend"}'}
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
+  `)
+  const run=e.start(0,readPlan(root).revision,{taskPermission:'default'})
+  await wait(run)
+  const send=q=>e.action(run.id,'followup',q,run.snapshots.length,undefined,false,undefined,undefined,'default')
+  send('授权完成剩余协议。实现 apply、history，不修改协议、样例、依赖和用户库。')
+  await wait(run)
+  const review=run.snapshots.at(-1)
+  assert.equal(review.role,'review')
+  assert.equal(review.goalVersion,2)
+  assert.match(review.prompt,/当前验收目标 v2/)
+  assert.match(review.prompt,/实现 apply、history/)
+  assert.equal(review.reviewTree,run.undoTree)
+  assert.equal(review.session,false)
+  const count=run.snapshots.length
+  send('实施受阻样本')
+  await wait(run,'blocked')
+  assert.equal(run.snapshots.length,count+1)
+  assert.equal(run.snapshots.at(-1).outcome,'blocked')
+  assert.equal(run.steps.at(-1).last,review.reply)
+  assert.equal(fs.readFileSync(path.join(root,'code.txt'),'utf8'),'base\n')
+})
+
 test("串行开发、只读审阅、拒绝返工、人工合并与重启恢复", async (t) => {
   const { e, start, root } = fixture(
     t,
@@ -193,7 +288,7 @@ test("重跑读取当前大纲，在原工作区开启新会话并保留各轮�
   e.action(r.id, "followup", "小改间距");
   await wait(r);
   assert.equal(r.steps[0].session, originalSession);
-  assert.equal(r.steps[0].lastPrompt, "小改间距");
+  assert.equal(r.snapshots.at(-1).user, '小改间距')
   const scratch = path.join(cwd, "stale.txt");
   fs.writeFileSync(scratch, "上一轮");
   const latest = readPlan(root);
@@ -656,6 +751,8 @@ test("仅从已交付结果提取候选决策与产物，不自动写入", async
   run.steps[0].last = "决定使用 SQLite。";
   assert.deepEqual((await call("inspect", 0)).candidates, []);
   e.action(run.id, "merge", "", changes(run, true).reviewTree);
+  assert.deepEqual((await call("inspect",0)).candidates.map(x=>x.type),["产物"])
+  run.snapshots.at(-1).handoff.decisions=["使用 SQLite"]
   const { candidates } = await call("inspect", 0);
   assert.deepEqual(
     candidates.map((x) => x.type),
@@ -670,7 +767,7 @@ test("重启后保留追问检查点，继续执行时恢复原追问", async (t
   const r = start();
   await wait(r);
   const prompt = "只修复布局";
-  r.snapshots.push({ ...r.snapshots.at(-1), kind: "followup", prompt });
+  r.snapshots.push({ ...r.snapshots.at(-1), kind: "followup", user:prompt, prompt:prompt+"\n旧诊断或说明" });
   r.status = "running";
   e.persist(r);
   const restarted = new Engine(root, () => {}, e.commands);
@@ -678,7 +775,10 @@ test("重启后保留追问检查点，继续执行时恢复原追问", async (t
   assert.equal(recovered.status, "interrupted");
   restarted.action(r.id, "resume");
   await wait(recovered);
-  assert.equal(recovered.snapshots.at(-1).prompt, prompt);
+  assert.equal(recovered.snapshots.at(-1).user,prompt);
+  assert.ok(recovered.snapshots.at(-1).prompt.startsWith(prompt+"\n"));
+  assert.equal(recovered.snapshots.at(-1).prompt.split("如本轮增补或替换目标").length,2);
+  assert.doesNotMatch(recovered.snapshots.at(-1).prompt,/旧诊断或说明/);
   assert.equal(recovered.snapshots.at(-1).kind, "followup");
 });
 test("启动中断时恢复节点锚点，等待用户确认再继续", async (t) => {
@@ -842,7 +942,9 @@ test("运行中补充按当前轮次排队，合并发送并保留每轮结果",
   assert.equal(r.snapshots[2].modelSwitch.automatic,false)
   assert.equal(r.snapshots[1].modelSwitch,undefined)
   assert.equal(r.snapshots[2].effort, "high");
-  assert.equal(r.snapshots[2].session, true);
+  assert.equal(r.snapshots[2].session, false);
+  assert.equal(r.steps[0].sessionsByModel[0].id, "test-session");
+  assert.match(r.snapshots[2].prompt, /再调整/);
   e.commands.secondary = {...e.commands.codex, protocol: "codex"};
   e.action(r.id, "followup", "保留导航", null, "@secondary:other");
   await wait(r);
@@ -908,7 +1010,7 @@ test("无变更自动完成，重启后追问可产生需人工审阅的差异",
     script,
     fs
       .readFileSync(script, "utf8")
-      .replace("if(!reviewer){", "if(!reviewer&&prompt.includes('动手')){"),
+      .replace("if(!reviewer&&!prompt.includes('为什么这样改')){", "if(!reviewer&&prompt.includes('动手')){"),
   );
   const r = start();
   for (let i = 0; i < 150 && r.status === "running"; i++) await delay(40);
@@ -927,7 +1029,7 @@ test("显式人工验收仍保留无变更确认", async (t) => {
   const script = path.join(root, ".agent-runs", "fixture.mjs");
   fs.writeFileSync(
     script,
-    fs.readFileSync(script, "utf8").replace("if(!reviewer){", "if(false){"),
+    fs.readFileSync(script, "utf8").replace("if(!reviewer&&!prompt.includes('为什么这样改')){", "if(false){"),
   );
   const r = start();
   await wait(r);
@@ -1080,14 +1182,14 @@ test("目标预览不写盘，实施与验收按依赖交接，拒绝一次后�
   const input = { ...spec, op: "goal", reviewer: "@checker", acceptance: draft.acceptance,
     steps: draft.steps.map(title => ({title})) };
   await assert.rejects(workflow(e, {...input, steps:[{title:"被篡改 <!-- kind:group -->"}]}), /单行/);
-  await assert.rejects(workflow(e, {...input, reviewer:"@pi"}), /只读/);
+  await assert.rejects(workflow(e, {...input, reviewer:"@codebuddy"}), /只读/);
   const saved = await workflow(e, input);
   await assert.rejects(workflow(e, input), /大纲已更新/);
   const r = e.start(null, saved.revision, {auto:true, selection:[saved.line]});
   await wait(r);
   assert.equal(r.steps.length,3);
   assert.equal(r.steps[2].agent,"checker");
-  assert.match(r.steps[1].lastPrompt, /390px 下无溢出/);
+  assert.match(r.snapshots[0].prompt, /390px 下无溢出/);
   assert.match(r.steps[2].lastPrompt, /前置交付 · 统一首页样式/);
   assert.equal(r.retries,1);
   assert.equal(verification(r).review, "模型复核通过");
@@ -1133,10 +1235,10 @@ test("清单保留分组、依赖与多条验收条件，拒绝不合法的层�
   assert.equal(find("图标").parent,find("界面").line);
   assert.equal(find("图标").meta.needs,find("排版").meta.uid);
   assert.equal(find("回归测试").meta.needs,find("图标").meta.uid);
-  assert.equal(nodes.filter(n=>n.kind==="constraint").length,2);
+  assert.equal(JSON.parse(decodeURIComponent(nodes.find(n=>n.meta.goal).meta.criteria)).length,2)
 });
 
-test("自动分工按风险、模式、最紧额度窗口和项目历史排序", async () => {
+test("额度与预留限制可用范围，明确指定优先，风险和历史不改写选择", async () => {
  const {choose, allowance, quotaOf, statsFor,parallelAreas}=await import('../lib/routing.mjs')
  const now=1000000
  const q=allowance({primary:{usedPercent:25,resetsAt:1200},secondary:{usedPercent:100,resetsAt:1300}},now)
@@ -1145,14 +1247,13 @@ test("自动分工按风险、模式、最紧额度窗口和项目历史排序",
  assert.deepEqual(quotaOf({quota:q},1400000),{})
  assert.equal(allowance({primary:{usedPercent:-1}},now),null)
  assert.equal(choose({title:'常规'},[{agent:'a',available:true,reserve:10}]),undefined)
- assert.equal(choose({title:'常规'},[{agent:'a',available:true,reserve:10,quota:{remaining:9,at:now}}],'balanced','',now),undefined)
+ assert.equal(choose({title:'常规'},[{agent:'a',available:true,reserve:10,quota:{remaining:9,at:now}}],now),undefined)
  const pool=[{agent:'work',available:true,models:['mini','reasoning-pro']},{agent:'other',available:true,models:['large'],quota:q}]
- assert.equal(choose({title:'权限迁移'},pool,'economy','',now).token,'@work:reasoning-pro')
- assert.equal(choose({title:'样式'},pool,'speed','',now).token,'@work:mini')
- assert.equal(choose({title:'样式'},pool,'quality','',now).token,'@work:reasoning-pro')
+ assert.equal(choose({title:'权限迁移',level:'high'},pool,now).token,'@work:mini')
+ assert.equal(choose({title:'样式',suggested:'@work:reasoning-pro'},pool,now).token,'@work:reasoning-pro')
  const stats=statsFor([{created:now,snapshots:Array.from({length:10},()=>({domain:'ui',agent:'work',model:'a',outcome:'failed',elapsed:10000}))}])
  const candidates=[{agent:'work',available:true,models:['a','b'],stats}]
- assert.equal(choose({title:'页面布局'},candidates).model,'b')
+ assert.equal(choose({title:'页面布局',domain:'ui'},candidates).model,'a')
  assert.equal(choose({title:'接口'},candidates).model,'a')
  const step=area=>({depth:0,title:area,hint:{title:area,independent:true,area}})
  assert.equal(parallelAreas([step('web'),step('web/src')],0),false)
@@ -1189,7 +1290,8 @@ for(const mode of ['auto','pause'])test('额度不足且已有改动时：'+(mod
    assert.deepEqual(r.snapshots[1].failover.files,['code.txt'])
    assert.match(r.steps[0].lastPrompt,/code\.txt/)
    assert.match(r.steps[0].lastPrompt,/partial/)
-   assert.match(r.steps[1].lastPrompt,/Updated code/)
+   if(r.snapshots[2].session)assert.equal(r.steps[1].session,r.steps[0].session)
+   else assert.match(r.steps[1].lastPrompt,/Updated code/)
  }
 })
 
@@ -1216,7 +1318,7 @@ test("计划中独立范围双路执行，汇合步骤保留两份产出",async 
  assert.deepEqual(r.files.sort(),['a','b'])
 })
 
-test("授权可撤回，新账号不会自动加入已确认的计划，失败命令触发下一步优先质量",async t=>{
+test("授权可撤回，新账号不会自动加入已确认的计划，失败命令不改变模型",async t=>{
  const {Scheduler}=await import('../lib/scheduler.mjs')
  const {e}=fixture(t,'# demo\n- 收件箱\n')
  const settings={pool:['backup','later']}
@@ -1227,10 +1329,10 @@ test("授权可撤回，新账号不会自动加入已确认的计划，失败�
  const step={agent:'codex',node:{title:'编写组件'},routing:{mode:'speed',level:'medium',domain:'ui',owner:'codex',pool:['codex','backup']}}
  scheduler.observe('codex',{primary:{usedPercent:100,resetsAt:Math.floor(Date.now()/1000)+60}})
  assert.equal(scheduler.select(step),'@backup:fast-mini')
- assert.equal(scheduler.select(step,'',[],true),'@backup:reasoning-pro')
- scheduler.configure('codex',['later'],'balanced')
+ assert.equal(scheduler.select(step),'@backup:fast-mini')
+ scheduler.configure('codex',['later'])
  assert.throws(()=>scheduler.select(step),/不可用/)
- assert.throws(()=>scheduler.configure('codex',['unregistered'],'balanced'),/账号/)
+ assert.throws(()=>scheduler.configure('codex',['unregistered']),/账号/)
 })
 
 import {handoff,pending,manageGoals} from '../lib/task-actions.mjs'
@@ -1327,18 +1429,22 @@ test('原生会话失效且无工具操作时仅重新连接一次',async t=>{
   const {e,start}=fixture(t,'- @codex 保持接口兼容\n')
   const run=start()
   await wait(run)
+  e.action(run.id,'followup','检查接口参数',null,'@codex:next')
+  await wait(run)
   const script=e.commands.codex.args[0]
   fs.writeFileSync(script,"if(process.argv.includes('resume')){ console.error('session not found'); process.exit(1) }\n"+fs.readFileSync(script,'utf8'))
-  e.action(run.id,'followup','继续检查布局',null,'@codex:next')
+  e.action(run.id,'followup','继续检查布局',null,'@codex')
   await wait(run)
-  assert.equal(run.snapshots.length,3)
-  assert.equal(run.snapshots[1].sessionExpired,true)
-  assert.equal(run.snapshots[2].session,false)
-  assert.match(run.snapshots[2].prompt,/保持接口兼容/)
-  assert.match(run.snapshots[2].prompt,/继续检查布局/)
+  assert.equal(run.snapshots.length,4)
+  assert.equal(run.snapshots[2].modelSwitch.restored,true)
+  assert.equal(run.snapshots[2].sessionExpired,true)
+  assert.equal(run.snapshots[3].session,false)
+  assert.match(run.snapshots[3].prompt,/保持接口兼容/)
+  assert.match(run.snapshots[3].prompt,/检查接口参数/)
+  assert.match(run.snapshots[3].prompt,/继续检查布局/)
 })
 
-test("旧终端启动失败仅在工作树一致时恢复待合并结果", async (t) => {
+test("终端启动失败时即使目录内容恢复也不可伪造交付", async (t) => {
   const { root, e, start } = fixture(t, "- @codex 编辑\n");
   const r = start();
   await wait(r);
@@ -1356,12 +1462,12 @@ test("旧终端启动失败仅在工作树一致时恢复待合并结果", async
   fs.writeFileSync(file, "edited");
   const next = new Engine(root, () => {}, e.commands);
   const restored = next.runs.get(r.id);
-  assert.equal(restored.status, "review_ready");
-  assert.equal(restored.terminalAttempts.length, 2);
-  assert.equal(restored.steps[0].last, "Updated code.");
-  assert.equal(restored.interactive, false);
-  next.action(r.id, "merge");
-  assert.equal(fs.readFileSync(path.join(root,"code.txt"),"utf8"), "edited");
+  assert.equal(restored.status, "failed");
+  assert.throws(()=>next.action(r.id, "merge"));
+  assert.equal(fs.readFileSync(path.join(root,"code.txt"),"utf8"), "base\n");
+
+
+
 });
 
 test("内部交接协议不进入可见回答，保留普通文本和代码示例", async () => {
@@ -1374,7 +1480,7 @@ test("内部交接协议不进入可见回答，保留普通文本和代码示�
 })
 
 test("打包缺少产物时保留现场，续接生成的文件与代码分开交付", async t=>{
-  const {e,start,root}=fixture(t,"- @codex 生成 exe 安装包\n")
+  const {e,start,root}=fixture(t,"- @codex 生成 exe 安装包 <!-- contract:%7B%22delivery%22%3A%22exe%22%7D -->\n")
   const run=start()
   await wait(run,"blocked")
   assert.match(run.error,/EXE/)
@@ -1400,7 +1506,7 @@ test('普通隔离任务接力保留追问、现场和原生会话，切回只�
     process.stdin.on('data',c=>text+=c)
     process.stdin.on('end',()=>{
       console.log(JSON.stringify({type:'thread.started',thread_id:'original-thread'}))
-      if(text==='保留旧导航，增加快捷入口'){
+      if(text.startsWith('保留旧导航，增加快捷入口')){
         fs.writeFileSync('layout.txt','partial')
         console.error('quota exceeded')
         process.exitCode=1
@@ -1427,9 +1533,170 @@ test('普通隔离任务接力保留追问、现场和原生会话，切回只�
   assert.deepEqual(relay.failover.progress.requests,['保留旧导航，增加快捷入口'])
   assert(relay.failover.progress.files.includes('layout.txt'))
   assert.equal(fs.readFileSync(path.join(r.cwd,'layout.txt'),'utf8'),'partial')
-  assert.equal(r.steps[0].sessionsByAgent[0].session,'original-thread')
+  assert.equal(r.steps[0].sessionsByModel[0].id,'original-thread')
   e.action(r.id,'followup','继续核实',null,'@codex')
   await wait(r)
   assert(r.snapshots.at(-1).modelSwitch.restored)
   assert.match(r.snapshots.at(-1).prompt,/Updated code/)
+})
+
+test('合并后的追问超时、主动停止与进程重启都保留交付和大纲',async t=>{
+  const {e,root,start}=fixture(t,"- @codex 修改首页\n")
+  const r=start()
+  await wait(r)
+  e.action(r.id,'merge')
+  const check=run=>{
+    assert.equal(run.status,'merged')
+    assert.equal(run.commit,commit)
+    assert.deepEqual(run.deliveryResult,result)
+    assert.deepEqual(run.files,files)
+    assert.equal(run.deliveredAt,deliveredAt)
+    assert.equal(readPlan(root).text,plan)
+    assert.equal(run.sessionRecord.deliveries.length,1)
+    assert(!fs.existsSync(run.cwd))
+    assert(!run.priorDelivery)
+  }
+  const {commit,files,deliveredAt}=r,result=structuredClone(r.deliveryResult),plan=readPlan(root).text
+  const script=path.join(root,'.agent-runs','fixture.mjs')
+  fs.writeFileSync(script,"process.exit(124)")
+  e.action(r.id,'followup','请解释')
+  await wait(r,'merged')
+  check(r)
+  fs.writeFileSync(script,"setInterval(()=>{},500)")
+  e.action(r.id,'followup','请解释')
+  const running=fs.readFileSync(r.record,'utf8')
+  assert.equal(JSON.parse(running).priorDelivery.before.commit,commit)
+  e.action(r.id,'stop')
+  await wait(r,'merged')
+  check(r)
+  const {setup}=await import('../lib/git.mjs')
+  setup(root,JSON.parse(running))
+  fs.writeFileSync(r.record,running)
+  check(new Engine(root,()=>{},e.commands).runs.get(r.id))
+})
+test('复核改为建议型不硬阻断交付，测试明确失败时待审阅且支持知情交付',async t=>{
+  const {e,root,start}=fixture(t,"- @codex 修改首页\n")
+  const {prepareDelivery}=await import('../lib/delivery.mjs')
+  const {evaluateVerificationState}=await import('../lib/check-runner.mjs')
+  const r=start()
+  await wait(r)
+  const tree=changes(r,true).reviewTree
+  r.steps.push({review:true,node:{meta:{}}})
+  assert.equal(prepareDelivery(e,r,tree).reviewTree,tree)
+  r.steps.pop()
+  r.snapshots[0].activities=[{kind:'命令',label:'npm test',status:'failed',exitCode:1}]
+  for(const goal of [undefined,'v1']){
+    Object.assign(r.steps[0],{goal,selfCheck:!!goal})
+    e.next(r)
+    assert.equal(r.status,'review_ready')
+    const summary=evaluateVerificationState(r,{currentTree:tree})
+    assert.equal(summary.state,'failed')
+    assert.match(summary.detail,/npm test/)
+    assert.throws(()=>e.action(r.id,'merge','',tree),/未通过/)
+  }
+  assert.equal(fs.readFileSync(path.join(root,'code.txt'),'utf8'),'base\n')
+  e.action(r.id,'merge','',tree,undefined,undefined,undefined,undefined,undefined,true)
+  assert.equal(r.deliveryResult.verification,'failed')
+  assert.match(r.deliveryResult.acceptedFailure,/npm test/)
+})
+
+test('只读分析交接和派生按当前授权在独立工作区启动',async t=>{
+  const {root,e}=fixture(t,'# 项目\n')
+  const {workflow}=await import('../lib/workflow.mjs')
+  const {handoff,forkRun}=await import('../lib/task-actions.mjs')
+  const src=e.dispatch({task:'@codex 检查首页',requestId:randomUUID(),readOnly:true}).run
+  await wait(src,'completed')
+  const assign='@codex'
+  const start=(engine,created,b)=>engine.start(null,created.revision,{...b,auto:true,selection:created.selection||[created.line]})
+  for(const mode of ['handoff','fork','readonly']){
+    const request={id:src.id,turnCount:src.snapshots.length,title:'实施',assignment:assign,
+      taskPermission:mode==='readonly'?'readonly':'default',steps:[{assignment:assign,title:'更新首页'}]}
+    const r=mode==='handoff'?await handoff(e,request,workflow):await forkRun(e,request,workflow,start)
+    await wait(r,mode==='readonly'?'completed':'review_ready')
+    if(mode!=='readonly'){
+      assert.notEqual(r.cwd,root)
+      assert.equal(fs.readFileSync(path.join(r.cwd,'code.txt'),'utf8'),mode==='handoff'?'revised':'edited')
+      assert(r.steps[0].criteria?.length>0)
+    }
+    assert.equal(fs.readFileSync(path.join(root,'code.txt'),'utf8'),'base\n')
+  }
+})
+
+test('独立任务默认只派发一次原始请求，不启用自主规划和布局门禁',async t=>{
+  const {e,root}=fixture(t,'# 测试\n')
+  const {submitDraft}=await import('../lib/draft-submit.mjs')
+  e.scheduler={settings:()=>({mode:'balanced'}),refresh:()=>assert.fail('普通任务不需要规划刷新')}
+  fs.writeFileSync(path.join(root,'.agent-runs','fixture.mjs'),[
+    "import fs from 'node:fs'",
+    "fs.writeFileSync('app.css','body { margin: 0 }')",
+    "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'修改完成'}}))"
+  ].join('\n'))
+  e.checkLayoutBeforeReview=()=>assert.fail('未要求布局实测')
+  const b={title:'调整页面',usageId:randomUUID(),version:randomUUID(),revision:readPlan(root).revision,
+    sourceVersion:'head',mode:'balanced',assignment:'@codex',originalRequest:'修改页面边距为零',steps:[{assignment:'@codex',title:'调整页面'}],
+    smart:false,checks:[],taskPermission:'default'}
+  const submit=()=>submitDraft(e,b,{checkSource:()=>{},workflow:()=>assert.fail('不应创建自主目标')})
+  const {id}=await submit()
+  const r=e.runs.get(id)
+  await wait(r)
+  assert.equal(r.steps[0].goal,undefined)
+  assert.equal(r.snapshots[0].prompt.split(b.originalRequest).length,2)
+  assert.deepEqual(r.files,['app.css'])
+  assert.equal((await submit()).id,id)
+  assert.equal(e.runs.size,1)
+})
+
+test('本地 /detail 对当前文件版本只给出一个验证结论，展示实际命令与失败用例',async t=>{
+  const {execFileSync}=await import('node:child_process')
+  const {Scheduler}=await import('../lib/scheduler.mjs')
+  const {sessionBinding}=await import('../lib/model-sessions.mjs')
+  const {root,e,start}=fixture(t,'- @codex 更新首页\n')
+  const r=start()
+  await wait(r)
+  const action={kind:'命令',label:'npm test',status:'failed',exitCode:1,tap:{failed:['clock'],fail:1}}
+  const handoff={checks:[['npm test','failed']],claimedComplete:[]}
+  Object.assign(r.snapshots[0],{activities:[action],handoff})
+  e.scheduler=new Scheduler(e,()=>({}),()=>{},()=>({}))
+  const key=sessionBinding(e,'codex',r,r.steps[0])
+  const cached={token:'@codex:gpt-5.4',protocol:'codex',id:'warm',cwd:r.cwd,binding:key,after:1,updatedAt:Date.now()}
+  r.steps[0].sessionKey=key
+  r.steps[0].sessionsByModel=[cached,{...cached,token:'@codex:wrong-user',binding:'old'},{...cached,token:'@codex:wrong-dir',cwd:root}]
+  e.persist(r)
+  const home=path.join(root,'.agent-runs','http-fixture')
+  fs.mkdirSync(home)
+  fs.writeFileSync(path.join(home,'agents.json'),JSON.stringify(e.commands))
+  const script=[
+    "import {EventEmitter} from 'node:events'",
+    "import assert from 'node:assert/strict'",
+    "import fs from 'node:fs'",
+    "process.argv[2]=process.env.FUGUE_PROJECT",
+    "const worker=process.parentPort=new EventEmitter()",
+    "worker.postMessage=msg=>{if(msg.type==='ready')setImmediate(()=>check(msg.port).then(()=>process.exit(0),err=>{console.error(err);process.exit(1)}))}",
+    "async function check(port){",
+    "const origin='http://127.0.0.1:'+port",
+    "const html=await (await fetch(origin)).text()",
+    "const token=html.match(/name=\"token\" content=\"([^\"]+)\"/)[1]",
+    "for(const state of ['failed','unverified']){",
+    "const res=await fetch(origin+'/detail',{method:'POST',headers:{'x-fugue-token':token,'Content-Type':'application/json'},body:JSON.stringify({id:process.env.JOB_ID})})",
+    "const detail=await res.json()",
+    "assert(res.ok,detail.error)",
+    "assert.deepEqual(detail.warmModels,['@codex','@codex:gpt-5.4'])",
+    "assert.equal(detail.verificationState,state)",
+    "assert.equal(detail.verificationSummary.state,state)",
+    "assert.equal(detail.ledgerEntry.verificationState,state)",
+    "assert.equal(detail.report.verification.state,state)",
+    "assert.deepEqual(detail.turns.at(-1).handoff.checks,[['npm test','failed']])",
+    "if(state==='failed'){",
+    "assert.deepEqual(detail.verificationSummary.failures,[{command:'npm test',exitCode:1,cases:['clock']}])",
+    "fs.appendFileSync(process.env.EDIT_FILE,'modified')",
+    "}",
+    "}",
+    "const state=await fetch(origin+'/state',{method:'POST',headers:{'x-fugue-token':token,'Content-Type':'application/json'},body:'{}'})",
+    "assert.equal((await state.json()).capabilities.sessionModelSwitch,true)",
+    "}",
+    "await import('./server.mjs')"
+  ].join('\n')
+  execFileSync(process.execPath,['--input-type=module','-e',script],{timeout:25000,windowsHide:true,
+    cwd:new URL('../',import.meta.url),env:{...process.env,FUGUE_REMOTE:'0',FUGUE_PORT:'0',FUGUE_HOME:home,FUGUE_PROJECT:root,
+      JOB_ID:r.id,EDIT_FILE:path.join(r.cwd,'code.txt')}})
 })

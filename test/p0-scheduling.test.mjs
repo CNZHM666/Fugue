@@ -44,7 +44,7 @@ function waitForStatus(run, target = 'review_ready', timeout = 15000) {
   })
 }
 
-test('P0.2: 临近重置短窗口优先消化，保护周限额吃紧账号', () => {
+test('额度窗口保留真实数据，不触发跨账号调度或强度变更', () => {
   const now = 10_000_000
   const expiringAcc = {
     agent: 'codex',
@@ -70,17 +70,16 @@ test('P0.2: 临近重置短窗口优先消化，保护周限额吃紧账号', ()
   assert.equal(q.shortWindow.window, '5h')
   assert.equal(q.longWindow.window, 'weekly')
 
-  const pick = choose({ title: '补充单元测试' }, [weeklyTightAcc, expiringAcc], 'balanced', '', now)
-  assert.equal(pick.agent, 'codex')
-  assert.equal(pick.expiring, true)
-  assert.match(pick.reason, /重置，优先消化/)
-  assert.equal(pick.effort, 'medium')
+  const pick = choose({ title: '补充单元测试' }, [weeklyTightAcc, expiringAcc], now)
+  assert.equal(pick.agent,'claude')
+  assert.equal(pick.effort,undefined)
+  assert.equal(choose({title:'测试',suggested:'@codex:gpt-5~high'},[weeklyTightAcc,expiringAcc]).effort,'high')
 
-  const lowPick = choose({ title: '修正注释拼写' }, [expiringAcc], 'balanced', '', now)
-  assert.equal(lowPick.effort, 'low')
+  const lowPick = choose({ title: '修正注释拼写',level:'low' }, [expiringAcc], now)
+  assert.equal(lowPick.effort, undefined)
 
-  const highPick = choose({ title: '安全架构重构' }, [expiringAcc], 'balanced', '', now)
-  assert.equal(highPick.effort, 'high')
+  const highPick = choose({ title: '安全架构重构',level:'high' }, [expiringAcc], now)
+  assert.equal(highPick.effort, undefined)
 })
 
 test('P0.2: 历史实测 Token 样本 >= 5 时覆盖模型名正则成本档位', () => {
@@ -109,7 +108,7 @@ test('P0.2: 历史实测 Token 样本 >= 5 时覆盖模型名正则成本档位'
 })
 
 test('P0.2 + P0.3: 规划模型保留思考强度且正则不强行覆写模型难度判断', async (t) => {
-  assert.equal(describe('权限配置说明文档').level, 'high')
+  assert.equal(describe('权限配置说明文档').level, 'medium')
   assert.equal(
     describe('权限配置说明文档', { title: '权限配置说明文档', level: 'low', domain: 'docs' }).level,
     'low',
@@ -129,7 +128,7 @@ test('P0.2 + P0.3: 规划模型保留思考强度且正则不强行覆写模型�
   const draft = await goal(engine, plan, { items: [] }, spec, async () =>
     JSON.stringify({
       label: '权限文档',
-      readOnly: false,
+      reviewRequired: true, readOnly: false,
       steps: ['权限配置说明文档'],
       hints: [{ token: '@codex:standard~low', level: 'low', domain: 'docs', reason: '纯文案修改，低强度即可。' }],
       review: { token: '@claude:sonnet~medium', level: 'medium', reason: '跨模型 Claude 只读验收。' },
@@ -160,10 +159,33 @@ test('P0.2 + P0.3: 规划模型保留思考强度且正则不强行覆写模型�
   assert.equal(revStep.review, true)
 })
 
-test('P0.3: Claude Code 支持只读复核（含防偷改树校验）、定时复核与图片路径传递', async (t) => {
+test('混合附件计划保存再加载时仅向依赖原图的步骤传图',async t=>{
+  const root=gitProject(t)
+  const engine=new Engine(root,()=>{},{
+    agy1:{command:process.execPath,protocol:'antigravity'},
+    legacy:{command:process.execPath,protocol:'text'},
+  })
+  const {fileSet}=await import('../lib/files.mjs')
+  engine.materials=fileSet(root,root)
+  const {id}=engine.materials.store([{name:'layout.png',data:'iVBORw0KGgo='},
+    {name:'notes.txt',data:Buffer.from('spec').toString('base64')}])
+  await goal(engine,readPlan(root),{items:[]},{op:'goal',assignment:'@agy1',title:'混合任务',files:id,
+    steps:[{title:'看图',assignment:'@agy1:gemini-4-neon-medium'},
+      {title:'整理接口',assignment:'@legacy',hint:{requiresImages:false}}],acceptance:'检查结果'})
+  const saved=readPlan(root)
+  const steps=engine.prepareSteps(saved,saved.nodes.filter(n=>n.kind==='task'),false)
+  assert.deepEqual(steps.map(s=>s.vision),[true,false])
+  const [first,second]=steps.map(s=>engine.materials.load(s.files,s.vision))
+  assert.equal(first.images.length,1)
+  assert.deepEqual(second.images,[])
+  assert.match(second.note,/spec/)
+  assert.doesNotMatch(second.note,/layout.png/)
+})
+
+test('P0.3: Claude Code 支持只读复核（含防偷改树校验）、定时复核与图片内容传递', async (t) => {
   assert.equal(supportsReadOnly('claude'), true)
   assert.equal(supportsVision('claude'), true)
-  assert.equal(supportsVision('opencode'), false)
+  assert.equal(supportsVision('opencode'), true)
 
   const root = gitProject(t)
   const reviewScript = path.join(root, '.agent-runs', 'claude-review.cjs')
@@ -175,7 +197,7 @@ test('P0.3: Claude Code 支持只读复核（含防偷改树校验）、定时�
     let input='';process.stdin.on('data',c=>input+=c)
     process.stdin.on('end',()=>{
       if(input.includes('TAMPER')) fs.writeFileSync('README.md','tampered')
-      console.log(JSON.stringify({type:'result',result:JSON.stringify({args,input})+'\\nVERDICT: PASS'}))
+      console.log(JSON.stringify({type:'result',result:JSON.stringify({args,input})+'\\nVERDICT_JSON {"verdict":"PASS","defects":[]}'}))
     })`,
   )
   const devScript = path.join(root, '.agent-runs', 'codex-dev.cjs')
@@ -207,7 +229,7 @@ test('P0.3: Claude Code 支持只读复核（含防偷改树校验）、定时�
   })
   assert.equal(created.items[0].token, '@claude')
 
-  // 2. Claude Code 非交互支持图片附件并注入路径
+  // 2. Claude Code 非交互支持图片附件并传输图片内容
   const imgPath = path.join(root, 'mock.png')
   fs.writeFileSync(imgPath, 'png')
   const captured = await new Promise((resolve, reject) => {
@@ -227,8 +249,11 @@ test('P0.3: Claude Code 支持只读复核（含防偷改树校验）、定时�
       },
     )
   })
-  assert.match(captured, /Read 工具查看/)
-  assert(captured.includes('mock.png'))
+  const packet=JSON.parse(captured.split('\n')[0])
+  assert(packet.args.includes('--input-format'))
+  assert.deepEqual(JSON.parse(packet.input).message.content[1],{
+    type:'image',source:{type:'base64',media_type:'image/png',data:Buffer.from('png').toString('base64')}
+  })
 
   // 3. Claude Code 只读复核若偷改文件，被树哈希强校验拦截
   const saved = await goal(engine, readPlan(root), { items: [] }, {
@@ -306,7 +331,7 @@ test('P0.1 + P0.4: 已确认分工中途撞 429 自动跨池接力并生成调�
   const digest = routingSummary(run)
   assert.equal(digest.failovers, 1)
   assert.deepEqual(digest.accounts.sort(), ['claude', 'codex'])
-  assert.equal(digest.lowEffortSteps, 1)
+  assert.equal(digest.lowEffortSteps, 0)
   assert.equal(digest.entries.length, 1)
 })
 
@@ -374,7 +399,7 @@ test('自动接力独立于自动调度，保留旧授权、主动关闭与账�
   const boot=()=>new Scheduler(engine,()=>stored,v=>{stored=v})
   const scheduler=boot()
   assert.deepEqual(scheduler.relayIds(),['claude'])
-  scheduler.configure('codex',['scan'],'balanced')
+  scheduler.configure('codex',['scan'])
   assert.deepEqual(scheduler.relayIds(),['claude'])
   assert.equal(scheduler.setRelay('backup',true,true),true)
   assert.deepEqual(scheduler.ids('codex'),['codex','scan'])
@@ -386,7 +411,7 @@ test('自动接力独立于自动调度，保留旧授权、主动关闭与账�
   scheduler.setRelay('claude',false)
   scheduler.resources=()=>[{agent:'claude',protocol:'claude',available:true,models:['sonnet'],stats:{}}]
   const step={agent:'codex',node:{title:'更新页面',meta:{}},routing:{owner:'codex',pool:['codex','claude'],mode:'balanced',level:'low'}}
-  assert.throws(()=>scheduler.select(step,'',['codex'],false,{failover:true}),/账号不可用/)
+  assert.throws(()=>scheduler.selectRelay(step,['codex']),/账号不可用/)
 })
 test('默认接力并等待，已保存的四种限额策略保持不变',()=>{
   for(const failover of [undefined,'auto','pause','wait','pool-wait']){
@@ -490,9 +515,9 @@ test('接力优先选择有实际余额的模型，跳过共用额度、未授�
   const resource=(agent,remaining)=>({agent,protocol:agent==='claude'?'claude':'codex',available:true,models:['mini'],stats:{},windows:remaining==null?[]:[{window:'5h',remaining,at:Date.now()}]})
   scheduler.resources=()=>[resource('unknown'),resource('outside',100),{...resource('shared',100),sharedWith:['codex']},resource('claude',22)]
   const s={agent:'codex',model:'mini',node:{title:'修改页面',meta:{}},routing:{owner:'codex',pool,level:'medium',domain:'ui',mode:'balanced',confirmed:'@codex:mini',backup:'@unknown:mini'}}
-  scheduler.select(s,'',['codex'],false,{failover:true})
+  scheduler.selectRelay(s,['codex'])
   assert.equal(s.agent,'claude')
-  scheduler.select(s,'',['codex','claude'],false,{failover:true})
+  scheduler.selectRelay(s,['codex','claude'])
   assert.equal(s.agent,'unknown')
 })
 
@@ -510,7 +535,7 @@ test('复核中途触发限额时，同模型同强度换号并在只读沙箱�
       if(!args.includes('read-only'))throw Error('review sandbox required')
       if(args[0]==='first'){console.error('usage limit reached');process.exitCode=1;return}
       if(!input.includes('one.txt')||fs.readFileSync('one.txt','utf8')!=='confirmed')throw Error('review context missing')
-      msg('VERDICT: PASS')
+      msg('VERDICT_JSON {"verdict":"PASS","defects":[]}')
     })`)
   const cli=name=>({command:process.execPath,protocol:'codex',args:[script,name],transport:'exec',models:['mini','standard']})
   const engine=new Engine(root,()=>{},{codex:cli('work'),first:cli('first'),second:cli('second')})

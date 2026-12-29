@@ -13,8 +13,9 @@
 }
 .workArea:has(#consoleStage:is(.inDiscussion,.hubChat,.inDraftTask):not([hidden])) .workHeader{flex:none}
 .workArea:has(#consoleStage:is(.inDiscussion,.hubChat,.inDraftTask):not([hidden])) main{
-  flex:1;min-height:0;display:flex;flex-direction:column;margin-block:0;padding-top:10px;max-width:760px
+  flex:1;min-height:0;display:flex;flex-direction:column;margin-block:0;padding-top:10px;--project-composer-width:var(--chat-width);max-width:var(--chat-width)
 }
+.workArea:has(#consoleStage:is(.inDiscussion,.inDraftTask):not(.withDraftInput,[hidden]) .discussionEmpty) #conversationSurface{padding-top:0}
 #consoleStage.withDraftInput:not([hidden]){display:flex;flex-direction:column}
 #consoleStage:is(.inDiscussion,.hubChat,.inDraftTask):not([hidden]),body.hubView #consoleStage.startingTask:is(.hubChat,.projectHubMode):not([hidden]){
   display:flex;flex-direction:column;justify-content:flex-start;min-height:0;flex:1;
@@ -36,7 +37,7 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
 #consoleStage.hubChat #controlResponse:not(:empty){
   margin:0;display:flex;flex-direction:column;flex:1;min-height:0;padding:0;border:0;background:transparent
 }
-#consoleStage.hubChat #controlHub .hubQuestions{margin-block:0;padding-block:18px 24px;font:400 14.5px/1.75 var(--sans)}
+#consoleStage.hubChat #controlHub .hubQuestions{margin-block:0;padding-block:18px 24px;font:400 var(--chat-size)/var(--chat-leading) var(--sans)}
 #consoleStage.hubChat #controlHub .hubQuestions p{max-height:none;white-space:normal;overflow:visible}
 #consoleStage.inDraftTask :is(#discussion,#controlHub,.workspace,#starterTitle,#starterTools){display:none!important}
 #consoleStage:is(.hubChat,.inDiscussion,.inDraftTask) #inbox .send{flex-basis:32px}
@@ -48,7 +49,6 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
 .discussionHead strong{font:600 18px/1.45 var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .discussionHead .spacer{flex:1}
 #hubChatHeading{border:0;min-width:0;padding:0;gap:7px;flex:0 1 auto}
-#hubChatHeading strong{font:550 15px/1.45 var(--sans)}
 #hubChatHeading button{-webkit-app-region:no-drag}
 #controlHub .hubQuestions .answerActions .uiIconButton{display:grid;place-items:center;width:29px;height:29px;padding:0}
 .discussionHead .discussionIcon:first-child{margin-left:-5px}
@@ -60,8 +60,181 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
   --gutter:0px;flex:1;min-height:0;margin-block:0;padding-block:18px 24px
 }
 .withDraftInput #discussion .discussionFeed{flex:auto;max-height:38dvh;padding-block:8px}
-.discussionReply{margin-bottom:22px}
-#discussion .prose,.discussionHistory .prose{font:400 14.5px/1.75 var(--sans);color:var(--ink);overflow-wrap:anywhere;min-width:0;overflow-x:auto}
+.discussionReply{margin-bottom:var(--turn-gap)}
+.workHeader #taskTabList{display:flex;align-items:center;gap:4px;overflow:hidden;min-width:0}
+.workHeader #taskTabList .workFocusSlash{color:var(--muted);opacity:.42;font:400 13px/1 var(--sans);flex:none;user-select:none;padding:0 1px}
+.workHeader #taskTabList .taskFocus{background:transparent;border:0;min-width:0;flex:0 1 auto;padding:0 2px 0 4px;font:600 13.5px/20px var(--sans);box-shadow:none}
+.workHeader .backgroundTaskTab,.workHeader .taskOptions:not([hidden]){
+  display:inline-flex;align-items:center;gap:5px;min-width:0;height:26px;min-height:0;
+  border:0;box-shadow:none;background:none;color:var(--muted);border-radius:6px;padding:5px;font:500 13px var(--sans)
+}
+.workHeader .taskOptions{flex:none}
+.workHeader .backgroundTaskTab{max-width:132px;flex:0 1 auto}
+.backgroundTaskTab span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.workHeader :is(.backgroundTaskTab,.taskOptions):hover{background:var(--soft);color:var(--ink)}
+@media(hover:hover){.workHeader .taskFocus:not(:hover,:focus-within) .taskOptions{opacity:0}}
+.workHeader #projectMainTab:has(+ #agentMenuButton:not([hidden])){padding-right:6px}
+.workHeader #agentMenuButton:not([hidden]){position:relative;display:grid;place-items:center;flex:none;width:22px;height:28px;min-height:0;margin-left:-3px;padding:0;background:none;border:0;box-shadow:none;border-radius:7px;color:var(--muted);-webkit-app-region:no-drag;transition:background-color .13s ease,color .13s ease}
+.workHeader #agentMenuButton:is(:hover,:focus-visible){background:color-mix(in srgb,var(--ink) 5%,transparent);color:var(--ink)}
+#agentMenu{position:fixed;inset:auto;margin:0;width:min(224px,95vw);padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:13px;box-shadow:var(--popup-shadow,0 8px 30px #0002);-webkit-app-region:no-drag}
+#agentMenu button:not([hidden]){display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;box-shadow:none;border-radius:8px;background:none;color:var(--ink);font:500 13px/1.4 var(--sans)}
+#agentMenu button:is(:hover,:focus-visible){background:var(--soft)}
+#agentMenu button svg{color:var(--muted)}
+#agentMenu kbd{margin-left:auto;font:400 11px var(--sans);color:var(--muted)}
+#agentMenu button:disabled{opacity:.5;cursor:default}
+#conversationTools:not([hidden]){display:flex;align-items:center;gap:3px;flex:none;margin-inline-start:auto}
+#conversationTools button{background:none;border:0;box-shadow:none;display:flex;align-items:center;gap:5px;color:var(--muted);font:500 13px var(--sans);padding:6px 8px;border-radius:7px}
+#conversationTools button:hover{background:var(--soft);color:var(--ink)}
+@media(max-width:1050px){#conversationTools button span{display:none}}
+@container (max-width:500px){
+  .workHeader #projectMainTab{padding-inline:7px}
+  .workHeader #projectMainTab span{display:none}
+  #conversationTools button{padding-inline:5px}
+  #conversationTools button span{display:none}
+}
+#discussion .discussionFeed{overflow-anchor:none;scrollbar-gutter:stable;position:relative}
+#discussion{position:relative}
+#discussion .toLatestMessage:not([hidden]){position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:6px 12px;border:1px solid var(--line);border-radius:18px;font:500 13px/1.5 var(--sans);box-shadow:0 3px 16px #0001;background:var(--surface);color:var(--ink);z-index:2}
+#discussion .turnSpace{pointer-events:none;flex-shrink:0}
+#discussion .sentMessage{margin-block:12px 10px}
+#discussion .liveChat{margin-bottom:24px}
+#discussion .answerActions{opacity:1!important;flex-wrap:wrap;height:auto;min-height:30px;gap:6px}
+.replyDuration,.replyStatus,.taskMessageTitle,.runCardMeta,.queueTag{font:400 12px/1.6 var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
+:is(.flowBody,.sideChatFeed) details.replyProcess{
+  border:0;box-shadow:none;background:none;margin:0 0 12px;padding:0;min-width:0
+}
+:is(.flowBody,.sideChatFeed) .replyProcess.replyDuration{
+  display:flex;align-items:center;width:fit-content;margin:0 0 12px;padding:3px 0;min-height:24px;
+  font:400 13px/1.5 var(--sans);font-variant-numeric:tabular-nums;color:var(--muted)
+}
+:is(.flowBody,.sideChatFeed) .replyProcess>summary.replyDuration{
+  display:flex;align-items:center;gap:6px;width:fit-content;padding:3px 0;min-height:24px;
+  font:400 13px/1.5 var(--sans);font-variant-numeric:tabular-nums;
+  cursor:pointer;list-style:none;color:var(--muted);border:0;background:none
+}
+:is(.flowBody,.sideChatFeed) .replyProcess>summary.replyDuration::before,
+:is(.flowBody,.sideChatFeed) .replyProcess>summary.replyDuration::-webkit-details-marker{display:none}
+:is(.flowBody,.sideChatFeed) .replyProcess>summary.replyDuration:hover{color:var(--ink)}
+.replyProcess>summary .ui-right{transition:transform .15s}
+.replyProcess[open]>summary .ui-right{transform:rotate(90deg)}
+.replyProcess>.replySteps{margin:6px 0 16px 3px;padding-left:13px;border-left:1px solid var(--line);min-width:0}
+.replySteps .processNote{margin:6px 0}
+.replySteps>.processTimeline{white-space:normal}
+
+#discussion .linkedRun{
+  display:flex;align-items:center;flex-wrap:wrap;gap:12px 22px;padding:14px 16px;margin:12px 0 6px;
+  container:run-card / inline-size;min-width:0;
+  background:var(--surface);border:1px solid var(--line);border-radius:13px;
+  box-shadow:0 1px 6px light-dark(rgb(59 43 26 / .04),rgb(0 0 0 / .2));
+  transition:border-color .14s ease,box-shadow .14s ease
+}
+:root[data-theme="dark"] #discussion .linkedRun{
+  background:color-mix(in srgb,var(--panel) 84%,#fff 4%);
+  border-color:rgb(255 255 255 / .1)
+}
+#discussion .linkedRun:hover{border-color:color-mix(in srgb,var(--ink) 20%,var(--line))}
+#discussion .linkedRun .conversationTask{
+  display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center;text-align:left;gap:7px 10px;
+  flex:1 1 270px;min-width:0;margin:0;padding:0;max-width:100%;
+  box-shadow:none;border:0;background:none;color:var(--ink);font:600 14.5px/1.45 var(--sans);cursor:pointer
+}
+#discussion .linkedRun .conversationTask:hover .runCardTitle{text-decoration:none;color:var(--ink)}
+#discussion .linkedRun .runCardLead{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:22px;height:22px;border-radius:7px;
+  background:var(--soft);color:var(--muted)
+}
+#discussion .linkedRun[data-state=running] .runCardLead{
+  background:light-dark(#e7f5ec,#1b3327);color:light-dark(#1e6f46,#76d4a0)
+}
+#discussion .linkedRun[data-state=review] .runCardLead,
+#discussion .linkedRun[data-state=attention] .runCardLead{
+  background:light-dark(#fdf3e4,#352817);color:light-dark(#a45f12,#ebb45e)
+}
+#discussion .linkedRun[data-state=failed] .runCardLead{
+  background:light-dark(#fbece9,#3a201d);color:light-dark(#b43e2f,#f28f82)
+}
+#discussion .linkedRun[data-state=done] .runCardLead{
+  background:light-dark(#e9f5ee,#1c3227);color:light-dark(#246b47,#7bd5a3)
+}
+#discussion .linkedRun .conversationTask .runCardTitle{
+  min-width:0;overflow-wrap:anywhere;white-space:normal;font-weight:600;letter-spacing:-.01em
+}
+#discussion .linkedRun .conversationTask .runCardSub{
+  grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;min-width:0;
+  text-decoration:none;overflow:visible;white-space:normal
+}
+#discussion .linkedRun .conversationTask:hover .runCardSub span{text-decoration:none}
+#discussion .linkedRun .runCardCheck{
+  display:inline-flex;align-items:center;gap:4px;font:500 12px/18px var(--sans);
+  font-variant-numeric:tabular-nums;white-space:nowrap
+}
+#discussion .linkedRun .runCardCheck.ok{color:light-dark(#226945,#7dd8a6)}
+#discussion .linkedRun .runCardCheck.warn{color:light-dark(#a45f12,#ebb45e)}
+#discussion .linkedRun .runCardIssue{
+  font:450 12px/18px var(--sans);color:light-dark(#b43e2f,#f28f82);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+#discussion .linkedRun .runCardHint{
+  font:400 12px/18px var(--sans);color:var(--muted);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+.runCardTools,#conversationTarget:not([hidden]){display:flex;align-items:center;gap:6px}
+#discussion .linkedRun .runCardTools{flex:none;max-width:100%;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-left:auto}
+@container run-card (max-width:480px){
+  #discussion .linkedRun .conversationTask{flex-basis:100%}
+  #discussion .linkedRun .runCardTools{width:100%;border-top:1px solid var(--soft-line);padding-top:10px}
+  #discussion .linkedRun .conversationTask .runCardSub{grid-column:1/-1}
+}
+#discussion .linkedRun .runCardBtn{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  min-height:32px;padding:6px 11px;border-radius:9px;
+  border:1px solid transparent;background:transparent;color:var(--ink);
+  font:500 12px/16px var(--sans);cursor:pointer;box-shadow:none;white-space:nowrap;
+  transition:background-color .12s ease,border-color .12s ease,color .12s ease,transform 80ms ease
+}
+#discussion .linkedRun .runCardBtn:hover:not(:disabled){background:var(--soft);border-color:color-mix(in srgb,var(--ink) 22%,var(--line))}
+#discussion .linkedRun .runCardBtn:active:not(:disabled){transform:scale(.985)}
+#discussion .linkedRun .runCardBtn.primary{
+  background:light-dark(#242220,#ece8e1);border-color:transparent;color:light-dark(#faf8f4,#18191c);
+  font-weight:600;padding:0 13px
+}
+#discussion .linkedRun .runCardBtn.primary:hover:not(:disabled){
+  background:light-dark(#3b3835,#fff);border-color:transparent;color:light-dark(#faf8f4,#18191c)
+}
+#discussion .linkedRun .runCardBtn.danger{color:var(--muted)}
+#discussion .linkedRun .runCardBtn.danger:hover:not(:disabled){
+  background:light-dark(#fdf0ee,#3a201d);border-color:light-dark(#e9bfb8,#6b342d);color:light-dark(#b43e2f,#f4978b)
+}
+#discussion .linkedRun .messageQueue{flex-basis:100%;min-width:0;margin-top:0;padding-left:31px}
+#conversationTarget{color:var(--accent);font:500 13px var(--sans);padding:4px 6px}
+#conversationTarget span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#conversationTarget button{flex:none}
+.messageQueue[hidden]{display:none!important}
+.messageQueueRow .iconButton{display:grid;place-items:center;height:26px;width:26px;flex:none;color:var(--muted)}
+.messageQueueRow .iconButton:hover{background:var(--soft);color:var(--ink)}
+.messageQueue{width:100%;max-height:120px;overflow:auto;grid-column:1/-1}
+.messageQueueRow{display:flex;align-items:center;gap:8px;padding:5px 8px;font:400 13px/1.6 var(--sans);border-bottom:1px solid var(--soft-line)}
+.queueSummary{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+dialog.threadHistory .qsInput{border:0;background:transparent;box-shadow:none;outline:none;padding:0}
+.threadHistory .qsScopeBtn{min-height:27px}
+.threadHistory .qsCloseBtn{min-height:28px}
+.threadHistory .threadRow{gap:2px;cursor:default}
+.threadHistory .threadRow:has([aria-current=true]){background:var(--soft)}
+.threadHistory .threadOpen{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:left;background:transparent;box-shadow:none;border:0;padding:2px 6px;color:var(--ink)}
+.threadOpen svg{flex:none;color:var(--muted)}
+.threadHistory :is([aria-current=true] svg,[aria-pressed=true]){color:var(--accent)}
+.threadHistory .threadRow input{flex:1;min-width:0}
+.threadHistory :is(.clearThreads,.deleteThread):hover{color:var(--issue)}
+.threadHistory .threadRows{min-height:0}
+.threadHistory .qsFoot{justify-content:space-between;padding-block:6px}
+.threadHistory button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media(hover:hover){
+  .threadHistory .threadRow:has(.threadOpen):not(:hover,:focus-within) .qsCloseBtn{opacity:0}
+}
+.taskMessageTitle{display:block;border-top:1px solid var(--soft-line);padding-top:10px}
+#discussion .taskMessage{margin-block:16px}
+#discussion .prose,.discussionHistory .prose{font:var(--chat-font);color:var(--chat-ink);overflow-wrap:anywhere;min-width:0;overflow-x:auto}
 #discussion .prose>:first-child{margin-top:0}
 #discussion .prose>:last-child{margin-bottom:0}
 #discussion .prose :is(h1,h2,h3){line-height:1.45}
@@ -74,13 +247,11 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
   :is(#discussion,#controlHub) .discussionReply:not(:hover,:has(:focus-visible)) .answerActions,
   #panel .flowBody .runOutput>section:not(:hover,:has(:focus-visible,:popover-open)) .answerActions{opacity:0}
 }
-.liveChat,.chatPreview{font:400 14.5px/1.75 var(--sans);overflow-wrap:anywhere;white-space:pre-wrap}
+.liveChat,.chatPreview{font:var(--chat-font);color:var(--chat-ink);overflow-wrap:anywhere;white-space:pre-wrap}
 :is(.liveChat,.discussionReply) .processTimeline{margin:0 0 8px}
 .discussionEmpty{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;min-height:94%;text-align:center}
 .discussionEmpty strong{font:600 clamp(21px,2.4vw,26px)/1.35 var(--sans);letter-spacing:-.02em}
-.discussionEmpty .resumeTasks{display:flex;align-items:center;gap:6px;font:400 13px/20px var(--sans);color:var(--muted)}
-.discussionEmpty .resumeTasks:hover{color:var(--accent)}
-.discussionEmpty small{color:var(--muted);font-size:14px}
+.discussionEmpty strong{max-width:100%;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .discussionHistory{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .discussionTools,.discussionHistoryRow{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .discussionTools small,.discussionHistory small{color:var(--muted);font:400 12px/1.5 var(--sans);flex:none}
@@ -100,7 +271,7 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
 .discussionSource summary{display:flex;gap:6px;align-items:center;width:fit-content;font-size:12px;color:var(--muted)}
 .discussionSource[open] summary svg:last-child{transform:rotate(180deg)}
 .discussionProgress small{display:block;margin-top:8px}
-@media(max-width:540px){#consoleStage:is(.inDiscussion,.withDraftInput) #intentHint{display:none}.discussionHead strong{font-size:16px}}
+@media(max-width:540px){.discussionHead strong{font-size:16px}}
 
 #sidebar .overviewRow{position:relative;flex:none}
 #sidebar .projectsHead{padding:0 3px 0 9px;height:32px;flex:none}
@@ -123,58 +294,66 @@ body.hubView #consoleStage.startingTask.hubChat #controlHub,
 :is(#discussion,#controlHub) .conversationTask{display:flex;align-items:center;gap:6px;background:transparent;border:0;padding:2px 0;max-width:100%;box-shadow:none;font:400 var(--chat-size,16px)/1.6 var(--sans);color:light-dark(#0669ce,#82bdff);margin-top:8px}
 :is(#discussion,#controlHub) .conversationTask span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :is(#discussion,#controlHub) .conversationTask svg{flex:none;color:inherit}
-:is(#discussion,#controlHub) .conversationTask:hover span{text-decoration:underline;text-underline-offset:2px}
-
-
+:is(#discussion,#controlHub) .conversationTask:not(:has(.runCardTitle)):hover span{text-decoration:underline;text-underline-offset:2px}
 /* The project, overview and run feeds occupy the same workspace. */
 #conversationSurface .flowBody:focus{outline:none}
 #conversationSurface .flowBody:focus-visible{outline:1px solid var(--soft-line);outline-offset:-1px}
 .workHeader:has(.taskTabList:not(:empty)) #workTabs #consoleTab{display:inline-flex}
-#taskListToggle{position:relative}
-.workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle):not([hidden]){
+.workHeader #toolsToggle:not([hidden]){
   display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;min-width:30px;
   border:0;background:transparent;box-shadow:none;color:var(--muted);border-radius:8px;padding:0
 }
-.workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle):is(:hover,[aria-expanded=true]){background:light-dark(#e9e3d9,#3a3c43);color:var(--ink)}
-.workHeader :is(#toolsToggle,#summaryToggle,#taskListToggle,#hubTasksToggle) svg{width:18px;height:18px}
-.taskSignal:not([hidden]){position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
-#summaryPanel #sideTaskPane{padding:7px 12px 20px;overflow:auto;min-height:0}
-#summaryPanel .briefTitle{height:56px;padding:0 14px 0 20px;gap:4px;flex:none}
-#summaryPanel .briefTitle .uiIconButton{height:30px;width:30px;display:grid;place-items:center;border-radius:8px;padding:0}
-.taskPaneRows button{display:flex;align-items:center;gap:9px;border:none;background:none;box-shadow:none;color:var(--muted);border-radius:8px;width:100%;padding:0 9px;min-height:35px;text-align:left;font:400 13px/20px var(--sans)}
-.taskPaneRows button:hover,.taskPaneRows button[data-active]{background:var(--soft);color:var(--ink)}
-.taskPaneRows .taskLane{font-size:12px;font-weight:500;gap:6px;min-height:31px}
-.taskPaneRows .taskLane:not(:first-child){margin-top:13px}
-.taskLane small{font-size:12px;opacity:.8;font-variant-numeric:tabular-nums}
-.taskLane svg{margin-left:auto}
-.taskPaneRows .taskPaneRow{color:var(--ink)}
-.taskPaneRow>span{min-width:0;flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.taskPaneRow svg{flex:none;color:var(--muted)}
-.taskPaneRow[data-group=attention] svg{color:var(--accent)}
-.taskPaneRow[data-group=running] svg,.ui-taskDone{color:var(--ok)}
-.taskPaneRow[data-group=done] .ui-taskDone{color:color-mix(in srgb,var(--ok) 75%,var(--muted))}
-.taskPaneRow small,.conversationTask small{font:400 12px/18px var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
-.taskPaneRows .moreFinished{padding-left:33px;font-size:12px}
+.workHeader #toolsToggle:is(:hover,[aria-expanded=true]){background:light-dark(#e9e3d9,#3a3c43);color:var(--ink)}
+.workHeader #toolsToggle svg{width:18px;height:18px}
+.conversationTask small{font:400 12px/18px var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
 #discussion .conversationTask span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #discussion .conversationTask small{white-space:nowrap;flex:none}
-#discussion .conversationTask small[data-running]{
-  display:inline-flex;align-items:center;gap:5px;margin-inline-start:4px;
-  padding:2px 9px;border-radius:999px;font:500 14px/20px var(--sans);
-  color:light-dark(#175fae,#90c6ff);
-  background:light-dark(#e6f1fd,#203855)
+#discussion .linkedRun .conversationTask small.runCardState{
+  display:inline-flex;align-items:center;gap:5px;flex:none;
+  min-height:21px;padding:1px 7px;border-radius:6px;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+  font:550 11.5px/16px var(--sans);font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:subpixel-antialiased;
+  background:var(--soft);color:var(--muted);border:1px solid var(--soft-line)
 }
-#discussion .conversationTask small[data-running]::before{
+#discussion .linkedRun .conversationTask small.runCardState[data-running],
+#discussion .linkedRun .conversationTask small.runCardState[data-state=running]{
+  background:light-dark(#e6f5ec,#193326);border-color:light-dark(#bfe3ce,#29523d);
+  color:light-dark(#1a663f,#7ee0aa)
+}
+#discussion .linkedRun .conversationTask small.runCardState[data-running]::before,
+#discussion .linkedRun .conversationTask small.runCardState[data-state=running]::before{
+  content:"";width:6px;height:6px;border-radius:50%;background:currentColor;
+  box-shadow:0 0 0 2.5px light-dark(#1a663f24,#7ee0aa30)
+}
+#discussion .linkedRun .conversationTask small.runCardState[data-state=review],
+#discussion .linkedRun .conversationTask small.runCardState[data-state=attention]{
+  background:light-dark(#fdf3e4,#362918);border-color:light-dark(#edd0a5,#5c4423);
+  color:light-dark(#9a580e,#f3be6b)
+}
+#discussion .linkedRun .conversationTask small.runCardState[data-state=failed]{
+  background:light-dark(#fbece9,#3a201d);border-color:light-dark(#ecc0b9,#6b342d);
+  color:light-dark(#b43e2f,#f4978b)
+}
+#discussion .linkedRun .conversationTask small.runCardState[data-state=done]{
+  background:light-dark(#edf7f1,#1c3227);border-color:light-dark(#cbe6d6,#2b513e);
+  color:light-dark(#226945,#7dd8a6)
+}
+#discussion .conversationTask small[data-running]:not(.runCardState){
+  display:inline-flex;align-items:center;gap:5px;margin-inline-start:4px;
+  padding:2px 9px;border-radius:999px;font:600 12px/18px var(--sans);
+  color:light-dark(#1a663f,#7ee0aa);
+  background:light-dark(#e6f5ec,#193326)
+}
+#discussion .conversationTask small[data-running]:not(.runCardState)::before{
   content:"";width:6px;height:6px;border-radius:50%;background:currentColor
 }
-#backToPlan{display:none}
-.managingTasks #backToPlan{display:grid;place-items:center}
 #consoleStage.managingTasks:not(.startingTask) .workspace:has(#outline .emptyWorkspaceCard)>section>.bar{display:flex!important}
 @container project-area (max-width:520px){
   .workHeader{gap:3px}
 }
 
 
-body.hubView .workArea #consoleStage.startingTask:not(.hubChat,.projectHubMode,[hidden]){padding-block:clamp(12px,2.5vh,28px) clamp(48px,16vh,176px);justify-content:center}
+body.hubView .workArea #consoleStage.startingTask:not(.hubChat,.projectHubMode,[hidden]){padding-block:var(--empty-chat-padding);justify-content:center}
 body.hubView .workArea #consoleStage.startingTask:not(.hubChat) #starterTitle{display:flex;justify-content:center;align-items:center;gap:8px;flex:none;margin:0 0 22px}
 #consoleStage.restoringHub #starterTitle{visibility:hidden}
 .workArea[data-loading-project] .workHeader::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--accent);opacity:.45}

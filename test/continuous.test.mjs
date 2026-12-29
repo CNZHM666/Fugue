@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {timeline,latest,recentContext,rollingSummary} from '../lib/continuous.mjs'
+import {timeline,latest,recentContext,compactDiscussion,conversationContext} from '../lib/continuous.mjs'
 import {createControl} from '../lib/control.mjs'
 
 function oldChats(){
@@ -39,10 +39,10 @@ test('总览复用个人说明，重置后仍能查旧问题，禁止只读写�
   let prefs='使用中文'
   const control=createControl({read,write:(k,v)=>store[k]=structuredClone(v),preferences:()=>prefs,savePreferences:v=>prefs=v})
   const api=(text,op='ask',args={})=>control({continuous:true,op,text,...args},{root:'sample'})
-  await assert.rejects(api('记住，保留原格式'),/只读/)
+  await assert.rejects(api('记住全局偏好，保留原格式'),/只读/)
   store['control-policy'].hubAccess='ask'
-  await api('记住，保留原格式')
-  await api('记住，保留原格式')
+  await api('记住全局偏好，保留原格式')
+  await api('记住全局偏好，保留原格式')
   assert.equal(prefs,'使用中文\n保留原格式')
   await api('忘掉保留原格式')
   assert.equal(prefs,'使用中文')
@@ -55,7 +55,25 @@ test('总览复用个人说明，重置后仍能查旧问题，禁止只读写�
 })
 test('没有模型摘要时仍保留窗口外信息，摘要受长度限制',()=>{
   const thread=oldChats()[1]
-  assert.match(rollingSummary(thread,null,6),/第66条/)
-  assert.match(rollingSummary(thread,null),/第60条/)
-  assert.equal(rollingSummary(thread,'x'.repeat(5000)).length,4000)
+  compactDiscussion(thread,true)
+  assert.match(conversationContext(thread),/第66条/)
+  assert.match(conversationContext(thread),/第60条/)
+  assert.match(conversationContext(thread),/第0条/)
+  assert.ok(thread.capsule.summary.length<=2400)
+})
+
+test('自动压缩在用户发送之后生成，不能挤到当前方案后面或影响跨线程定位',()=>{
+  const current={id:'a',plan:{version:'v'},turns:[
+    {time:4,question:'旧任务'},
+    {time:10,kind:'compaction'},
+    {time:12,sentAt:7,question:'当前任务',planVersion:'v'}
+  ]}
+  const other={id:'b',turns:[{time:8,question:'另一条会话'}]}
+  for(const rows of [[current],[current,other]]){
+    const {thread}=timeline(rows,current,{source:'a',index:2})
+    assert.equal(thread.turns.at(-1).planVersion,'v')
+    assert.equal(thread.turns.at(-2).kind,'compaction')
+    assert.equal(thread.turns[thread.focus].sentAt,7)
+    assert.equal(thread.turns[thread.focus].at,7)
+  }
 })

@@ -22,7 +22,38 @@ test('附件与项目绑定，正文不出现在任务编号中，拒绝跨目�
   assert.throws(()=>b.load(files.id))
   assert.throws(()=>a.load('../app'))
   assert.throws(()=>a.store([{...doc,name:'.env'}]))
-  assert.throws(()=>a.store([{...doc,data:Buffer.from('a'.repeat(16001)).toString('base64')}]))
+  const large=a.store([{...doc,data:Buffer.from('a'.repeat(16001)).toString('base64')}])
+  assert.match(a.load(large.id).note,/-doc-0.txt/)
+  assert.ok(a.load(large.id).note.length<1000)
+})
+test('二进制附件按清单分片接收，限制大小、清理中断文件，按项目隔离',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'fugue-upload-'))
+  t.after(()=>fs.rmSync(home,{force:true,recursive:true}))
+  const files=fileSet('first',home)
+  const manifest=items=>Buffer.from(JSON.stringify(items)+'\n')
+  const png=Buffer.from('iVBORw0KGgo=','base64')
+  const doc=Buffer.from('%PDF-1.7')
+  const specs=[{name:'empty.md',size:0},{name:'a.png',size:png.length},{name:'b.pdf',size:doc.length}]
+  const stream=Buffer.concat([manifest(specs),png,doc])
+  const set=await files.receive([stream.subarray(0,12),stream.subarray(12,-5),stream.subarray(-5)])
+  assert.equal(set.vision,true)
+  const data=files.load(set.id)
+  assert.deepEqual(data.names,['empty.md','a.png','b.pdf'])
+  assert.deepEqual(fs.readFileSync(data.images[0]),png)
+  const pdf=JSON.parse(data.note.trim().split('\n').at(-1))[2]
+  assert.deepEqual(fs.readFileSync(pdf.path),doc)
+  assert.throws(()=>fileSet('other',home).load(set.id))
+  const dir=path.dirname(data.images[0])
+  const before=fs.readdirSync(dir)
+  await assert.rejects(files.receive([stream.subarray(0,-1)]),/传输不完整/)
+  await assert.rejects(files.receive([stream,Buffer.from('x')]),/长度不符/)
+  await assert.rejects(files.receive([manifest([{name:'id_rsa',size:0}])]),/凭据/)
+  for(const [count,size] of [[101,0],[1,50000001],[5,50000000]]){
+    await assert.rejects(files.receive([manifest(Array(count).fill({name:'x',size}))]),/100 个附件/)
+  }
+  assert.deepEqual(fs.readdirSync(dir),before)
+  const many=await files.receive([manifest(Array(100).fill(specs[1])),Buffer.concat(Array(100).fill(png))])
+  assert.equal(files.load(many.id).images.length,100)
 })
 test('解析自然语言、工作日和本地时间',()=>{
   const rule=parseRoutine('每周一下午三点半检查文档')
@@ -129,7 +160,7 @@ test('按目标挑选文件与项目技能，仅发送相关路径',()=>{
 })
 test('图像调度过滤不支持图片的协议与已知纯文本模型',()=>{
  const result=forImages([
-  {protocol:'opencode',available:true,models:['x']},
+  {protocol:'text',available:true,models:['x']},
   {protocol:'claude',available:true,models:['claude-sonnet']},
   {protocol:'codex',available:true,models:['text','vision'],textOnly:['text']}
  ])

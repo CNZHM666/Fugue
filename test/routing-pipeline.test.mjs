@@ -28,30 +28,31 @@ test('成本分档扣除有效缓存，保留原始总量，异常缓存不抵�
   assert.equal(observedCost(invalid,'codex','m').cost,'高')
 })
 
-test('有足够的同窗口实测额度样本时不再按 Token 二次扣分',()=>{
+test('实测额度和 Token 报告不改变选型',()=>{
   const sample={weekly:{count:6,wins:6,positive:6,points:12}}
   const r={...resource,models:['m'],quota:{...resource.quota,window:'weekly'},costs:{'["codex","m","work","medium",""]':sample}}
-  function score(read){
+  function selected(read){
     const stats=statsFor([{snapshots:Array(5).fill(metric('m',60000,read))}])
     const roles={'["codex","m","work"]':stats['["codex","m","test"]']}
-    return rankModels({title:'补充接口集成测试'},[{...r,stats,roles}],'economy')[0].score
+    return rankModels({title:'补充接口集成测试'},[{...r,stats,roles}])[0].token
   }
-  assert.equal(score(0),score(99000))
+  assert.equal(selected(0),'@codex:m')
+  assert.equal(selected(0),selected(99000))
   delete r.costs
-  assert.ok(score(0)<score(99000))
+  assert.equal(selected(0),selected(99000))
 })
 
-test('测试自动选模参考每次成功耗时，质量、高难度和固定分工保持独立',()=>{
+test('显式指定不受耗时、难度和旧质量模式影响',()=>{
   const title='补充接口集成测试'
-  const item={title,suggested:'@codex:gpt-6.3-astra'}
-  assert.equal(rankModels(item,[resource])[0].model,'gpt-6.2-sol')
-  assert.equal(rankModels(item,[resource],'quality')[0].model,'gpt-6.3-astra')
+  const item={title,domain:'test',suggested:'@codex:gpt-6.3-astra'}
+  assert.equal(rankModels(item,[resource])[0].model,'gpt-6.3-astra')
+  assert.equal(rankModels(item,[resource])[0].model,'gpt-6.3-astra')
   assert.equal(rankModels({title:'重构跨模块服务并测试'},[resource])[0].model,'gpt-6.3-astra')
   const fixed='@codex:gpt-6.3-astra~high'
-  assert.equal(localRoute([{title,assignment:fixed}],catalog([resource]),{},'balanced',false)[0].token,fixed)
+  assert.equal(localRoute([{title,assignment:fixed}],catalog([resource]),{},false)[0].token,fixed)
   const stats=statsFor([{snapshots:['long','short'].flatMap(m=>Array(5).fill(metric(m,m==='long'?620000:190000)))}])
-  const chosen=rankModels({title,suggested:'@codex:long'},[{...resource,models:['long','short'],stats}])
-  assert.equal(chosen[0].model,'short')
+  const chosen=rankModels({title,domain:'test',suggested:'@codex:long'},[{...resource,models:['long','short'],stats}])
+  assert.equal(chosen[0].model,'long')
 })
 
 test('仅复用同一环境同一版本的纯文件测试，不跳过额外工作、重跑和手动选择',()=>{
@@ -75,9 +76,9 @@ test('仅复用同一环境同一版本的纯文件测试，不跳过额外工�
   item.routing.manual=true
   assert.ok(!check())
   item.routing.manual=false
-  item.originalRequest='再次运行测试'
+  item.contract={separateTests:true}
   assert.ok(!check())
-  item.originalRequest=''
+  item.contract={}
   item.context={rows:[{role:'本步工作',body:'补充边界用例'}]}
   assert.ok(!check())
   delete item.context
@@ -96,12 +97,12 @@ test('并行先解锁长依赖链，额度紧张或共用账户时寻找可用�
   const r={folder:true,steps,index:0}
   assert.deepEqual(readyWave(r,2),[0,2])
   steps[1].effort='high'
-  assert.ok(!canShareWave([steps[0]],steps[1],[resource]))
+  assert.ok(canShareWave([steps[0]],steps[1],[resource]))
   delete steps[1].effort
-  assert.ok(!canShareWave([steps[0]],steps[1],[{...resource,quota:{remaining:9}}]))
+  assert.ok(!canShareWave([steps[0]],steps[1],[{...resource,reserve:10,quota:{remaining:9}}]))
   steps[1].agent='other'
   steps[0].decision={remaining:8}
-  const enough=(ids,i)=>canShareWave(ids.map(k=>steps[k]),steps[i],[resource])
+  const enough=(ids,i)=>canShareWave(ids.map(k=>steps[k]),steps[i],[{...resource,reserve:10}])
   assert.deepEqual(readyWave(r,2,enough),[0,1])
   assert.ok(!canShareWave([steps[0]],steps[1],[{...resource,sharedWith:['other']}]))
   assert.deepEqual(readyWave(r,1),[])

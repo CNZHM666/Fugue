@@ -1,10 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deliveriesFor, lockedRead, readIntent, reworkTarget, sessionPlan } from '../lib/orchestration.mjs'
+import {deliveriesFor,lockedRead,reworkTarget,sessionPlan} from '../lib/orchestration.mjs'
 import { captureHandoff, auditRun, checkConflict, dispatchPrompt } from '../lib/handoff.mjs'
 import { sources, excerpt } from '../lib/knowledge.mjs'
 import { readyWave } from '../lib/parallel.mjs'
-import { projectFacts } from '../lib/guidance.mjs'
 import { statsFor, expectedTokens } from '../lib/routing.mjs'
 
 function step(uid, needs) {
@@ -16,10 +15,6 @@ function step(uid, needs) {
 }
 
 test('明确只读权限优先，区分历史报告、局部路径限制和当前任务',()=>{
-  assert(readIntent('分析优化方案，先别动代码'))
-  assert(readIntent('仅分析如何实现重构'))
-  assert(!readIntent('根据上次只读审查报告实现优化',true))
-  assert(!readIntent('修复接口，不要修改 web/',true))
   assert(lockedRead({readOnlyRun:true},step('A')))
   assert(lockedRead({readOnlyDirect:true},step('B')))
 })
@@ -38,7 +33,7 @@ test('相同附件仅重发私有工作，内容变更、强度变化和过长�
   assert(metrics.sharedSaved>200)
   delete b.session
   a.sessionSize=125000
-  assert(sessionPlan(run,b,a).restart)
+  assert.equal(sessionPlan(run,b,a).session,'native')
   delete a.sessionSize
   b.effort='low'
   assert(!sessionPlan(run,b,a))
@@ -130,19 +125,23 @@ test('长引用保留末尾关键结论，测试证据精确到文件和后续�
   assert.match(checkConflict([t],'v'),/缺少/)
 })
 
-test('只从已交付且仍存在的文件获取历史线索，成本反馈区分缓存与返工',()=>{
+test('成本反馈区分缓存与返工',()=>{
   const turn={index:0,agent:'a',model:'m',domain:'backend',tree:'v',outcome:'ok',
     files:['api.js'],meter:[{total:100,read:50}],decision:{level:'high'}}
   const run={created:Date.now(),status:'merged',steps:[step('A')],snapshots:[turn]}
-  assert.match(projectFacts([run],'修复 api.js',['api.js']),/api.js/)
-  assert.equal(projectFacts([run],'修复 api.js',[]),'')
   run.status='discarded'
-  assert.equal(projectFacts([run],'修复 api.js',['api.js']),'')
   const stats=()=>Object.values(statsFor([run]))[0]
   assert.equal(expectedTokens(stats()),50)
   run.snapshots.push({...turn,outcome:'rework'})
   assert(expectedTokens(stats())>50)
   assert.equal(stats().levels.high.wins,1)
+})
+
+test('相邻步骤的目标版本发生变化时禁止沿用旧会话',()=>{
+  const a=step('A'),b=step('B','A')
+  a.session='previous'
+  b.goalVersion=2
+  assert.equal(sessionPlan({auto:true,steps:[a,b],snapshots:[{index:0}]},b,a),undefined)
 })
 
 test('同附件同权限可复用，分工权限或附件变化必须隔离',()=>{
@@ -166,7 +165,7 @@ test('续接以最近一次请求为准，工具调用总量不会触发提前�
   const run={auto:true,steps:[a,b],snapshots:[turn]}
   assert.equal(sessionPlan(run,b,a).session,'native')
   turn.meter.push({total:40000,input:39000,read:0})
-  assert.equal(sessionPlan(run,b,a).restart,true)
+  assert.equal(sessionPlan(run,b,a).session,'native')
   turn.outcome='failed'
   assert.equal(sessionPlan(run,b,a),undefined)
 })

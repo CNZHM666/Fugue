@@ -55,8 +55,8 @@ test('接力拒绝未授权、共享额度、过期、未知余额、低于预�
     modify(f)
     assert.throws(()=>f.scheduler.selectRelay(f.step(),['first']),/接力/,String(modify))
   }
-  assert.ok(accountPinned('只使用 Codex 1'))
-  assert.ok(accountPinned('不要自动切换账号'))
+  assert.ok(accountPinned({lockAccount:true}))
+  assert.equal(accountPinned('解释一下不要自动切换账号是什么意思'),false)
   assert.equal(accountPinned('自己完成，不要委派'),false)
   assert.equal(quotaFailure('insufficient_quota, billing'),false)
   assert.equal(quotaFailure('401 unauthorized'),false)
@@ -68,7 +68,7 @@ test('放宽强度需用户设置，自己完成、手动指定和独立复核�
   cfg.relay.spare=false
   cfg.relayScope='effort'
   const s=step()
-  assert.equal(scheduler.selectRelay(s,['first']),'@other:'+model+'~high')
+  assert.equal(scheduler.selectRelay(s,['first']),'@other:'+model)
   for(const flag of ['locked','manual','review','accountLocked']){
     const locked=step()
     if(flag==='review')locked.review=true

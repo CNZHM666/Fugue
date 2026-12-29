@@ -1,5 +1,6 @@
 import { icon as glyph } from '/ui.js'
 import { getClientQuotaSnapshot,quotaState } from '/quota-ui.js'
+import { accountCaption } from '../lib/account-label.mjs'
 // Historical usage and imported conversations retain their original display names.
 const names={amp:'Amp',codebuddy:'CodeBuddy',droid:'Factory Droid',pi:'Pi',opencode:'OpenCode',gemini:'Gemini CLI',copilot:'GitHub Copilot',cursor:'Cursor Agent',qwen:'Qwen Code'}
 const brands = {
@@ -13,13 +14,15 @@ const brands = {
   zcode:['ZCode','zcode'],
   trae:['TRAE 国内版','trae'],
   cursoragent:['Grok Build','grok-build'],
+  'cursor-sdk':['Grok Build SDK','grok-build'],
   qoder:['Qoder 国际版','qoder'],
   qodercn:['Qoder 国内版','qoder'],
 }
 const monochrome = new Set(['codex', 'pi', 'opencode','cursoragent'])
-let profiles = {}
+let profiles = {}, accountNicknames = {}
 export const brandOf = id => profiles[id]?.protocol || id
 export function sameModelProvider(a,b) {
+  if(brandOf(a)==='acp')return a===b
   return brandOf(a) === brandOf(b) && (brandOf(a) !== 'codebuddy' ||
     (profiles[a]?.region || 'cn') === (profiles[b]?.region || 'cn'))
 }
@@ -46,9 +49,9 @@ function formatShortReset(ts) {
   return m >= 10 ? `${h}h${m}m` : `${h}h`
 }
 function paintAccount(node) {
-  const {account,alias,fallback,brand}=node.dataset
-  const {email,remaining,h5Reset,nickname}=getClientQuotaSnapshot(account)||{}
-  const primary=nickname||alias||email||fallback
+  const {account,fallback,brand}=node.dataset
+  const {email,remaining,h5Reset}=getClientQuotaSnapshot(account)||{}
+  const primary=accountLabel(account,fallback)
   const pct=Number.isFinite(remaining)?Math.round(remaining)+'%':''
   const expiring=pct&&remaining>0?formatShortReset(h5Reset):''
   const quota=node.querySelector('.accountRemaining')
@@ -56,8 +59,7 @@ function paintAccount(node) {
   if(nameEl)nameEl.textContent=primary
   if(quota){
     quota.dataset.level=quotaState(remaining)
-    quota.dataset.expiring=expiring?'true':'false'
-    quota.textContent=expiring?`${pct} · ${expiring}`:pct
+    quota.textContent=pct
     quota.title=pct?(expiring?`最低剩余额度 ${pct} · 5h 窗口 ${expiring} 后重置（临期优先）`:`最低剩余额度 ${pct}`):''
   }
   node.title=[...new Set([primary,email,quota?.title].filter(Boolean))].join(' · ')
@@ -89,32 +91,20 @@ export function accountControl(ids, current, change) {
     wrap.className = 'accountPicker singleAccount'
     const row = document.createElement('div')
     row.className = 'singleAccountInfo'
-    const label = agentLabel(current)
-    Object.assign(row.dataset, { account: current, alias: label, fallback: label })
+    const label = accountLabel(current)
+    row.dataset.account = current
     const name = document.createElement('strong')
     name.className = 'accountName'
     name.textContent = label
     const quota = document.createElement('small')
     quota.className = 'accountRemaining'
-    row.append(name, quota)
+    row.append(mark(current),name,quota)
     paintAccount(row)
     wrap.append(row)
     return wrap
   }
   const brand = brandOf(current)
   const brandName = brands[brand]?.[0] || agentLabel(brand)
-  const stripBrand = (raw) => {
-    let s = String(raw || '').trim()
-    for (const prefix of [brandName + ' · ', 'Cursor Agent · ']) {
-      if (s.startsWith(prefix)) s = s.slice(prefix.length).trim()
-    }
-    return s
-  }
-  const isGenericName = (name) => {
-    const low = name.toLowerCase()
-    const bLow = brandName.toLowerCase()
-    return !name || low === bLow || new RegExp('^' + bLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\d+$', 'i').test(name)
-  }
   const wrapper=document.createElement('div')
   wrapper.className='accountPicker'
   const button=document.createElement('button')
@@ -132,7 +122,7 @@ export function accountControl(ids, current, change) {
   const position=()=>{
     if(!menu.matches(':popover-open'))return
     const r=button.getBoundingClientRect()
-    menu.style.minWidth=Math.min(innerWidth-16,Math.max(276,r.width))+'px'
+    menu.style.width=Math.min(innerWidth-16,r.width)+'px'
     menu.style.maxHeight=Math.min(278,Math.max(r.top,innerHeight-r.bottom)-14)+'px'
     menu.style.left=Math.max(8,Math.min(r.left,innerWidth-menu.offsetWidth-8))+'px'
     menu.style.top=Math.max(8,r.bottom+6+menu.offsetHeight<innerHeight?r.bottom+4:r.top-menu.offsetHeight-4)+'px'
@@ -156,9 +146,7 @@ export function accountControl(ids, current, change) {
   }
   for (let i = 0; i < group.length; i++) {
     const id = group[i]
-    const shortName = stripBrand(agentLabel(id))
-    const alias=isGenericName(shortName)?'':shortName
-    const fallback=id===brand?'主账号':shortName||'账号 '+(i+1)
+    const fallback=id===brand?'主账号':''
     const opt=document.createElement('button')
     opt.type='button'
     opt.setAttribute('role','option')
@@ -166,13 +154,13 @@ export function accountControl(ids, current, change) {
     const label=document.createElement('span'),quota=document.createElement('small')
     label.className='accountName'
     quota.className='accountRemaining'
-    Object.assign(opt.dataset,{account:id,alias,fallback})
+    Object.assign(opt.dataset,{account:id,fallback})
     const check=glyph('check',15)
     check.classList.add('accountCheck')
     opt.append(check,label,quota)
     paintAccount(opt)
     if(current===id){
-      Object.assign(button.dataset,{account:id,alias,fallback,brand:brandName})
+      Object.assign(button.dataset,{account:id,fallback,brand:brandName})
       button.append(mark(current),label.cloneNode(true),quota.cloneNode(true),glyph('down',14))
       paintAccount(button)
     }
@@ -182,8 +170,17 @@ export function accountControl(ids, current, change) {
   showAccounts(wrapper)
   return wrapper
 }
-export function setProfiles(values) {
+export function setProfiles(values,nicknames) {
   profiles = values || {}
+  accountNicknames = nicknames || {}
+}
+export function accountLabel(id,fallback='') {
+  const snapshot=getClientQuotaSnapshot(id)
+  return accountCaption({
+    label:agentLabel(id),fallback,
+    nickname:snapshot?.login==='signed-out'?'':snapshot?.nickname??accountNicknames[id],
+    email:snapshot?.email,
+  })
 }
 export const agentLabel = (name) => profiles[name]?.label || brands[name]?.[0] || names[name] || name
 export function mark(name) {
@@ -312,7 +309,7 @@ export function formatModelName(raw = '') {
 }
 export function agentSummary(agent, model, effort) {
   const pretty = formatModelName(model)
-  return [pretty && profiles[agent]?.label ? agentLabel(agent) + ' · ' + pretty : pretty || agentLabel(agent), effort && effortLabel(effort)]
+  return [pretty && profiles[agent]?.label ? accountLabel(agent) + ' · ' + pretty : pretty || accountLabel(agent), effort && effortLabel(effort)]
     .filter(Boolean)
     .join(' · ')
 }

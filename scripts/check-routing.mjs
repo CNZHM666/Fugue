@@ -365,7 +365,7 @@ try{
   await click('[data-open-tab=preferences]')
   const quick=page.locator('#sidePreferencesPane .plainNoteArea:visible')
   assert.equal(await page.locator('#sidePreferencesPane .quickExpand, #sidePreferencesPane .prefsProjectBanner:visible').count(),0)
-  assert.equal(await page.locator('#sidePreferencesPane #projectPlanner').count(),1)
+  assert.equal(await page.locator('#projectPlanner,#projectStrategy').count(),0)
   for(const mode of ['locked','follow'])await setAndCheck('accountInheritance',mode,'planner-choice',()=>{
     assert.equal(load('scheduling')[root].lockAccount,mode==='locked')
     assert.equal(load('scheduling')[root].planner,'@codex-second:mini~high')

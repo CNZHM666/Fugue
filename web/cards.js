@@ -1,7 +1,7 @@
 import { capsuleSections, formatCapsulePrompt } from '/capsule.mjs'
 
 const PERM_OPTIONS = [
-  { key: 'readonly', label: '只读' },
+  { key: 'readonly', label: '只读分析' },
   { key: 'default', label: '请求审查' },
   { key: 'auto', label: '自动' },
   { key: 'full', label: '完全访问' },
@@ -264,7 +264,7 @@ export function renderPlanConfirmCard({
   if (plan.readOnly || plan.taskPermission === 'readonly') chips.append(el('span', '只读分析', 'fgMetaChip accent'))
   else if (plan.fullAccess || plan.taskPermission === 'full') chips.append(el('span', '完全访问', 'fgMetaChip warn'))
   if (plan.modeKind === 'goal' && !plan.readOnly && plan.taskPermission !== 'readonly') chips.append(el('span', '自动验证与修复', 'fgMetaChip accent'))
-  if (plan.budget?.low) chips.append(el('span', '额度偏紧', 'fgMetaChip warn'))
+  if (plan.budget?.low) chips.append(el('span', '额度偏低，请核对后确认', 'fgMetaChip warn'))
   head.append(chips)
   card.append(head)
 
@@ -308,6 +308,14 @@ export function renderPlanConfirmCard({
     detailBody.append(stepList)
   }
 
+  if (plan.contractIssue) detailBody.append(el('div', plan.contractIssue, 'fgPlanChecks'))
+  for (const [title, paths] of [['允许修改范围', plan.contract?.allowedPaths], ['必交文件', plan.contract?.files]]) {
+    if (!paths?.length) continue
+    const box = el('div', '', 'fgPlanChecks')
+    box.append(el('div', title, 'fgPlanSubLabel'), el('div', paths.join('、')))
+    detailBody.append(box)
+  }
+
   if (Array.isArray(plan.checks) && plan.checks.length) {
     const checkBox = el('div', '', 'fgPlanChecks')
     checkBox.append(el('div', '验收标准', 'fgPlanSubLabel'))
@@ -320,9 +328,22 @@ export function renderPlanConfirmCard({
     detailBody.append(checkBox)
   }
 
-  const activePerm = plan.taskPermission || (plan.readOnly ? 'readonly' : plan.fullAccess ? 'full' : 'default')
-  if (typeof onPatch === 'function' && activePerm !== 'readonly') {
+  const activePerm = plan.readOnly ? 'readonly' : plan.taskPermission || (plan.fullAccess ? 'full' : 'default')
+  if (typeof onPatch === 'function') {
     const controls = el('div', '', 'fgPlanControls')
+    const permRow=el('label','','fgSwitchRow')
+    const select=el('select')
+    select.setAttribute('aria-label','本次任务权限')
+    for(const {key,label} of PERM_OPTIONS){
+      const opt=el('option',label)
+      opt.value=key
+      select.append(opt)
+    }
+    select.value=activePerm
+    select.disabled=busy
+    select.onchange=()=>onPatch({permission:select.value})
+    permRow.append(el('strong','本次任务权限'),select)
+    controls.append(permRow)
     const verifyRow = el('div', '', 'fgSwitchRow')
     const verifyCopy = el('div', '', 'fgSwitchCopy')
     verifyCopy.append(el('strong', '自动验证与修复'), el('small', '完成后按结果自动返工（最多 3 轮）'))
@@ -340,7 +361,7 @@ export function renderPlanConfirmCard({
     verifySwitch.onclick = (e) => { e.stopPropagation(); toggleVerify() }
     verifyRow.onclick = toggleVerify
     verifyRow.append(verifyCopy, verifySwitch)
-    controls.append(verifyRow)
+    if(activePerm!=='readonly')controls.append(verifyRow)
     detailBody.append(controls)
   }
 
@@ -470,14 +491,39 @@ export function renderCapsuleInspector({ capsule, include = {}, onChange, el }) 
   return box
 }
 
-export function renderTimelineDivider({ kind = 'compaction', label, detail, el, icon }) {
+export function renderTimelineDivider({ kind = 'compaction', label, detail, preview, el, icon }) {
+  const text = label || (kind === 'reset' ? '从此处开始新话题' : '已压缩对话为摘要')
+  const body = String(preview || '').trim()
+  if (!body) {
+    const row = el('div', '', 'fgTimelineDivider ' + kind)
+    row.setAttribute('role', 'separator')
+    const pill = el('span', '', 'fgDividerPill')
+    pill.append(icon(kind === 'reset' ? 'refresh' : 'compact', 13), el('span', text))
+    if (detail) pill.title = detail
+    row.append(pill)
+    return row
+  }
+  const wrap = el('div', '', 'fgTimelineDividerWrap ' + kind)
   const row = el('div', '', 'fgTimelineDivider ' + kind)
   row.setAttribute('role', 'separator')
-  const pill = el('span', '', 'fgDividerPill')
-  pill.append(icon(kind === 'reset' ? 'refresh' : 'compact', 13), el('span', label || (kind === 'reset' ? '从此处开始新话题' : '已压缩上下文')))
-  if (detail) pill.title = detail
+  const pill = document.createElement('button')
+  pill.type = 'button'
+  pill.className = 'fgDividerPill expandable'
+  pill.setAttribute('aria-expanded', 'false')
+  pill.title = detail ? detail + ' · 点击预览摘要内容' : '点击预览压缩保留的对话摘要'
+  const arrow = icon('down', 12)
+  arrow.classList.add('fgDividerArrow')
+  pill.append(icon(kind === 'reset' ? 'refresh' : 'compact', 13), el('span', text), arrow)
+  const panel = el('pre', body, 'fgDividerPreview')
+  panel.hidden = true
+  pill.onclick = () => {
+    const nextOpen = panel.hidden
+    panel.hidden = !nextOpen
+    pill.setAttribute('aria-expanded', String(nextOpen))
+  }
   row.append(pill)
-  return row
+  wrap.append(row, panel)
+  return wrap
 }
 
 export function renderApprovalCard({ approval, onDecide, onDeclineWithNote, el, icon }) {
@@ -501,18 +547,19 @@ export function renderApprovalCard({ approval, onDecide, onDeclineWithNote, el, 
   if (subText) card.append(el('p', subText, 'fgApprovalSub'))
   if (targetLabel) card.append(el('pre', targetLabel, 'fgApprovalCmd'))
 
+  const ruleTarget = String(approval.ruleLabel || targetLabel || '').trim()
   const options = [
     { key: 'approveOnce', label: '是，仅允许这一次' },
   ]
   if (approval.session) {
-    options.push({ key: 'approveSession', label: `是，并在此会话中始终允许「${targetLabel.slice(0, 48)}」` })
+    options.push({ key: 'approveSession', label: `是，本次会话内不再提醒「${ruleTarget.slice(0, 48)}」` })
   }
   if (approval.rule) {
     options.push({
       key: 'approveProject',
       label: isHost
-        ? `是，并在此项目中始终允许域名「${approval.host}」`
-        : `是，并在此项目中始终允许「${targetLabel.slice(0, 48)}」`,
+        ? `是，本项目以后不再提醒域名「${approval.host}」`
+        : `是，本项目以后不再提醒「${ruleTarget.slice(0, 48)}」`,
     })
   }
   const declineIndex = options.length

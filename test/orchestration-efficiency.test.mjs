@@ -64,7 +64,7 @@ test('buildRepoMap and projectScaleHint summarize small repos compactly and filt
   const root = makeProject(t)
   const scale = projectScaleHint(root)
   assert.match(scale, /约 2 个文件/)
-  assert.match(scale, /默认合并为 1 步/)
+  assert.doesNotMatch(scale, /默认合并为 1 步/)
   const map = buildRepoMap(root)
   assert.match(map, /README\.md/)
   assert.match(map, /src\/: app\.js/)
@@ -116,8 +116,9 @@ test('readOnlyDirect skips worktree/folder copying and never deletes project roo
   assert.equal(fs.existsSync(path.join(root, 'src', 'app.js')), true)
 })
 
-import { coalesce } from '../lib/goals.mjs'
-import { compactHistory, planningFacts, previousLocations } from '../lib/handoff.mjs'
+
+import {compactHistory} from '../lib/capsule.mjs'
+import { planningFacts, previousLocations } from '../lib/handoff.mjs'
 import { latestUsage } from '../lib/providers.mjs'
 import { choose } from '../lib/routing.mjs'
 
@@ -131,20 +132,7 @@ test('实时窗口按提示词计量，不重复计算缓存，区分未上报�
   assert.equal(latestUsage({total:50,output:10,read:45}).cacheHitRate,null)
 })
 
-test('同模块聚合保留测试、依赖、强度和手动锁定',()=>{
-  const hints=()=>['修改界面','测试布局','打包'].map((title,i)=>({title,area:i<2?'web':'build',token:'@codex:m~'+(i?'high':'low'),dependsOn:i?[i-1]:[],items:['检查'+i]}))
-  const merged=coalesce(hints(),[])
-  assert.equal(merged.length,2)
-  assert.deepEqual(merged[0].workItems,['修改界面','检查0','测试布局','检查1'])
-  assert.equal(merged[0].token,'@codex:m~high')
-  assert.deepEqual(merged[1].dependsOn,[0])
-  assert.equal(coalesce(hints(),[['测试布局']]).length,3)
-  for(const change of [{independent:true},{title:'只读检查'},{dependsOn:[]},{token:'@claude:m'}]){
-    const plan=hints()
-    Object.assign(plan[1],change)
-    assert.equal(coalesce(plan,[]).length,3)
-  }
-})
+
 
 test('规划历史线索按内容校验，文件改变或任务无关就不用',t=>{
   const root=makeProject(t)
@@ -162,11 +150,11 @@ test('上下文压缩保留历史约定与风险，去重且不复述工具输�
   assert.deepEqual(compactHistory([turn,turn],'已有结论'),['待验证','API v2'])
 })
 
-test('复用加权不覆盖质量模式、额度保护或独立验收',()=>{
+test('复用上下文不改写模型选择，遵守额度保护和独立验收',()=>{
   const pool=[{agent:'codex',protocol:'codex',available:true,models:['a','b'],windows:[{remaining:80,at:Date.now()}]}]
   const item={title:'更新说明',reuse:{sharedChars:8000,effort:'medium'}}
-  assert.match(choose(item,pool,'balanced','@codex:a').reason,/复用/)
-  assert.doesNotMatch(choose(item,pool,'quality','@codex:a').reason,/复用/)
-  assert.equal(choose({...item,review:true},pool,'balanced','@codex:a').model,'b')
-  assert.equal(choose(item,[{...pool[0],reserve:85}],'balanced','@codex:a'),undefined)
+  assert.equal(choose({...item,suggested:'@codex:b'},pool).model,'b')
+  assert.doesNotMatch(choose(item,pool).reason,/复用/)
+  assert.equal(choose({...item,review:true,excludeModels:['a']},pool).model,'b')
+  assert.equal(choose(item,[{...pool[0],reserve:85}]),undefined)
 })

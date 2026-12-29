@@ -88,15 +88,15 @@ test('独立规划账号不加入执行池，并遵守模型能力和高消耗�
    assert(!prompt.includes(planner))
    return JSON.stringify({steps:['整理文档'],hints:[{token:'@codex:mini',reason:'简单编辑'}],acceptance:'检查文档'})
  })
- for(const id of ['claude','antigravity']){
+ for(const id of ['claude','antigravity','opencode','pi']){
    const token='@'+id+':flash'
    assert.equal((await request(token)).planner,token)
    settings.planner=token
-   assert.equal(scheduler.planner('codex','balanced',['codex']),token)
+   assert.equal(scheduler.planner('codex',['codex']),token)
    assert.deepEqual(scheduler.ids('codex'),['codex'])
    await assert.rejects(request('@'+id+':pro'),/主 Agent不可用/)
  }
- await assert.rejects(request('@opencode:flash'),/主 Agent不可用/)
+ await assert.rejects(request('@codebuddy:flash'),/主 Agent不可用/)
 })
 
 test('外部规划服务商通过只读 CLI 获取任务，不改变默认执行服务商',async t=>{
@@ -104,20 +104,38 @@ test('外部规划服务商通过只读 CLI 获取任务，不改变默认执行
  const root=project(t)
  const script=path.join(root,'mock.cjs')
  fs.writeFileSync(script,`const args=process.argv.slice(2)
- let input=''
- process.stdin.on('data',s=>input+=s)
- process.stdin.on('end',()=>console.log(JSON.stringify({type:"result",result:JSON.stringify({args,input})})))`)
+ if(args.includes("acp")){
+   let model,mode
+   require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+     const {id,method,params}=JSON.parse(line)
+     let result={}
+     if(method==='session/new')result={sessionId:'a'}
+     if(method==='session/set_model')model=params.modelId
+     if(method==='session/set_mode')mode=params.modeId
+     if(method==='session/prompt'){
+       const text=JSON.stringify({args,input:params.prompt[0].text,model,mode})
+       console.log(JSON.stringify({method:'session/update',params:{sessionId:'a',update:{sessionUpdate:'agent_message_chunk',content:{text}}}}))
+       result={stopReason:'end_turn'}
+     }
+     console.log(JSON.stringify({id,result}))
+   })
+ }else{
+   let input=''
+   process.stdin.on('data',s=>input+=s)
+   process.stdin.on('end',()=>console.log(JSON.stringify({type:"result",result:JSON.stringify({args,input})})))
+ }`)
  for(const agent of ['claude','antigravity']){
    const engine=new Engine(root,()=>{},{[agent]:{command:process.execPath,args:[script]}})
-   const {args,input}=JSON.parse(await suggest(engine,'check-plan','@'+agent+':light',randomUUID()))
-   assert.equal(args[args.indexOf('--model')+1],'light')
+   const {args,input,model,mode}=JSON.parse(await suggest(engine,'check-plan','@'+agent+':light',randomUUID()))
+   assert.equal(model||args[args.indexOf('--model')+1],'light')
    if(agent==='claude'){
      assert.equal(args[args.indexOf('--tools')+1],'Read,Glob,Grep')
      assert.equal(args[args.indexOf('--permission-mode')+1],'dontAsk')
      assert.equal(input,'check-plan')
    }else{
-     assert.equal(args[args.indexOf('--mode')+1],'plan')
-     assert(args.some(arg=>arg.includes('check-plan')))
+     assert.equal(mode,'plan')
+     assert(input.includes('check-plan'))
+     assert.deepEqual(args,['acp'])
    }
  }
 })

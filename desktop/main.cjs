@@ -5,9 +5,11 @@ guardLogStream(process.stderr)
 const {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   Notification,
   powerSaveBlocker,
@@ -93,6 +95,71 @@ ipcMain.handle('fugue:preview',(event,id,args)=>{
   checkWindow(event)
   return previews.act(id,args)
 })
+function isDisposedError(err) {
+  const msg = String(err?.message || err || '')
+  return /render frame was disposed|object has been destroyed|webframe|destroyed|flush_timeout/i.test(msg)
+}
+
+async function flushBeforeClose(win, timeoutMs = 1500) {
+  if (!win || win.isDestroyed()) return
+  const wc = win.webContents
+  if (!wc || wc.isDestroyed() || wc.isCrashed() || wc.isLoadingMainFrame()) return
+  let timer
+  try {
+    await Promise.race([
+      wc.executeJavaScript('window.fugueFlush?.()'),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('FLUSH_TIMEOUT')), timeoutMs)
+      }),
+    ])
+  } catch (err) {
+    if (isDisposedError(err)) return
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function decodeImageDataUrl(dataUrl) {
+  const m = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/i.exec(String(dataUrl || ''))
+  if (!m) throw Error('不支持的图片数据格式')
+  const buf = Buffer.from(m[2], 'base64')
+  if (!buf.length || buf.length > 32 * 1024 * 1024) throw Error('图片体积超出限制')
+  const mime = m[1].toLowerCase()
+  const ext = mime === 'image/jpeg' || mime === 'image/jpg' ? 'jpg' : mime === 'image/webp' ? 'webp' : mime === 'image/gif' ? 'gif' : 'png'
+  return { buf, ext }
+}
+
+ipcMain.handle('fugue:copy-image', (event, dataUrl) => {
+  checkWindow(event)
+  const { buf } = decodeImageDataUrl(dataUrl)
+  const img = nativeImage.createFromBuffer(buf)
+  if (img.isEmpty()) throw Error('无法读取图片内容')
+  clipboard.writeImage(img)
+  return true
+})
+
+ipcMain.handle('fugue:save-image', async (event, dataUrl, suggestedName = 'Fugue-image.png') => {
+  checkWindow(event)
+  const { buf, ext } = decodeImageDataUrl(dataUrl)
+  const safeBase = String(suggestedName || 'Fugue-image')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+    .replace(/\.(?:png|jpe?g|webp|gif)$/i, '')
+    .trim()
+    .slice(0, 80) || 'Fugue-image'
+  const filters = ext === 'jpg'
+    ? [{ name: 'JPEG 图片', extensions: ['jpg', 'jpeg'] }, { name: 'PNG 图片', extensions: ['png'] }]
+    : [{ name: 'PNG 图片', extensions: ['png'] }, { name: '所有文件', extensions: ['*'] }]
+  const result = await dialog.showSaveDialog(window, {
+    title: english ? 'Save image' : '保存图片',
+    defaultPath: `${safeBase}.${ext}`,
+    filters,
+  })
+  if (result.canceled || !result.filePath) return false
+  await fs.promises.writeFile(result.filePath, buf)
+  return true
+})
+
 ipcMain.handle('fugue:copy-output',async(event,root,name,sha)=>{
   checkWindow(event)
   if(!projects.has(root)||typeof name!=='string'||!name||/[:\\/]/.test(name)||!/^[a-f0-9]{64}$/.test(sha))throw Error('无效的交付文件')
@@ -232,6 +299,9 @@ function show() {
           { type: 'separator' },
           { role: 'selectAll', label: english ? 'Select All' : '全选', enabled: params.editFlags.canSelectAll },
         )
+      } else if (params.mediaType === 'image') {
+        // Content images use the unified Fugue context menu (copy/save/zoom).
+        return
       } else if (params.selectionText) {
         items.push({ role: 'copy', label: english ? 'Copy' : '复制' })
       }
@@ -249,18 +319,22 @@ function show() {
         bootFallback = setTimeout(revealWindow, 2400)
       }
     })
-    let closing = false
+    let closing = false, flushing = false
     window.on('close', (event) => {
       if(upgrading && !quitting)return event.preventDefault()
-      if (closing || quitting || window.webContents.isCrashed()) return
+      if (closing || quitting || !window || window.isDestroyed() || window.webContents.isDestroyed() || window.webContents.isCrashed()) return
       event.preventDefault()
-      window.webContents
-        .executeJavaScript('window.fugueFlush?.()')
+      if (flushing) return
+      flushing = true
+      flushBeforeClose(window)
         .then(() => {
           closing = true
-          window?.close()
+          if (window && !window.isDestroyed()) window.close()
         })
-        .catch((err) => dialog.showErrorBox(english?'Unsaved tasks':'任务数据尚未保存', err.message))
+        .catch((err) => {
+          flushing = false
+          dialog.showErrorBox(english?'Unsaved tasks':'任务数据尚未保存', err.message)
+        })
     })
     window.on('closed', () => {
       window = null
@@ -546,10 +620,7 @@ else {
     quitting = true
     live = 0
     syncSleepBlocker()
-    const saved =
-      window && !window.webContents.isCrashed()
-        ? window.webContents.executeJavaScript('window.fugueFlush?.()')
-        : Promise.resolve()
+    const saved = flushBeforeClose(window)
     saved
       .then(() => worker?.postMessage({ type: 'shutdown' }))
       .catch((err) => {

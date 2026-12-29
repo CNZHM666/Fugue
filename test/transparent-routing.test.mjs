@@ -11,7 +11,7 @@ import {localEvidence} from '../lib/acceptance.mjs'
 import {Scheduler} from '../lib/scheduler.mjs'
 import {Engine} from '../lib/engine.mjs'
 import {watchQuota} from '../lib/quota-cost.mjs'
-import {differentReviewer} from '../lib/intent.mjs'
+
 
 function fixture(t){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'fugue-routing-')))
@@ -20,41 +20,42 @@ function fixture(t){
   return root
 }
 const account=(agent,remaining=70)=>({agent,protocol:'codex',available:true,models:['demo-low','demo-medium','demo-high'],reserve:5,quota:{remaining,at:Date.now()}})
-test('每项加分可复算，收藏不改变选择，预留线优先于偏好',()=>{
+test('候选按明确指定与默认项展示，无本地加分，保留预留额度',()=>{
   const a=account('a'),b=account('b',0),c=account('c')
   const item={title:'添加导出功能'}
   a.favorites=['demo-low']
   b.priority='preferred'
   c.priority='backup'
-  const {ranked,exclusions}=compareRoutes(item,[a,b,c],{},'balanced')
-  assert.equal(ranked[0].model,'demo-medium')
-  assert.equal(exclusions.get('@c:demo-low'),'仅作备用')
+  const {ranked,exclusions}=compareRoutes(item,[a,b,c],{})
+  assert.equal(ranked[0].model,'demo-low')
+  assert.equal(ranked.at(-1).standby,true)
   assert.equal(exclusions.get('@b:demo-low'),'额度已用尽')
-  assert.equal(ranked[0].score,Object.values(ranked[0].factors).reduce((s,n)=>s+n,0))
-  assert.equal(choose(item,[a,b,c],'speed').model,'demo-low')
-  assert.equal(choose(item,[a,b,c],'quality').model,'demo-high')
-  a.preferredModel='demo-low'
+  assert(!('score' in ranked[0]||'factors' in ranked[0]))
+  for(const mode of ['speed','quality','economy'])assert.equal(choose(item,[{...a,preferences:{...a.preferences,mode}},b,c]).model,'demo-low')
+  a.preferredModel='demo-high'
   assert.match(choose(item,[a]).reason,/偏好模型/)
   a.quota.remaining=5
   assert.equal(choose(item,[a,b,c]).agent,'c')
 })
 test('策略参数限值、生效范围与历史重置',()=>{
-  const pref=updatePreferences({},{quality:2,account:{id:'a',priority:'preferred'},forget:true},['a'],123)
+  const pref=updatePreferences({mode:'speed',quality:2},{account:{id:'a',priority:'preferred'},forget:true},['a'],123)
+  assert.equal(pref.quality,undefined)
+  assert.equal(pref.mode,undefined)
   assert.equal(pref.accounts.a,'preferred')
   assert.throws(()=>updatePreferences(pref,{cost:20},[]))
   assert.throws(()=>updatePreferences(pref,{account:{id:'other',priority:'preferred'}},['a']))
   assert.equal(updatePreferences(pref,{reset:true},[]).since,123)
   const a=account('a')
   a.preferences=pref
-  assert.equal(choose({title:'添加项目导出功能'},[a]).model,'demo-high')
+  assert.equal(choose({title:'添加项目导出功能'},[a]).model,'demo-low')
   const snapshots=['environment',undefined,'session'].map(failureSource=>({failureSource,agent:'a',model:'m',outcome:'failed',domain:'general'}))
   assert.equal(Object.values(statsFor([{snapshots}]))[0].count,1)
-  assert.equal(describe('将 names.tsv 去重并排序输出为 names.txt').level,'low')
-  assert.notEqual(describe('多文件批量转换格式到 names.txt').level,'low')
+  assert.equal(describe('将 names.tsv 去重并排序输出为 names.txt').level,'medium')
+  assert.equal(describe('多文件批量转换格式到 names.txt').level,'medium')
 })
 test('中文交付物缺失与损坏 JSON 均被检出',t=>{
   const cwd=fixture(t)
-  const s={originalRequest:'生成 报告.txt 和 配置.json'}
+  const s={contract:{files:['报告.txt','配置.json']},originalRequest:'生成 报告.txt 和 配置.json'}
   const evidence=()=>localEvidence({cwd,steps:[s]},s)
   assert.equal(evidence().coverage,'failed')
   fs.writeFileSync(path.join(cwd,'报告.txt'),'ok')
@@ -80,9 +81,8 @@ test('失效复核自动补选，明确要求其他模型时不能降级为自�
   const a=account('codex')
   const engine={root,commands:{},runs:new Map(),scheduler:{ids:()=>['codex'],settings:()=>({}),resources:()=>[a]}}
   const title='修改页面，使用不同模型复核'
-  assert.ok(differentReviewer(title))
   const submit=()=>goal(engine,readPlan(root),{items:[]},{title,smart:true,mode:'balanced',assignment:'@codex',op:'goal',
-    review:{token:'@retired:mini'},acceptance:'检查页面',steps:[{title:'修改页面',assignment:'@codex:demo-medium'}]})
+    distinctReviewer:true,review:{token:'@retired:mini'},acceptance:'检查页面',steps:[{title:'修改页面',assignment:'@codex:demo-medium'}]})
   a.models=['demo-medium']
   await assert.rejects(submit,/独立复核/)
   a.models.push('demo-low')

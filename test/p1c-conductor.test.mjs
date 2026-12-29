@@ -47,10 +47,10 @@ test('P1-C: 按用户设置激活委派，任何难度都不能绕过权限', ()
   maxSubtasks=2
   assert.equal(shouldEnableConductor(engine,{title:'修圆角'}, {routing}),true)
   for(const title of ['独立完成别找其它模型','请自己完成。','不要委派','不要拆分']){
-    assert.equal(shouldEnableConductor(engine,{title}, {routing}),false,title)
+    assert.equal(shouldEnableConductor(engine,{title}, {routing}),true,title)
   }
   for(const flags of [{locked:true},{manual:true}]){
-    assert.equal(shouldEnableConductor(engine,{}, {routing:{...routing,...flags}}),false)
+    assert.equal(shouldEnableConductor(engine,{}, {routing:{...routing,...flags}}),true)
   }
   // 多步骤目标：激活
   assert.equal(
@@ -186,7 +186,17 @@ test('P1-C: 4 原语 Conductor MCP 端到端（额度查询、动态派发合入
     /动态子任务上限/,
   )
 
-  // 6. fugue_request_escalation 批准高阶升级
+  // 旧难度策略不能自动授权高消耗模型。必须明确允许，且由主 Agent 指定目标。
+  assert.equal(scheduler.settings().expensive,'manual')
+  const denied = await bridge.callTool(token,'fugue_request_escalation',{
+    reason:'复杂任务不授予额外权限',suggestedTarget:'@codex:gpt-6-pro~high'})
+  assert.equal(denied.approved,false)
+  assert.match(denied.reason,/高消耗/)
+  assert.equal(step.pendingUpgrade,undefined)
+  settings.expensive='allow'
+  const noTarget=await bridge.callTool(token,'fugue_request_escalation',{reason:'需要调整'})
+  assert.equal(noTarget.approved,false)
+  assert.equal(step.pendingUpgrade,undefined)
   const esc = await bridge.callTool(token, 'fugue_request_escalation', {
     reason: '发现复杂并发死锁',
     suggestedTarget: '@codex:gpt-6-pro~high',

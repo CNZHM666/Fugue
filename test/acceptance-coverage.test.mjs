@@ -4,16 +4,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {localEvidence} from '../lib/acceptance.mjs'
-import {declaredOutputs,tierFor} from '../lib/validation.mjs'
-import {readIntent} from '../lib/intent.mjs'
-import {localDraft} from '../lib/local-draft.mjs'
-import {simpleEdit} from '../lib/draft.mjs'
+
+
+
+
 import {describe,compareRoutes,rankModels} from '../lib/routing.mjs'
 
 function fixture(t){
   const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'fugue-outputs-'))
   t.after(()=>fs.rmSync(cwd,{recursive:true,force:true}))
-  const evidence=originalRequest=>localEvidence({cwd,steps:[]},{originalRequest})
+  const evidence=(originalRequest,files)=>localEvidence({cwd,steps:[]},{originalRequest,contract:{files}})
   const write=(name,body='ok')=>fs.writeFileSync(path.join(cwd,name),body)
   return {cwd,evidence,write}
 }
@@ -21,63 +21,38 @@ test('要求列出多个交付文件时逐个检查，保留中文、子目录�
   const {cwd,evidence,write}=fixture(t)
   const request='生成 report.txt 和 summary.md、汇总报告.md，以及「说明目录/使用 指南.md」。再创建 report.txt'
   write('report.txt')
-  assert.deepEqual(evidence(request).issues,['缺少指定交付文件 summary.md','缺少指定交付文件 汇总报告.md','缺少指定交付文件 说明目录/使用 指南.md'])
+  assert.deepEqual(evidence(request,['report.txt','summary.md','汇总报告.md','说明目录/使用 指南.md']).issues,['缺少指定交付文件 summary.md','缺少指定交付文件 汇总报告.md','缺少指定交付文件 说明目录/使用 指南.md'])
   fs.mkdirSync(path.join(cwd,'说明目录'))
   for(const name of ['summary.md','汇总报告.md','说明目录/使用 指南.md'])write(name)
-  assert.equal(evidence(request).coverage,'existence')
-  assert.deepEqual(declaredOutputs('生成a.txt和b.md，写入 c.json，d.css'),['a.txt','b.md','c.json','d.css'])
-  assert.deepEqual(declaredOutputs('输出到 .\\目录\\结果.csv 并生成 新表格.tsv'),['目录/结果.csv','新表格.tsv'])
+  assert.equal(evidence(request,['report.txt','summary.md','汇总报告.md','说明目录/使用 指南.md']).coverage,'existence')
 })
-test('交付清单不将输入、否定要求、备选方案和目录外路径当作输出',()=>{
-  for(const request of ['读取 a.csv 并检查 a.json','不要生成 x.md 和 y.md','不需要生成 foo.md','例如生成 a.txt、b.txt','生成 a.txt 或 b.txt','生成 ../bad.txt','生成 C:\\tmp\\a.txt','生成 file.md.bak','生成 a.txt/dir','生成 /a.txt','禁止创建 out.md'])assert.deepEqual(declaredOutputs(request),[],request)
-  assert.deepEqual(declaredOutputs('生成 report.txt，读取 source.txt，禁止创建 x.md，生成 b.json'),['report.txt','b.json'])
-  assert.deepEqual(declaredOutputs('生成 a.txt 和 b.md。生成 a.txt，参考 c.json'),['a.txt','b.md'])
-})
+
 test('中文文件名支持交付文件存在性与通用 JSON 语法校验',t=>{
   const {write,evidence}=fixture(t)
   const req='生成 汇总报告.txt 和 配置.json'
-  assert.equal(evidence(req).coverage,'failed')
+  assert.equal(evidence(req,['汇总报告.txt','配置.json']).coverage,'failed')
   write('汇总报告.txt','ok\n')
   write('配置.json','{broken')
-  assert.equal(evidence(req).coverage,'failed')
+  assert.equal(evidence(req,['汇总报告.txt','配置.json']).coverage,'failed')
   write('配置.json','{"ok":true}')
-  const ev=evidence(req)
+  const ev=evidence(req,['汇总报告.txt','配置.json'])
   assert.equal(ev.coverage,'checked')
   assert.equal(ev.checks.some(c=>c.label==='配置.json JSON 格式'&&c.ok),true)
 })
 
-test('纠错的等价表达在识别、草稿、选模和验收中保持一致',()=>{
-  for(const word of ['错字','错别字','拼写','笔误','打字错误','拼写错误','typo']){
-    const title='更正 说明.md 中的一处'+word
-    assert.equal(readIntent(title,true),false,title)
-    assert.equal(simpleEdit({title}),true,title)
-    assert.equal(describe(title).level,'low')
-    assert.equal(localDraft({title}).steps[0].hint.level,'low')
-    assert.equal(tierFor(title),'local')
-    assert.equal(localDraft({title:'修复 README 一处'+word}).steps[0].hint.level,'low')
-  }
-  for(const title of ['只检查错字，先别动代码','README 有错别字吗？','如何修正 README.md 中的错字？','不要修复 README.md 错字','不要修正 README.md 的错别字','只查一下 README.md 的拼写错误','帮我看看 README.md 有没有拼写错误']){
-    assert.ok(readIntent(title),title)
-    assert.equal(localDraft({title}),undefined)
-  }
-  assert.equal(readIntent('先检查 README.md 有哪些错别字，然后直接修正'),false)
-  assert.equal(readIntent('修正 说明.md 的错字，别修改 README.md'),false)
-  assert.equal(describe('批量修正多个文件的错字').level,'medium')
-  assert.equal(tierFor('修正页面错字'),'visual')
-  assert.equal(describe('权限系统重构并修正错字').level,'high')
-  assert.equal(tierFor('修改鉴权提示错字'),'critical')
-  assert.equal(localDraft({title:'修复 README.md 拼写并解决 TypeError'}).steps[0].hint.level,'medium')
-})
 
-test('分数明细解释历史样本量和可信度，不改变排序，不合并窗口或重复统计',()=>{
+
+test('用量明细解释历史样本量和可信度，不改变排序，不合并窗口或重复统计',()=>{
   const title='修复 README 一处错字'
   const r={agent:'codex',protocol:'codex',available:true,models:['m'],windows:[{window:'5h',remaining:50,at:Date.now()}]}
   const samples={count:3,wins:3,positive:3,points:1}
   r.costs={'["codex","m","work","low",""]':{'5h':samples}}
   const inspect=(extra={})=>{
-    const item={title,...extra}
-    const c=compareRoutes(item,[r],{},'balanced').ranked[0]
-    assert.equal(c.score,rankModels(item,[r])[0].score)
+    const item={title,level:'low',...extra}
+    const c=compareRoutes(item,[r],{}).ranked[0]
+    assert.equal(c.token,'@codex:m')
+    assert.equal(c.token,rankModels(item,[r])[0].token)
+    assert(!('score' in c))
     return c.costEvidence
   }
   assert.match(inspect().label,/3 次.*未用于估算/)
@@ -93,4 +68,34 @@ test('分数明细解释历史样本量和可信度，不改变排序，不合�
   assert.equal(inspect({delivery:'group'}).confidence,'待确认')
   r.preferences={history:false}
   assert.match(inspect().label,/已关闭/)
+})
+
+import {contract,decodeContract,encodeContract,withinScope} from '../lib/verification/contract.mjs'
+
+test('旧方案中的目录和模式仅限定改动范围，新方案独立检查必交文件',t=>{
+  const {cwd,write}=fixture(t)
+  fs.mkdirSync(path.join(cwd,'src'))
+  write('cli.mjs')
+  const scope=['cli.mjs','src/','test/*.test.mjs']
+  const step={goal:'g'},other={goal:'other'}
+  const run={cwd,steps:[step,other],snapshots:[{index:0,files:['src/db/store.mjs','test/x.test.mjs']},{index:1,files:['outside.md']}]}
+  for(const name of ['src/','src','test/*.test.mjs']){
+    const item=contract({files:[name]},cwd)
+    assert.deepEqual(item.files,[])
+    assert.deepEqual(localEvidence({cwd,steps:[]},{contract:item}).issues,[])
+    assert.deepEqual(decodeContract(encodeContract(item)),item)
+  }
+  step.contract=decodeContract(encodeContract({files:scope}))
+  assert.deepEqual(step.contract.allowedPaths,scope)
+  assert.deepEqual(localEvidence(run,step).issues,[])
+  step.contract=contract({files:['src/store.mjs'],allowedPaths:scope},cwd)
+  assert.deepEqual(localEvidence(run,step).issues,['缺少指定交付文件 src/store.mjs'])
+  write('src/store.mjs')
+  assert.deepEqual(localEvidence(run,step).issues,[])
+  assert.deepEqual(localEvidence(run,step,['src2/o','test/sub/n.test.mjs','test/old.js']).issues,
+    ['改动超出允许范围 src2/o','改动超出允许范围 test/sub/n.test.mjs','改动超出允许范围 test/old.js'])
+  assert.equal(withinScope('src/.env',['src/']),false)
+  assert.deepEqual(localEvidence(run,{...step,contract:{files:['src'],allowedPaths:scope}}).issues,['缺少指定交付文件 src'])
+  for(const name of ['../src/','src//','/src/','.git/','C:/src/','src/../a','src\\.env','.env*'])
+    for(const key of ['files','allowedPaths'])assert.throws(()=>contract({[key]:[name]}))
 })

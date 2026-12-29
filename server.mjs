@@ -1,5 +1,6 @@
 import {createRemoteAuth,localMcp,permitted} from './lib/remote-auth.mjs'
 import {createNotifier,validateChannel} from './lib/notify.mjs'
+import {reviewProof} from './lib/task-goal.mjs'
 import {readProjectChecks,saveProjectChecks,detectProjectChecks,runNativeChecks,evaluateVerificationState} from './lib/check-runner.mjs'
 import {readDeliveryLedger,recordDeliveryLedger,buildLedgerEntry,summarizeLedger} from './lib/ledger.mjs'
 import {hasShot} from './lib/chat-assets.mjs'
@@ -19,13 +20,15 @@ import {
   prKey,
 } from './lib/git-pr.mjs'
 import {updateWorkbench} from './lib/workbench.mjs'
-import {memoryBlock,invalidateSession} from './lib/continuous.mjs'
-import {memoryOverview,searchEpisodicMemory,deleteEpisodicEntry,clearEpisodicMemory,saveScopedMemory,projectInstructionStorage,setProjectInstructionStorage} from './lib/memory.mjs'
-import {discussionService,planningContext} from './lib/discussions.mjs'
-import {saveArtifact,describeOutput,deliveryType} from './lib/build.mjs'
+import {invalidateSession} from './lib/continuous.mjs'
+import {storagePreview} from './lib/preferences.mjs'
+import {memoryOverview,searchMemory,decisionReferences,recallMemory,projectInstructionStorage,setProjectInstructionStorage} from './lib/memory.mjs'
+import {discussionService,planningContext,changeProjectMemory} from './lib/discussions.mjs'
+import {createSideChat} from './lib/side-chat.mjs'
+import {saveArtifact,describeOutput} from './lib/build.mjs'
 import {hideGeneratedDiff} from './lib/build-files.mjs'
 import {runReport, stageInfo} from './lib/report.mjs'
-import {manageGoals,archiveCompleted,pending as pendingGoal,handoff} from './lib/task-actions.mjs'
+import {manageGoals,archiveCompleted,pending as pendingGoal,handoff,forkRun} from './lib/task-actions.mjs'
 import {criteriaFor} from './lib/knowledge.mjs'
 import {guidance,projectRules,clearRulesCache} from './lib/guidance.mjs'
 import {
@@ -41,18 +44,21 @@ import {
   appendProjectConvention,ruleMatch,
   extractHabitSuggestions,
 } from './lib/preferences.mjs'
+import {acpPreset,probeAcp} from './lib/acp.mjs'
 import {grokBinary} from './lib/grok.mjs'
 import {profileKeys,profileKey,profileSecret} from './lib/agents.mjs'
 import {relayScopes} from './lib/relay.mjs'
 import {migrateRelay, projectSettings, withRelay} from './lib/relay-settings.mjs'
 import {QuotaQueue,cancelQuota} from './lib/quota-wait.mjs'
 import {accountKey,recordBinding,attribution} from './lib/account-directory.mjs'
+import {accountCaption} from './lib/account-label.mjs'
 import {readLimits,discoverable} from './lib/models.mjs'
 import {loginStatus,buddyIdentity,cursorIdentity} from './lib/quotas.mjs'
-import {cacheSample,latestUsage} from './lib/providers.mjs'
+import {taskContextView} from './lib/context.mjs'
+import {cacheSample} from './lib/providers.mjs'
 import {statistics} from './lib/statistics.mjs'
-import {nativeSkills,disabledSkills} from './lib/skills.mjs'
-import {catalog,costly,observedCost} from './lib/planning.mjs'
+import {nativeSkills,nativeSkillDetails,disabledSkills} from './lib/skills.mjs'
+import {costly,modelInventory} from './lib/planning.mjs'
 import { folderFiles } from './lib/folder.mjs'
 import {Routines} from './lib/routines.mjs'
 import http from 'node:http'
@@ -71,7 +77,7 @@ import {
   batchStatus,
   advance,
 } from './lib/workflow.mjs'
-import { Engine, continuationIndex, canRerun, canRetry } from './lib/engine.mjs'
+import { Engine, continuationIndex, canRerun, canRetry, canCancelReview } from './lib/engine.mjs'
 import {
   modelOf,
   effortOf,
@@ -81,11 +87,10 @@ import {
   profileCommand,
   refreshSearchPath,
   agentConfig,
-  contextWindowOf,
   protocolCapabilities,
 } from './lib/agents.mjs'
 import { changeRule, collectEvidence, learnedRules, learningReport } from './lib/learning.mjs'
-import { modelExcluded, sharedHistory, updatePreferences, modes, supportsReadOnly, quotaOf, MODEL_DOMAINS, buildModelProfiles } from './lib/routing.mjs'
+import { sharedHistory, updatePreferences, supportsReadOnly, MODEL_DOMAINS } from './lib/routing.mjs'
 import { Scheduler, accountFamily, routingSummary } from './lib/scheduler.mjs'
 import { ConductorBridge } from './lib/mcp.mjs'
 import { verification } from './lib/goals.mjs'
@@ -162,7 +167,7 @@ function notificationSettings() {
 }
 const allowedShortcutIds = new Set([
   'toggleSettings', 'searchProjects', 'searchFiles', 'closePreview',
-  'toggleSidebar', 'newTaskFocus', 'attachFiles', 'attachFolder', 'captureScreen',
+  'toggleSidebar', 'newTaskFocus', 'conversationHistory', 'attachFiles', 'attachFolder', 'captureScreen',
 ])
 function sanitizeBindings(raw) {
   const out = {}
@@ -208,12 +213,22 @@ function startGoal(engine,created,b,plan={},ticket){
   const root=engine.root
   if(batchStatus(engine)||activePlans.has(root)&&activePlans.get(root)!==ticket)throw Error('项目正在规划或排队')
   checkSource(engine,b)
-  return engine.start(null,created.revision,{auto:true,submittedAt:ticket?b.draft.submittedAt:b.submittedAt||Date.now(),selection:created.selection||[created.line],
-    local:b.local===true,taskPermission:b.taskPermission,fullAccess:b.fullAccess===true,readOnly:plan.readOnly||b.readOnly===true,
+  const direct=b.direct===true
+  if(direct&&(ticket||!created.uid||created.uid!==b.origin?.uid||created.selection||plan.sourceRun||engine.folder))
+    throw Error('本次直写仅适用于手动启动的项目任务。')
+  return engine.start(direct?created.line:null,created.revision,{auto:!direct,direct,
+    submittedAt:ticket?b.draft.submittedAt:b.submittedAt||Date.now(),selection:created.selection||[created.line],
+    local:b.local===true,taskPermission:b.taskPermission||(b.draft?.taskPermission==='default'||b.draft?.taskPermission==='auto'?engine.permission?.()||'default':undefined),
+    fullAccess:b.fullAccess===true,readOnly:plan.readOnly||b.readOnly===true,
     origin:ticket?{uid:created.uid,key:b.draft.usageId}:b.origin,
     handoffFrom:plan.sourceRun,handoffRequest:plan.sourceRun?plan.version:undefined})
 }
 
+const sideChatFor=root=>json(config('side-chat-'+cacheId(root)),null)
+const sideChat=createSideChat({
+  load:sideChatFor,
+  save:(root,data)=>writeConfig('side-chat-'+cacheId(root),data),
+})
 const discuss=discussionService({home,schedule:(engine,spec)=>routines.change(engine,{...spec,op:'create'}).items.at(-1),preferences:()=>cacheId(readUserPreferences(home).text||''),load:discussionsFor,save:(root,data)=>writeConfig('discussions-'+cacheId(root),data),suggest,workflow,
   autoSource(engine){
     if(engine.folder)return {local:false}
@@ -259,7 +274,7 @@ function publishModels(id) {
 const modelCache={
   save(key,id,models){
     const hash=cacheId(key)
-    const rows=models.slice(0,1500).map(({id,label,efforts,isDefault})=>({id,label,efforts,isDefault}))
+    const rows=models.slice(0,1500).map(({id,label,efforts,isDefault,vision,mcp,resumable})=>({id,label,efforts,isDefault,vision,mcp,resumable}))
     const previous=modelSnapshots.get(hash)
     if(confirmedCatalogs.has(hash)&&previous&&Date.now()-previous.at<1800000&&JSON.stringify(previous.models)===JSON.stringify(rows))return
     confirmedCatalogs.add(hash)
@@ -297,8 +312,8 @@ const quotaCache = {
     const id=cacheId(key)
     const prev=cachedQuota.get(id)
     cachedQuota.delete(id)
-    const list=Array.isArray(windows)?windows.map(({window,remaining,count,reset,group,at})=>
-      ({window,remaining,count,reset,group,at})):(Array.isArray(prev?.windows)?prev.windows:[])
+    const list=Array.isArray(windows)?windows.map(({window,remaining,count,reset,group,description,at})=>
+      ({window,remaining,count,reset,group,description,at})):(Array.isArray(prev?.windows)?prev.windows:[])
     cachedQuota.set(id,{
       plan: plan ?? prev?.plan ?? null,
       email: email ?? prev?.email ?? null,
@@ -347,7 +362,7 @@ const engines = new Map(),
   locks = []
 const processToken = randomBytes(32).toString('hex')
 import {autoPlan} from './lib/auto-plan.mjs'
-import {rememberDraft,submitDraft,selectedLines} from './lib/draft-submit.mjs'
+import {rememberDraft,submitDraft,selectedLines,cancelDraft} from './lib/draft-submit.mjs'
 const activePlans = new Map()
 const conductor = new ConductorBridge()
 const previews=new PreviewSessions(msg=>process.parentPort?.postMessage(msg))
@@ -418,7 +433,8 @@ function checkQuotaReminders(){
     const key=id.startsWith('account-')?id.slice(8):directory.bindings[id]?.at(-1)?.key
     const profile=key?Object.keys(directory.bindings).find(name=>directory.bindings[name].at(-1)?.key===key):id
     delete reminders[id]
-    unique.set(key||id,directory.names[key]||commands[profile]?.label||profile||'Codex')
+    const label=commands[profile]?.label||(profile==='codex'?'Codex':profile)
+    unique.set(key||id,accountCaption({nickname:directory.names[key],label})||'Codex')
   }
   writeConfig('quota-reminders',reminders)
   emitDesktopNotification({title:'额度重置提醒',body:[...unique.values()].join('、')+' 已到预计重置时间，请刷新额度确认。'})
@@ -600,11 +616,10 @@ function register(dir) {
     }
     return result
   }
-  engine.suggestAdjustment = suggest
   engine.onStatusChange = (r, status, prior) => {
     if(status!==prior&&!r.quotaWait)pushRun(engine,r,status)
     if(['discarded','merged','completed'].includes(status))previews.stopTask(root,r)
-    if(!r.quotaWait)scheduleRunNotification(engine, r, status, prior)
+    if(status!==prior&&!r.quotaWait)scheduleRunNotification(engine, r, status, prior)
     try{
       recordDeliveryLedger(root, r, {
         plans: engine.scheduler?.planSamples?.() || [],
@@ -638,19 +653,22 @@ function register(dir) {
       const prefs = { ...globalDefaults, ...localPrefs }
       if(prefs.pool)prefs.pool=prefs.pool.filter(id=>engine.agentNames().includes(id))
       if(prefs.planner&&!agentOf(prefs.planner,engine.commands))delete prefs.planner
-      const preferences=json(config('dispatch-preferences'),{})
-      return withRelay({...prefs,preferences,...(preferences.mode?{mode:preferences.mode}:{})},globalRelay())
+      const preferences=updatePreferences(json(config('dispatch-preferences'),{}),{},engine.agentNames())
+      return withRelay({...prefs,preferences},globalRelay())
     },
     value => {
       saveRelay(value)
       const projects=json(config('scheduling'),{})
       const {preferences,...local}=projectSettings(value)
-      if(preferences?.mode)delete local.mode
+      delete local.mode
+      delete local.speedLowFirst
       if(JSON.stringify(local)!==JSON.stringify(projects[root]||{}))
         writeConfig('scheduling',{...projects,[root]:local})
       const prevGlobal=json(config('global-scheduling'),{})
       const nextGlobal={...prevGlobal}
-      let globalChanged=false
+      let globalChanged='mode' in nextGlobal||'speedLowFirst' in nextGlobal
+      delete nextGlobal.mode
+      delete nextGlobal.speedLowFirst
       for(const k of globalPolicyKeys){
         if(local[k]!==undefined&&local[k]!==prevGlobal[k]){
           nextGlobal[k]=local[k]
@@ -673,8 +691,7 @@ function register(dir) {
   engine.scheduler.globalHistory=since=>sharedHistory(visibleProjects()
     .filter(p=>p.root!==root).map(p=>engines.get(p.root)).filter(Boolean),since)
   engine.scheduler.learning=()=>projectLearning(engine)
-  engine.projectMemory=()=>memoryBlock(discussionsFor(root),readProjectConventions(root).text)
-  engine.discussionContext=(id,through)=>planningContext(discussionsFor(engine.root),id,through,readProjectConventions(engine.root).text)
+  engine.discussionContext=(id,through,seq,request)=>planningContext(discussionsFor(engine.root),id,through,'',seq,request)
   engine.quotaGrant=(r,value)=>{
     const grants=json(config('resume-grants'),{})
     const key=cacheId(JSON.stringify([root,r.id]))
@@ -774,7 +791,9 @@ function quotaNotice(root,r,title){
   quotaNotices.set(key,item)
   setTimeout(()=>{
     quotaNotices.delete(key)
-    const name=engines.get(root)?.commands[agent]?.label||agent
+    const source=engines.get(root)
+    const name=accountCaption({nickname:directory.names[source?.scheduler.accountKey(agent)],
+      label:source?.commands[agent]?.label||(agent==='codex'?'Codex':agent)})
     const next=r.quotaWait?.next
     emitDesktopNotification({root,runId:r.id,title,body:name+' · '+(item.count>1?item.count+' 个任务':r.goalTitle||r.title)+
       (next?' · '+new Date(next).toLocaleString('zh-CN')+' 检测':'')})
@@ -870,7 +889,7 @@ function runTime(r) {
 function recentTasks(engines, limit = 24) {
   const recent = []
   for (const [root, engine] of engines) for (const run of engine.runs.values()) {
-    if (run.status === 'discarded') continue
+    if (run.status === 'discarded' || run.archived) continue
     const time = runTime(run) || run.created
     if (recent.length === limit && recent[limit-1].time >= time) continue
     let pos = recent.length
@@ -891,7 +910,11 @@ function modelAssignments(r) {
   return [...seen.values()].sort((a,b)=>a.index-b.index)
 }
 function publicRun(r) {
-  if(overview(r))return overview(r)
+  if(overview(r)){
+    const v=overview(r)
+    const archived=!!(r.archived||r.status==='discarded'||v.archived)
+    return {...v,archived,archivedAt:r.archivedAt||v.archivedAt,canRestore:archived&&['merged','completed'].includes(r.status)}
+  }
   const {
     id,
     title,
@@ -909,6 +932,9 @@ function publicRun(r) {
     id,
     title,
     status,
+    archived: !!(r.archived || r.status === 'discarded'),
+    archivedAt: r.archivedAt || undefined,
+    canRestore: !!r.archived && ['merged', 'completed'].includes(r.status),
     error,
     direct,
     interactive,
@@ -925,17 +951,25 @@ function publicRun(r) {
     pr: r.pr ? { ...r.pr } : undefined,
     deliveryResult:r.deliveryResult,loop:r.loop?.at(-1),origin:r.origin,
     parallel: !!r.parallel,
+    queue:r.inbox||r.snapshots?.at(-1)?.queue||[],
+    lead:(()=>{
+      const lead=r.steps.find(s=>s.goal===r.steps[index].goal&&s.node?.meta?.lead==='1'&&!s.review)
+      return lead&&{agent:lead.agent,model:lead.model,effort:lead.effort}
+    })(),
     integrated: r.auto ? r.steps.map((x) => !!x.integrated) : undefined,
     auto: !!r.auto,
     pauseAfter: !!r.pauseAfter,
     currentTitle: r.auto ? r.steps[index].node.title : undefined,
     pipeline: r.pipeline ?? r.steps.length > 1,
     reviewing: r.steps[index].review,
-    readOnly: !!(r.readOnlyRun || r.steps[index].readOnly),
+    canCancelReview: canCancelReview(r),
+    readOnly: !!r.readOnlyRun,
+    stepReadOnly: !!r.steps[index].readOnly,
     fullAccess: !!r.fullAccess,
     handoffFrom:r.handoffFrom,
     goalId: r.steps[0]?.goal,
     goalTitle: r.goalTitle,
+    goalVersion:r.goalVersion,
     goalCaption: r.goalTitle ? r.steps[index].goalCaption : undefined,
     local: r.local,
     canFollowUp: continuationIndex(r) >= 0,
@@ -962,7 +996,8 @@ function publicRun(r) {
     steps: r.steps.length,
     pendingQuestion: r.pendingQuestion,
     verificationState: evaluateVerificationState(r).state,
-    verificationNote: r.verificationNote,
+    verificationNote: r.verificationNote,followupError:r.followupError,
+    deliveries:r.sessionRecord?.deliveries,activeGoal:r.activeGoal,
     nativeChecks: r.nativeChecks
       ? {
           ranAt: r.nativeChecks.ranAt,
@@ -1104,16 +1139,15 @@ function summarizeMeter(r) {
 const recentPreviews=new Map()
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
-  ['/results.mjs', ['../lib/results.mjs', 'text/javascript']],
-  ['/local-draft.mjs', ['../lib/local-draft.mjs', 'text/javascript']],
   ['/intent.mjs', ['../lib/intent.mjs', 'text/javascript']],
   ['/learning.mjs', ['../lib/learning.mjs', 'text/javascript']],
+  ['/capabilities.mjs', ['../lib/capabilities.mjs', 'text/javascript']],
   ['/routing.mjs', ['../lib/routing.mjs', 'text/javascript']],
   ['/statistics.js',['statistics.js','text/javascript']],
   ['/statistics.css',['statistics.css','text/css']],
   ['/quota-ui.js',['quota-ui.js','text/javascript']],
+  ['/lib/account-label.mjs',['../lib/account-label.mjs','text/javascript']],
   ['/usage.js',['usage.js','text/javascript']],
-  ['/revise.js', ['revise.js', 'text/javascript']],
   ['/launch.js', ['launch.js', 'text/javascript']],
   ['/goals.js', ['goals.js', 'text/javascript']],
   ['/draft-graph.js', ['draft-graph.js', 'text/javascript']],
@@ -1121,9 +1155,8 @@ const assets = new Map([
   ['/orchestration.css', ['orchestration.css', 'text/css']],
   ['/workspace-stage.js', ['workspace-stage.js', 'text/javascript']],
   ['/side-workbench.js', ['side-workbench.js', 'text/javascript']],
-  ['/summary-panel.js', ['summary-panel.js', 'text/javascript']],
+  ['/side-chat.js', ['side-chat.js', 'text/javascript']],
   ['/workbench-data.js', ['workbench-data.js', 'text/javascript']],
-  ['/summary-sources.js', ['summary-sources.js', 'text/javascript']],
   ['/git-dialogs.js', ['git-dialogs.js', 'text/javascript']],
   ['/ui.js', ['ui.js', 'text/javascript']],
   ['/shortcuts.js', ['shortcuts.js', 'text/javascript']],
@@ -1138,11 +1171,14 @@ const assets = new Map([
   ['/documents.js', ['documents.js', 'text/javascript']],
   ['/timeline.js', ['timeline.js', 'text/javascript']],
   ['/flow.js', ['flow.js', 'text/javascript']],
+  ['/conversation.js',['conversation.js','text/javascript']],
   ['/text-view.js', ['text-view.js', 'text/javascript']],
   ['/flow.css', ['flow.css', 'text/css']],
   ['/cards.js', ['cards.js', 'text/javascript']],
   ['/cards.css', ['cards.css', 'text/css']],
   ['/quick-search.js', ['quick-search.js', 'text/javascript']],
+  ['/discussion-history.mjs', ['../lib/discussion-history.mjs', 'text/javascript']],
+  ['/results.mjs', ['../lib/results.mjs', 'text/javascript']],
   ['/capsule.mjs', ['../lib/capsule.mjs', 'text/javascript']],
   [
     '/md.js',
@@ -1157,8 +1193,6 @@ const assets = new Map([
   ['/schedule.js', ['schedule.js', 'text/javascript']],
   ['/routines.js', ['routines.js', 'text/javascript']],
   ['/app.js', ['app.js', 'text/javascript']],
-  ['/editor.js', ['editor.js', 'text/javascript']],
-  ['/task-overview.js',['task-overview.js','text/javascript']],
   ['/task-data.js',['task-data.js','text/javascript']],
   ['/control.js',['control.js','text/javascript']],
   ['/project-tasks.js',['project-tasks.js','text/javascript']],
@@ -1168,9 +1202,7 @@ const assets = new Map([
   ['/control.css',['control.css','text/css']],
   ['/diagnostics.js',['diagnostics.js','text/javascript']],
   ['/run-inspect.js',['run-inspect.js','text/javascript']],
-  ['/tasks.css',['tasks.css','text/css']],
   ['/agents.js', ['agents.js', 'text/javascript']],
-  ['/mentions.js', ['mentions.js', 'text/javascript']],
   ['/review.js', ['review.js', 'text/javascript']],
   ['/diff.mjs', ['../lib/diff.mjs', 'text/javascript']],
   [
@@ -1359,8 +1391,36 @@ const server = http.createServer(async (req, res) => {
       res.end(fs.readFileSync(target))
       return
     }
+    if (req.method === 'GET' && url.pathname === '/attachment-image') {
+      if (!session && url.searchParams.get('t') !== token) {
+        res.statusCode = 403
+        res.end('Forbidden')
+        return
+      }
+      const proj = url.searchParams.get('root') || ''
+      const setId = url.searchParams.get('set') || ''
+      const idx = Number(url.searchParams.get('i'))
+      const eng = engines.get(proj)
+      const img = eng?.materials?.imageFile?.(setId, idx)
+      if (!img) {
+        res.statusCode = 404
+        res.end('Not found')
+        return
+      }
+      res.setHeader('Content-Type', img.mime)
+      res.setHeader('Cache-Control', 'private, max-age=3600')
+      res.end(fs.readFileSync(img.file))
+      return
+    }
     if (req.method !== 'POST' || req.headers['x-fugue-token'] !== token)
       throw Error('请重新打开本地 Fugue 页面。')
+    if(route==='/materials'&&req.headers['content-type']==='application/octet-stream'){
+      const root=decodeURIComponent(req.headers['x-fugue-project']||'')
+      if(remote.enabled&&!permitted(route,{root},remote.restricted))return reply(403)
+      const engine=engines.get(root)
+      if(!engine)throw Error('项目未注册。')
+      return reply(200,await engine.materials.receive(req))
+    }
     if (['/log-preview', '/log-stage'].includes(url.pathname)) {
       const root = decodeURIComponent(req.headers['x-fugue-project'] || '')
       if (!engines.has(root)) throw Error('项目未注册。')
@@ -1445,8 +1505,33 @@ const server = http.createServer(async (req, res) => {
         out={root:owner.root,id,path:name}
       }
     }else if(url.pathname==='/control')out=await control(b,engine)
+    else if(url.pathname==='/side-chat'){
+      out=await sideChat(engine,b)
+    }
     else if(url.pathname==='/discussion'){
       out=await discuss(engine,b)
+      if(out?.thread?.turns?.length){
+        const tParam=session?'':encodeURIComponent(token)
+        const rParam=encodeURIComponent(root)
+        out={
+          ...out,
+          thread:{
+            ...out.thread,
+            turns:out.thread.turns.map(turn=>{
+              if(!turn?.attachmentSet)return turn
+              const imgs=engine.materials.imageList(turn.attachmentSet)
+              if(!imgs.length)return turn
+              return {
+                ...turn,
+                images:imgs.map(item=>({
+                  name:item.name,
+                  src:`/attachment-image?t=${tParam}&root=${rParam}&set=${encodeURIComponent(turn.attachmentSet)}&i=${item.index}`,
+                })),
+              }
+            }),
+          },
+        }
+      }
       if(b.op==='resume'&&b.continuous&&out.thread){
         const revision=cacheId(JSON.stringify(out.thread))
         out=b.revision===revision?{revision}:{...out,revision}
@@ -1476,6 +1561,7 @@ const server = http.createServer(async (req, res) => {
       }
     }else if(url.pathname==='/sidebar-tasks'){
       const query=String(b.query||'').trim().toLocaleLowerCase().slice(0,200)
+      const wantArchived=b.archived===true
       const projects=query||b.hub?visible.map(p=>p.root):[root]
       const rows=[]
       for(const project of projects){
@@ -1485,23 +1571,56 @@ const server = http.createServer(async (req, res) => {
         try{nodes=readPlan(project).nodes}catch{if(!b.hub)continue;nodes=[]}
         const archived=new Set(nodes.filter(n=>n.meta.archived==='1').map(n=>n.meta.uid).filter(Boolean))
         const archivedRuns=new Set(nodes.filter(n=>n.meta.archived==='1').map(n=>n.meta.run))
+        const isArchivedRun=r=>{
+          if(r.archived||r.status==='discarded')return true
+          const cached=overview(r)
+          const goal=cached?indexedGoal(r):r.steps?.[0]?.goal
+          return archived.has(goal)||archivedRuns.has(r.id)||(cached?.anchors||r.steps.map(s=>s.node.meta.run)).some(a=>a&&archivedRuns.has(a))
+        }
+        if(wantArchived){
+          const archSorted=[...source.runs.values()].filter(r=>isArchivedRun(r))
+            .sort((a,b)=>(b.archivedAt||runTime(b)||0)-(a.archivedAt||runTime(a)||0))
+          for(const r of archSorted){
+            const cached=overview(r)
+            const caption=cached?cached.goalCaption:r.steps?.[r.index]?.goalCaption
+            const title=caption||r.goalTitle||r.title
+            if(query&&!String(title||'').toLocaleLowerCase().includes(query))continue
+            rows.push({
+              root:project,
+              id:r.id,
+              title,
+              status:r.status,
+              archived:true,
+              archivedAt:r.archivedAt||runTime(r),
+              canRestore:['merged','completed'].includes(r.status),
+              agent:cached?.agent||r.steps?.[r.index]?.agent,
+              model:cached?.model||r.steps?.[r.index]?.model,
+              updated:runTime(r),
+              hasChanges:!!r.files?.length,
+            })
+            if(rows.length>=200)break
+          }
+          continue
+        }
         if(b.hub&&activePlans.get(project)?.auto)rows.push({root:project,title:activePlans.get(project).title,status:'planning',updated:Date.now()})
         const seen=new Set()
         const rank=r=>['running','starting'].includes(r.status)?0:['needs_approval','blocked','interrupted','review_ready','failed'].includes(r.status)?1:2
-        const sorted=[...source.runs.values()].filter(r=>r.status!=='discarded'&&!r.archived)
+        const sorted=[...source.runs.values()].filter(r=>query?true:(r.status!=='discarded'&&!r.archived))
           .sort((a,b)=>rank(a)-rank(b)||runTime(b)-runTime(a))
         for(const r of sorted){
           const cached=overview(r)
           const goal=cached?indexedGoal(r):r.steps?.[0]?.goal
-          if(!query&&(archived.has(goal)||archivedRuns.has(r.id)||(cached?.anchors||r.steps.map(s=>s.node.meta.run)).some(a=>a&&archivedRuns.has(a))))continue
+          const isArch=isArchivedRun(r)
+          if(!query&&isArch)continue
           const caption=cached?cached.goalCaption:r.steps?.[r.index]?.goalCaption
           if(query&&![caption,r.goalTitle,r.title].some(t=>t?.toLocaleLowerCase().includes(query))&&
             !r.snapshots?.some(t=>[t.user,t.reply].some(v=>typeof v==='string'&&v.toLocaleLowerCase().includes(query))))continue
           if(goal&&seen.has(goal)&&!(b.hub&&['running','starting','needs_approval'].includes(r.status)))continue
           if(goal)seen.add(goal)
           rows.push({root:project,id:r.id,title:caption||r.goalTitle||r.title,status:r.status,
+            archived:isArch,
             pr:cached?.pr||r.pr,
-            approval:b.hub&&r.status==='needs_approval'&&r.approval?{command:r.approval.command,protocol:r.approval.protocol,host:r.approval.host,reason:r.approval.reason,cwd:r.approval.cwd,nonce:r.approval.nonce,session:r.approval.session,rule:!!r.approval.rule}:undefined,
+            approval:b.hub&&r.status==='needs_approval'&&r.approval?{command:r.approval.command,protocol:r.approval.protocol,host:r.approval.host,reason:r.approval.reason,cwd:r.approval.cwd,nonce:r.approval.nonce,session:r.approval.session,rule:!!r.approval.rule,ruleLabel:r.approval.ruleLabel}:undefined,
             quotaWait:r.quotaWait,
             relayOffer:b.hub&&r.relayOffer?r.relayOffer:undefined,
             agent:cached?.agent||r.steps[r.index].agent,updated:runTime(r),hasChanges:!!r.files?.length})
@@ -1510,17 +1629,28 @@ const server = http.createServer(async (req, res) => {
         if(query&&rows.length>=100)break
       }
       out={rows}
+    }else if(url.pathname==='/project-tasks-cleanup'){
+      const targetEngine=b.target?engines.get(b.target):engine
+      if(!targetEngine)throw Error('未找到目标项目。')
+      const mode=String(b.mode||'archive-done')
+      for(const r of [...targetEngine.runs.values()]){
+        if(mode==='clear-archived'&&(r.archived||r.status==='discarded'))previews.stopTask(targetEngine.root,r)
+        else if(mode==='clear-inactive'&&!['running','starting','needs_approval','review_ready'].includes(r.status)&&!r.quotaWait)previews.stopTask(targetEngine.root,r)
+        else if(mode==='archive-done'&&['merged','completed'].includes(r.status)&&!r.archived)previews.stopTask(targetEngine.root,r)
+      }
+      out=targetEngine.cleanupTasks(mode)
+      notify()
     }else if(url.pathname==='/search-memory'){
       const query=String(b.query||'').trim().slice(0,200)
-      const targets=b.all?visible.map(p=>p.root):(root?[root,...visible.map(p=>p.root).filter(r=>r!==root)]:visible.map(p=>p.root))
+      const targets=b.all||!root?visible.map(p=>p.root):[root]
       const rows=[]
       for(const project of targets){
-        for(const e of searchEpisodicMemory(project,query,{limit:query?6:4})){
-          rows.push({root:project,id:e.id,kind:e.kind,title:e.title||'',summary:e.summary||'',tags:e.tags||[],runId:e.runId||'',updated:e.updated||e.created||0})
+        for(const e of searchMemory(project,query,{limit:query?6:4})){
+          rows.push({root:project,id:e.id,kind:e.kind,title:e.title||'',version:e.version,origin:e.origin,summary:e.summary?.slice(0,700)||'',tags:e.tags||[],runId:e.kind==='task'?e.source:'',updated:e.at||0,score:e.score})
         }
         if(rows.length>=30)break
       }
-      rows.sort((a,b)=>(b.updated||0)-(a.updated||0))
+      rows.sort((a,b)=>b.score-a.score||b.updated-a.updated)
       out={rows:rows.slice(0,24)}
     }else if (url.pathname === '/routine'){
       out=routines.change(engine,b)
@@ -1531,25 +1661,28 @@ const server = http.createServer(async (req, res) => {
       out=[]
       if(turn?.attachmentSet){
         // Old tasks can outlive their local attachment cache.
-        try{out=engine.materials.snapshot(turn.attachmentSet)}catch{}
+        try{
+          const query=new URLSearchParams({root,set:turn.attachmentSet,t:session?'':token})
+          out=engine.materials.snapshot(turn.attachmentSet,i=>'/attachment-image?'+query+'&i='+i)
+        }catch{}
       }
     }else if (url.pathname === '/materials') out=engine.materials.store(b.files,b.previous)
     else if (url.pathname === '/state') {
       const plan = readPlan(root)
       const conventions=readProjectConventions(root)
       const rulesInfo=projectRules(root)
-      const localNotes=discussionsFor(root)?.decisions||[]
       if(!engine.warmedAt || Date.now()-engine.warmedAt>60000){
         engine.warmedAt=Date.now()
         setImmediate(()=>{
           try{
             const owner=agentOf(engine.projectToken(),engine.commands)
             if(owner)engine.scheduler.warm(owner,true)
-            guidance(root,'')
           }catch{}
         })
       }
-      const availableAgents=engine.agentNames().filter(id=>checkAgent(id,engine.commands).available)
+      const names=engine.agentNames()
+      const checkedAgents=new Map(names.map(id=>[id,checkAgent(id,engine.commands)]))
+      const availableAgents=names.filter(id=>checkedAgents.get(id).available)
       const rawRoutines = routines.read()
       const allRoutines = visible
         .map((p) => ({
@@ -1560,33 +1693,35 @@ const server = http.createServer(async (req, res) => {
         .filter((g) => g.items.length > 0)
       out = {
         root,skippedRuns:engine.skippedRuns,
+        capabilities:{sessionModelSwitch:true,semanticAutoStart:true},
         routines:routines.list(engine).map(x=>({...x,running:routines.running.has(x.id)})),
         allRoutines,
         reviews: stale(engine, plan),
         batch: batchStatus(engine),
-        agents: [...new Set([...availableAgents,...engine.agentNames()])],
+        agents: [...new Set([...availableAgents,...names])],
         availableAgents,
-        profiles: Object.fromEntries(engine.agentNames().flatMap(id => {
+        accountNicknames:Object.fromEntries(names.flatMap(id=>{
+          const name=directory.names[engine.scheduler.accountKey(id)]
+          return name?[[id,name]]:[]
+        })),
+        profiles: Object.fromEntries(names.flatMap(id => {
           const entry = engine.commands[id]
           return entry?.profileDir ? [[id, { label: entry.label, protocol: entry.protocol, region:entry.region,keyProfile:!!entry.keyProfile }]] : []
         })),
-        plannerAgents: engine.agentNames().filter(a=>supportsReadOnly(agentConfig(a,engine.commands).protocol)),
-        reviewAgents: engine
-          .agentNames()
-          .filter((a) => supportsReadOnly(agentConfig(a, engine.commands).protocol)),
+        plannerAgents: names.filter(a=>supportsReadOnly(agentConfig(a,engine.commands))),
+        reviewAgents: names
+          .filter((a) => supportsReadOnly(agentConfig(a, engine.commands))),
         modelOptions: engine.scheduler.displayOptions(),
         agentCapabilities: Object.fromEntries(
-          engine.agentNames().map((id) => {
+          names.map((id) => {
             const cfg = agentConfig(id, engine.commands)
-            const binary = checkAgent(id, engine.commands).file || cfg.cmd || ''
-            return [id, { protocol: cfg.protocol, ...protocolCapabilities(cfg.protocol, binary) }]
+            const binary = checkedAgents.get(id)?.file || cfg.cmd || ''
+            return [id, { protocol: cfg.protocol, ...protocolCapabilities(cfg.protocol, binary,engine.commands[id]) }]
           }),
         ),
         folder: engine.folder,
         projectRules: rulesInfo.files,
         ruleBudget: { usedChars: rulesInfo.usedChars, totalBudget: rulesInfo.totalBudget, anyTruncated: rulesInfo.anyTruncated },
-        projectMemory:localNotes.map(d=>d.text).join('\n'),
-        localNotes:localNotes.map(({id,text})=>({id,text,match:ruleMatch(conventions.text,text)})),
         userPreferences: {
           ...readUserPreferences(home),
           presets: USER_PRESETS,
@@ -1597,14 +1732,8 @@ const server = http.createServer(async (req, res) => {
           storage: projectInstructionStorage(root),
           presets: PROJECT_PRESETS,
         },
-        memoryOverview: memoryOverview(root, home, localNotes),
+        memoryOverview: memoryOverview(root, home),
         modelDomains: MODEL_DOMAINS,
-        modelProfiles: (() => {
-          const prefs = engine.scheduler.settings().preferences || {}
-          const ownerId = agentOf(engine.projectToken(), engine.commands)
-          const res = engine.scheduler.resources(ownerId, true)
-          return buildModelProfiles(res, prefs)
-        })(),
         localPlan:planPath(root)!==path.join(root,'PLAN.md'),
         scheduling: engine.scheduler.settings(),
         learning:engine.scheduler.learning(),
@@ -1622,6 +1751,21 @@ const server = http.createServer(async (req, res) => {
         modelPreferences: json(config('model-preferences'), {}),
         defaultParent,
         projects: visible,
+        archivedCounts: Object.fromEntries(visible.map((p) => {
+          const e = engines.get(p.root)
+          if (!e) return [p.root, 0]
+          let nodes = []
+          try { nodes = readPlan(p.root).nodes } catch {}
+          const archGoals = new Set(nodes.filter(n => n.meta.archived === '1').map(n => n.meta.uid).filter(Boolean))
+          const archRuns = new Set(nodes.filter(n => n.meta.archived === '1').map(n => n.meta.run).filter(Boolean))
+          let cnt = 0
+          for (const r of e.runs.values()) {
+            const cached = overview(r)
+            const goal = cached ? indexedGoal(r) : r.steps?.[0]?.goal
+            if (r.archived || r.status === 'discarded' || archGoals.has(goal) || archRuns.has(r.id) || (cached?.anchors || r.steps.map(s => s.node.meta.run)).some(a => a && archRuns.has(a))) cnt++
+          }
+          return [p.root, cnt]
+        })),
         listed: visible.some((p) => p.root === root),
         goals: plan.nodes.filter(n=>n.meta.goal).map(n=>({id:n.meta.uid,title:n.title,acceptance:criteriaFor(n).concat(plan.nodes.filter(x=>x.parent===n.line&&x.kind==='constraint').map(x=>x.title))})),
         plan,
@@ -1632,17 +1776,6 @@ const server = http.createServer(async (req, res) => {
               : [],
           ),
         ),
-        imports: plan.nodes.flatMap(({ meta }) => {
-          const id = meta.chat
-          if (!id || !/^[a-f0-9]{64}$/.test(id)) return []
-          const disk = fs.statSync(
-            path.join(root, '.agent-runs', 'chats', id + '.json'),
-            {
-              throwIfNoEntry: false,
-            },
-          )
-          return disk?.isFile() ? [{ id, updated: disk.mtimeMs }] : []
-        }),
         runs: [...engine.runs.values()]
           .sort((a, b) => b.created - a.created)
           .map(publicRun),
@@ -1666,15 +1799,20 @@ const server = http.createServer(async (req, res) => {
       const { protocol } = b
       const rawDir = String(b.dir || '').trim()
       const name = String(b.name || '').trim()
+      const preset=protocol==='acp'?acpPreset(b.preset):null
+      if(preset&&rawDir)throw Error('ACP 预设使用本机已登录的 CLI。')
       const browserProfile=protocol==='codebuddy'&&b.browser===true
       const keyProfile=profileKeys.has(protocol)&&!browserProfile
       if(keyProfile&&!rawDir)throw Error('请选择包含 .env 的账号配置目录。')
-      if ((!keyProfile&&!browserProfile&&!['codex', 'claude','pi','opencode'].includes(protocol)) || !name || name.length > 24)
+      if ((!preset&&!keyProfile&&!browserProfile&&!['codex', 'claude','pi','opencode'].includes(protocol)) || !name || name.length > 24)
         throw Error('请选择 CLI 并填写账号名称（最多 24 字）。')
       const commands=json(config('agents'),{})
-      if(!checkAgent(protocol,commands).file)await refreshSearchPath(true)
-      const executable=checkAgent(protocol,commands,true).file
-      if(!executable)throw Error('请先安装 CLI 或重新选择程序位置。')
+      const sdk=protocol==='cursor-sdk'
+      const lookup=preset?{[b.preset]:preset}:commands
+      const lookupId=preset?b.preset:protocol
+      if(!sdk&&!checkAgent(lookupId,lookup).file)await refreshSearchPath(true)
+      const executable=checkAgent(lookupId,lookup,true).file
+      if(!sdk&&!executable)throw Error('请先安装 CLI 或重新选择程序位置。')
       let profileDir
       if(rawDir){
         if(!path.isAbsolute(rawDir)||!fs.statSync(rawDir,{throwIfNoEntry:false})?.isDirectory())
@@ -1683,7 +1821,7 @@ const server = http.createServer(async (req, res) => {
       }
       if(keyProfile&&!profileSecret(protocol,profileDir,executable))throw Error('请检查该目录的 .env 中是否已设置 '+profileKey(protocol,executable))
       const region=b.region==='intl'?'intl':'cn'
-      const label=({codex:'Codex',claude:'Claude',pi:'Pi',opencode:'OpenCode',codebuddy:region==='intl'?'CodeBuddy 国际版':'CodeBuddy 国内版',deepseek:'DSH',qoder:'Qoder 国际版',qodercn:'Qoder 国内版',trae:'TRAE 国内版',cursoragent:'Grok Build'})[protocol]+' · '+name
+      const label=(preset?.label||({codex:'Codex',claude:'Claude',pi:'Pi',opencode:'OpenCode',codebuddy:region==='intl'?'CodeBuddy 国际版':'CodeBuddy 国内版',deepseek:'DSH',qoder:'Qoder 国际版',qodercn:'Qoder 国内版',trae:'TRAE 国内版',cursoragent:grokBinary(executable)?'Grok Build':'Cursor Agent','cursor-sdk':'Grok Build SDK'})[protocol])+' · '+name
       if(Object.values(commands).some(c=>c?.label===label||profileDir&&c?.protocol===protocol&&c.profileDir===profileDir))
         throw Error('账号名称或配置目录已存在。')
       const existing=[...pendingProfiles].find(([,p])=>p.root===root&&p.entry.label===label&&p.dir===profileDir&&!!p.entry.browserProfile===browserProfile)
@@ -1695,10 +1833,10 @@ const server = http.createServer(async (req, res) => {
         profileDir=fs.realpathSync(autoDir)
       }
       const base=commands[protocol]
-      const command=profileCommand(protocol,commands)
+      const command=preset||protocol==='cursoragent'?executable:profileCommand(protocol,commands)
       const entry={command,
         ...(keyProfile?{keyProfile:true,region}:browserProfile?{browserProfile:true,region}:{}),
-        args:base?.args||[],transport:base?.transport,protocol,profileDir,label}
+        args:preset?.args||base?.args||[],transport:preset?'acp':protocol==='claude'&&b.transport==='claude-sdk'||protocol==='opencode'&&b.transport==='server'?b.transport:base?.transport,protocol,profileDir,label}
       pendingProfiles.set(id,{entry,root,dir})
       out={id,created:!dir}
     } else if(url.pathname==='/quota-reminder'){
@@ -1835,7 +1973,12 @@ const server = http.createServer(async (req, res) => {
       }else{
         let keyLogin=!!commands[id]?.keyProfile || !!cfg.env?.[profileKeys.get(protocol)]
         if(protocol==='codex'&&codexLogins.has(id))out={status:'pending'}
-        else if(commands[id]?.keyProfile)out={status:file&&profileSecret(protocol,commands[id].profileDir,file)?'ready':'signed-out'}
+        else if(commands[id]?.keyProfile)out={status:(file||protocol==='cursor-sdk')&&profileSecret(protocol,commands[id].profileDir,file)?'ready':'signed-out'}
+        else if(file&&protocol==='acp'){
+          const result=await probeAcp(identity,'acp',true)
+          if(result.status!=='ready')throw Error('ACP 握手失败，请先在本机 CLI 完成登录并核对版本。')
+          out={status:'ready'}
+        }
         else if(file&&protocol==='codebuddy'){
           const job=buddyLogins.get(id)
           out=job?{...job}:await buddyIdentity(identity)
@@ -1890,7 +2033,7 @@ const server = http.createServer(async (req, res) => {
             if(email||plan)engine.scheduler.recordMeta(id,{email,plan})
           }
           if(out.status==='ready'&&(pending||b.afterLogin===true)){
-            const enable=!keyLogin&&!duplicate&&(protocol!=='codex'||!!accountKey(verified))
+            const enable=protocol!=='acp'&&!keyLogin&&!duplicate&&(protocol!=='codex'||!!accountKey(verified))
             if(duplicate)out.shared=true
             if(protocol==='codex'&&!keyLogin&&!accountKey(verified))out.unverified=true
             const changed=engine.scheduler.setRelay(id,enable,true)
@@ -1929,6 +2072,27 @@ const server = http.createServer(async (req, res) => {
       out.disabledSkills=disabledSkills(b.agent,home)
       const source=out.protocol==='cursoragent'&&grokBinary(out.file)?'grok':out.protocol
       if(out.available)out.skills=nativeSkills(source,engine.commands[b.agent]?.profileDir,root,!!b.refresh)
+    } else if (url.pathname === '/skills') {
+      const ids = b.agent && engine.agentNames().includes(b.agent) ? [b.agent] : engine.agentNames()
+      const byName = new Map()
+      for (const id of ids) {
+        const info = checkAgent(id, engine.commands, false)
+        if (!info.available) continue
+        const source = info.protocol === 'cursoragent' && grokBinary(info.file) ? 'grok' : info.protocol
+        const disabled = new Set(disabledSkills(id, home))
+        for (const item of nativeSkillDetails(source, engine.commands[id]?.profileDir, root, !!b.refresh, home)) {
+          if (disabled.has(item.name)) continue
+          const prev = byName.get(item.name)
+          if (prev) {
+            if (!prev.agents.includes(id)) prev.agents.push(id)
+            if (item.scope === 'project') prev.scope = 'project'
+            if (!prev.description && item.description) prev.description = item.description
+          } else {
+            byName.set(item.name, { name: item.name, description: item.description, scope: item.scope, agents: [id] })
+          }
+        }
+      }
+      out = { skills: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)) }
     } else if (url.pathname === '/new-project') {
       const name = String(b.name || '').trim()
       if (
@@ -2063,7 +2227,7 @@ const server = http.createServer(async (req, res) => {
           if (!aid) return false
           const cli = checkAgent(aid, engine.commands)
           if (!cli.available) return false
-          if (mode === 'review' && !supportsReadOnly(cli.protocol)) return false
+          if (mode === 'review' && !supportsReadOnly(cli)) return false
           return true
         }
         if (!usable(token)) {
@@ -2189,37 +2353,8 @@ const server = http.createServer(async (req, res) => {
       notify()
       out={ok:true}
     } else if (url.pathname === '/fork-run') {
-      const src = engine.runs.get(b.id)
-      if (!src) throw Error('未找到源任务记录')
-      const assign = String(b.assignment || '').trim()
-      if (!/^@[\w-]+(?::\S+)?$/.test(assign)) throw Error('请选择要用于 Fork 的有效模型')
-      const baseTitle = String(src.goalTitle || src.title || '任务')
-        .replace(/^\[Fork\]\s*/i, '')
-        .replace(/^@[\w-]+(?::\S+)?\s*/, '')
-        .trim()
-      const stepTexts = (src.steps || [])
-        .filter((s) => !s.review)
-        .map((s) => String(s.node?.title || s.title || '').replace(/^@[\w-]+(?::\S+)?\s*/, '').trim())
-        .filter(Boolean)
-      const steps = (stepTexts.length ? stepTexts : [baseTitle]).map((t) => ({
-        title: t,
-        assignment: assign,
-      }))
-      const planNow = readPlan(root)
-      const created = await workflow(engine, {
-        op: 'goal',
-        title: `[Fork] ${baseTitle}`,
-        assignment: assign,
-        readOnly: !!src.readOnly,
-        review: 'none',
-        steps,
-        acceptance: [],
-        revision: planNow.revision,
-      })
+      out=publicRun(await forkRun(engine,b,workflow,startGoal))
       notify()
-      const started=startGoal(engine,created,{readOnly:!!src.readOnly})
-      notify()
-      out = publicRun(started)
     } else if (['/preview-info','/preview-start','/preview-stop','/preview-ping','/browser-verify'].includes(url.pathname)) {
       const run=b.id?engine.runs.get(b.id):null
       if(b.id&&!run)throw Error('未找到任务。')
@@ -2257,7 +2392,7 @@ const server = http.createServer(async (req, res) => {
       // A CLI-only provider has an actual implicit model. Failed discovery does not.
       if(engine.scheduler.cachedModels(b.agent).reason==='sign_in'&&tool.available)
         out={models:[],source:'unavailable',reason:'sign_in'}
-      if(tool.available&&!discoverable(tool.protocol)&&!out.models.length&&out.reason!=='sign_in')
+      if(tool.available&&(!discoverable(tool.adapter)||tool.adapter==='acp'&&out.reason==='empty')&&!out.models.length&&out.reason!=='sign_in')
         out={...out,cliDefault:true}
     } else if (url.pathname === '/model-preference') {
       if (!engine.agentNames().includes(b.agent)) throw Error('未知的 Agent。')
@@ -2332,7 +2467,7 @@ const server = http.createServer(async (req, res) => {
       if(b.enabled)pool.add(b.agent)
       else pool.delete(b.agent)
       const prefs=engine.scheduler.settings()
-      engine.scheduler.configure(owner,[...pool],prefs.mode||'balanced',prefs.reserve)
+      engine.scheduler.configure(owner,[...pool],prefs.reserve)
       out={ok:true}
       notify()
     } else if(url.pathname==='/usage-warm'){
@@ -2389,27 +2524,19 @@ const server = http.createServer(async (req, res) => {
       if (b.refresh) await engine.scheduler.refresh(b.agent,true,true)
       else if (!cached.models.length&&!cached.reason) result=await engine.scheduler.discover(b.agent)
       else if (cached.source==='snapshot') engine.scheduler.discover(b.agent).catch(()=>{})
-      const [resource]=engine.scheduler.resources(b.agent)
+      const resource=engine.scheduler.resources(b.agent,true,false,[b.agent]).find(r=>r.agent===b.agent)
       const display=engine.scheduler.cachedModels(b.agent)
       if(!resource.models.length&&display.source==='snapshot')
         resource.models=display.models.map(m=>m.id)
-      const allowed=new Set(catalog([resource],!!b.vision).map(x=>x.model))
-      const q=quotaOf(resource,Date.now())
-      const options=display
-      const labels=new Map((options?.models||[]).map(m=>[m.id,m.label||m.id]))
+      const models=modelInventory([resource],engine.scheduler.settings(),!!b.vision)
+      const selected=models.find(m=>m.id===(b.model||resource.defaultModel))||models[0]
       out={
         reason:!resource.installed?'not_found':resource.signedOut?'sign_in':result?.reason,
         snapshot:display.source==='snapshot',
         signedOut:resource.signedOut,
         protocol:resource.protocol,
-        quota:q.remaining!=null?{remaining:q.remaining,window:q.window||'',reset:q.reset||null}:null,
-        models:(!resource.installed||resource.signedOut?[]:resource.models).map(id=>({
-          id,
-          label:labels.get(id)||id,
-          high:observedCost(resource.stats,b.agent,id).cost==='高',
-          available:allowed.has(id),
-          efforts:resource.efforts?.[id]||resource.efforts?.default||[],
-        })),
+        quota:selected?.quota||null,
+        models,
       }
     } else if(url.pathname==='/launch-choice'){
       if(!['plan','direct'].includes(b.mode))throw Error('未知启动方式')
@@ -2429,7 +2556,7 @@ const server = http.createServer(async (req, res) => {
       if(typeof b.planner!=='string'||(b.planner&&(!agentOf(b.planner,engine.commands)||!/^@[\w-]+(?::[^\s<>]+)?$/.test(b.planner))))throw Error('主 Agent 无效')
       if(b.planner){
         const id=agentOf(b.planner,engine.commands)
-        const protocol=agentConfig(id,engine.commands).protocol
+        const protocol=agentConfig(id,engine.commands).adapter
         if(!supportsReadOnly(protocol))throw Error('该服务商不支持只读规划')
         effortArgs(protocol,effortOf(b.planner))
         if(engine.scheduler.settings().expensive==='never'&&costly(modelOf(b.planner)))throw Error('已禁止使用高消耗模型')
@@ -2437,8 +2564,6 @@ const server = http.createServer(async (req, res) => {
       const next=engine.scheduler.settings()
       if(typeof b.inheritAccount==='boolean')next.inheritAccount=b.inheritAccount
       if(typeof b.lockAccount==='boolean')next.lockAccount=b.lockAccount
-      if(b.planner&&modelExcluded(next,agentConfig(agentOf(b.planner,engine.commands),engine.commands).protocol,modelOf(b.planner))&&b.inheritAccount===undefined)
-        throw Error('该模型已排除自动选择，请先恢复或选择其他模型。')
       const id=b.planner&&agentOf(b.planner,engine.commands)
       if(next.inheritAccount===false||!id)delete next.plannerOwner
       else if(b.owner===id||next.plannerOwner!==id)next.plannerOwner=b.owner===id?id:''
@@ -2446,7 +2571,8 @@ const server = http.createServer(async (req, res) => {
       notify()
     } else if (url.pathname === '/plan-cancel') {
       const ticket = activePlans.get(root)
-      if (ticket) {
+      if(b.usageId)cancelDraft(engine,b.usageId)
+      if(ticket&&(!b.usageId||b.usageId===ticket.usageId)){
         ticket.cancelled=true
         if(!ticket.auto)activePlans.delete(root)
         ticket.abort?.()
@@ -2461,7 +2587,7 @@ const server = http.createServer(async (req, res) => {
     } else if (url.pathname === '/planning-policy') {
       const settings={...engine.scheduler.settings()}
       if(b.expensive!==undefined){
-        if(!['complex','manual','never','allow'].includes(b.expensive))throw Error('未知策略')
+        if(!['manual','never','allow'].includes(b.expensive))throw Error('未知策略')
         if(b.expensive==='never' && settings.planner && costly(modelOf(settings.planner)))delete settings.planner
         settings.expensive=b.expensive
       }
@@ -2537,8 +2663,8 @@ const server = http.createServer(async (req, res) => {
         if(touched)writeConfig('scheduling',all)
       }
       if(b.relayScope!==undefined||b.failover!==undefined||b.resumeHours!==undefined||globalKeys.length)notify()
-    } else if (url.pathname === '/dispatch-mode'||url.pathname==='/dispatch-preferences') {
-      const patch=url.pathname==='/dispatch-mode'?{mode:b.mode}:b.patch
+    } else if (url.pathname === '/dispatch-preferences') {
+      const patch=b.patch
       const next=updatePreferences(json(config('dispatch-preferences'),{}),patch,engine.agentNames())
       writeConfig('dispatch-preferences',next)
       if (patch?.forget === true || patch?.reset === true) {
@@ -2588,38 +2714,30 @@ const server = http.createServer(async (req, res) => {
       out = { ...saved, storage: projectInstructionStorage(root), charBudget: PROJECT_CONV_CHAR_BUDGET, projectRules: projectRules(root).files }
       notify()
     } else if (url.pathname === '/memory') {
-      const localNotes = discussionsFor(root)?.decisions || []
       if (b.op === 'overview' || !b.op) {
-        out = memoryOverview(root, home, localNotes)
+        out = memoryOverview(root, home)
+      } else if (b.op === 'storage-preview') {
+        out=storagePreview(root,b.mode)
       } else if (b.op === 'storage') {
         const mode = b.mode === 'local' ? 'local' : 'repo'
-        setProjectInstructionStorage(root, mode, { migrate: b.migrate !== false })
+        setProjectInstructionStorage(root,mode,{signature:b.signature,selected:b.selected})
         clearRulesCache(root)
         const ddb = discussionsFor(root)
         if (ddb?.threads?.length) {
           for (const t of ddb.threads) invalidateSession(t)
           writeConfig('discussions-' + cacheId(root), ddb)
         }
-        out = memoryOverview(root, home, localNotes)
+        out = memoryOverview(root, home)
         notify()
       } else if (b.op === 'search') {
-        out = { items: searchEpisodicMemory(root, b.query || '', { limit: Number(b.limit) || 20 }) }
-      } else if (b.op === 'save-scoped') {
-        const targetRoot = b.targetRoot && engines.has(b.targetRoot) ? b.targetRoot : root
-        out = saveScopedMemory({ root: targetRoot, home, scope: b.scope, text: b.text })
-        clearRulesCache(targetRoot)
-        notify()
-      } else if (b.op === 'delete-episodic') {
-        deleteEpisodicEntry(root, b.id)
-        out = memoryOverview(root, home, localNotes)
-        notify()
-      } else if (b.op === 'clear-episodic') {
-        clearEpisodicMemory(root)
-        out = memoryOverview(root, home, localNotes)
-        notify()
-      } else if (b.op === 'migrate-legacy') {
-        const res = await discuss(engine, { op: 'memory', action: 'migrate-all', continuous: true })
-        out = { migrated: res.migrated || 0, remaining: res.remaining || 0, overview: memoryOverview(root, home, discussionsFor(root)?.decisions || []) }
+        out = {items:recallMemory(root,b.query,{limit:Math.max(1,Math.min(50,Number(b.limit)||20))})}
+      } else if (['delete-episodic','clear-episodic','revise-decision'].includes(b.op)) {
+        const db=discussionsFor(root)
+        if(b.op==='revise-decision'&&typeof b.text!=='string')throw Error('请填写新的决策。')
+        changeProjectMemory(root,db,{id:b.id,version:b.version,clear:b.op==='clear-episodic',
+          text:b.op==='revise-decision'?b.text:undefined})
+        if(db)writeConfig('discussions-'+cacheId(root),db)
+        out = memoryOverview(root, home)
         notify()
       } else {
         throw Error('未知的记忆操作。')
@@ -2632,16 +2750,6 @@ const server = http.createServer(async (req, res) => {
       writeConfig('learning-controls',controls)
       out={ok:true}
       notify()
-    } else if (url.pathname === '/scheduling') {
-      if(!engine.agentNames().includes(b.owner))throw Error('未知账号。')
-      if(b.pool)engine.scheduler.configure(b.owner,b.pool,b.mode,b.reserve,b.failover,b.concurrency)
-      const fast = b.fast === true && !b.refresh && engine.scheduler.ids(b.owner).every((id) => engine.scheduler.hasCache(id))
-      if (fast) {
-        engine.scheduler.refresh(b.owner, false).catch(() => {})
-        out = { resources: engine.scheduler.resources(b.owner), settings: engine.scheduler.settings() }
-      } else {
-        out={resources:await engine.scheduler.refresh(b.owner,b.refresh===true),settings:engine.scheduler.settings()}
-      }
     } else if (url.pathname === '/goal-draft') {
       const file = path.join(root, '.agent-runs', 'goal-draft.json')
       if (b.draft!==undefined && activePlans.get(root)?.auto)throw Error('当前项目正在自动规划')
@@ -2833,8 +2941,9 @@ const server = http.createServer(async (req, res) => {
       } else if (b.op === 'outline-goal') {
         const prev = activePlans.get(root)
         if(prev?.auto)throw Error('当前项目正在自动规划')
-        if (prev) prev.abort?.()
+        if(prev){prev.cancelled=true;prev.abort?.()}
         const ticket = {
+          usageId:b.usageId,
           onActivity(a) {
             const label = String(a?.label || '').replace(/[\r\n]+/g, ' ').slice(0, 72)
             if (label) notifyPlanStatus(root, (a.kind || '检查') + ' · ' + label)
@@ -2844,7 +2953,8 @@ const server = http.createServer(async (req, res) => {
         try {
           if(b.independent)delete b.localOnly
           out = await workflow(engine, b, ticket)
-          rememberDraft(engine,b,out)
+          if(ticket.cancelled)throw Error('已停止规划')
+          out.autoStart=rememberDraft(engine,b,out)
         } finally {
           if (activePlans.get(root) === ticket) activePlans.delete(root)
           notifyPlanStatus(root, '')
@@ -2858,11 +2968,12 @@ const server = http.createServer(async (req, res) => {
       const requested = readPlan(root)
       b.lines=selectedLines(requested,b)
       if (requested.revision!==b.revision) throw Error('大纲已更新，请刷新。')
-      const owners=new Set(requested.nodes.filter(n=>n.meta.goal && n.meta.agent && requested.nodes.some(t=>t.meta.route_mode && t.meta.assigned && t.parent===n.line))
+      const owners=new Set(requested.nodes.filter(n=>n.meta.goal && n.meta.agent && requested.nodes.some(t=>t.meta.assigned && t.parent===n.line))
         .filter(n=>!b.lines?.length||b.lines.includes(n.line)).map(n=>agentOf(n.meta.agent,engine.commands)).filter(Boolean))
       for(const owner of owners)await engine.scheduler.refresh(owner)
       out=publicRun(startGoal(engine,{revision:b.revision,selection:b.lines},{...b,origin:undefined}))
     } else if (url.pathname === '/local-files') {
+      if(b.direct===true)engine.assertWorkspaceAvailable({direct:true})
       const files=engine.folder?[]:localFiles(root)
       const head=engine.folder?undefined:sourceVersion(root)
       out={files,root,head,localVersion:files.length?sourceVersion(root,true,files,head):undefined}
@@ -2925,13 +3036,19 @@ const server = http.createServer(async (req, res) => {
       if (delivering && (b.change || !b.revision))
         throw Error('请先查看全部变更，再确认交付。')
       checkSource(engine,b)
-      if(['discard','rerun','merge','complete'].includes(b.action)){
+      if(['discard','archive','delete','rerun','merge','complete'].includes(b.action)){
         const run=engine.runs.get(b.id)
         if(run)previews.stopTask(root,run)
       }
-      engine.action(b.id, b.action, b.input, b.revision, b.assignment, b.local, b.files, recoveryNote)
-      if (['complete', 'merge', 'discard'].includes(b.action)) advance(engine)
-      if (delivering || ['review', 'relay', 'cancelQuota'].includes(b.action)) out = publicRun(engine.runs.get(b.id))
+      const transition=engine.action(b.id, b.action, b.input, b.revision, b.assignment, b.local, b.files, recoveryNote,
+        b.action==='followup'&&!recoveryNote?b.taskPermission:undefined,delivering&&b.acknowledgeFailure===true&&!remote.enabled)
+      if(transition?.started)out=transition
+      if (['complete', 'merge', 'discard', 'archive', 'delete'].includes(b.action)) advance(engine)
+      if (b.action === 'delete') out = { ok: true, deleted: true }
+      else if (delivering || ['review', 'cancelReview', 'relay', 'cancelQuota', 'unarchive', 'archive'].includes(b.action)) {
+        const after = engine.runs.get(b.id)
+        if (after) out = publicRun(after)
+      }
     } else if (url.pathname === '/preview' || url.pathname === '/references') {
       const r = engine.runs.get(b.id)
       if (b.id && !r) throw Error('未找到执行记录。')
@@ -3033,7 +3150,9 @@ const server = http.createServer(async (req, res) => {
       if (text == null) throw Error('未能读取该文件上下文。')
       out = { lines: text.split(/\r?\n/) }
     } else if (url.pathname === '/compact-run') {
-      out = await engine.compactRun(b.id, b.assignment)
+      out = await engine.compactRun(b.id,b.assignment,b.preview===true)
+    } else if(url.pathname==='/task-working-note'){
+      out = engine.editTaskNote(b)
     } else if (url.pathname === '/revert-file') {
       out = engine.revertFile(b.id, b.file)
     } else if (url.pathname === '/rewind-run') {
@@ -3041,16 +3160,19 @@ const server = http.createServer(async (req, res) => {
     } else if(url.pathname==='/task-reference'){
       const runIds = Array.isArray(b.ids) ? b.ids.filter(Boolean) : []
       const chatIds = Array.isArray(b.chats) ? b.chats.filter(Boolean) : []
-      const total = runIds.length + chatIds.length
+      const decisions=Array.isArray(b.decisions)?b.decisions:[]
+      const total = runIds.length + chatIds.length + decisions.length
       if (!total || total > 6) throw Error('请选择 1 到 6 项参考来源。')
       const base = runIds.length ? referenceSet(engine.runs, runIds) : { ids: [], titles: [], blocks: [], versions: [], items: [], partial: false }
       const chatLimit = Math.min(4800, Math.floor(5900 / total))
       const chatRows = chatIds.map((cid) => chatReferenceBlock(getChat(root, cid), root, chatLimit,b.scopes?.[cid]))
-      const blocks = [...base.blocks, ...chatRows.map((c) => c.block)]
+      const decisionRows=decisions.length?decisionReferences(root,decisions):[]
+      const blocks = [...base.blocks, ...chatRows.map((c) => c.block),...decisionRows.map(d=>d.block)]
       out = {
         ...base,
         chats: chatIds,
-        titles: [...base.titles, ...chatRows.map((c) => c.title)],
+        decisionRefs:decisions.map(({id,version})=>({id,version})),
+        titles: [...base.titles, ...chatRows.map((c) => c.title),...decisionRows.map(d=>d.title)],
         blocks,
         body: blocks.join('\n\n'),
         partial: base.partial || chatRows.some((c) => c.partial),
@@ -3077,34 +3199,28 @@ const server = http.createServer(async (req, res) => {
       if (!r) throw Error('任务不存在。')
       if (['running', 'starting'].includes(r.status) || engine.live.has(r.id))
         throw Error('请等待任务执行结束后再运行检查。')
+      const version=[r.updated,r.status,r.index,r.goalVersion,r.snapshots?.length,r.nativeChecks]
       const result = await runNativeChecks(root, r, { checkIds: b.checkIds, home })
+      if(engine.live.has(r.id)||[r.updated,r.status,r.index,r.goalVersion,r.snapshots?.length,r.nativeChecks].some((v,i)=>v!==version[i]))
+        throw Error('补验期间任务已变化，结果未应用。')
       r.nativeChecks = result
-      if (result.ok) {
-        delete r.verificationNote
-        if (
-          r.status === 'blocked' &&
-          (!r.verificationIssue || /缺少当前版本的测试证据|测试.*来自旧版本|文件已变更|存在未通过的测试命令|原生检查/.test(r.verificationIssue))
-        ) {
-          delete r.verificationIssue
-          r.verificationState = 'passed'
-          engine.status(r, 'review_ready')
-        } else {
-          delete r.verificationIssue
-          r.verificationState = 'passed'
-          engine.persist(r)
-        }
-      } else {
-        r.verificationState = 'failed'
-        engine.persist(r)
-      }
+      delete r.pendingChecks
       const approvedChecks = readProjectChecks(root, home)
-      try {
-        recordDeliveryLedger(root, r, { plans: engine.scheduler?.planSamples?.() || [], approvedChecks })
-      } catch {}
+      const verdict=evaluateVerificationState(r,{currentTree:result.tree,approvedChecks})
+      r.verificationState=verdict.state
+      if(verdict.state==='passed')delete r.verificationNote
+      // A project check cannot dismiss an unrelated block, review or restriction.
+      if(verdict.resolvedTestFailure&&verdict.state==='passed'&&r.status==='blocked'&&r.index===r.steps.length-1){
+        delete r.verificationIssue
+        engine.status(r,'review_ready')
+      }else{
+        engine.persist(r)
+        engine.syncDelivery(r)
+      }
       notify(r.id)
       out = {
         nativeChecks: result,
-        verificationSummary: evaluateVerificationState(r, { approvedChecks }),
+        verificationSummary: evaluateVerificationState(r, { currentTree:result.tree, approvedChecks }),
         status: r.status,
       }
     } else if (url.pathname === '/delivery-ledger') {
@@ -3168,7 +3284,7 @@ const server = http.createServer(async (req, res) => {
         res.setHeader('Content-Type','application/json; charset=utf-8')
         return res.end(JSON.stringify({terminal,logTruncated,status:r.status}))
       }
-      let savedCriteria
+      let savedCriteria,latestTree=''
       if (b.log || !['starting','running','needs_approval'].includes(r.status)) {
         savedCriteria = [...new Set(r.steps.flatMap(step => step.criteria || []))]
         if (!savedCriteria.length) {
@@ -3180,14 +3296,28 @@ const server = http.createServer(async (req, res) => {
           }
         }
       }
+      const idleIsolated =
+        !['starting', 'running', 'needs_approval', 'merged', 'completed', 'discarded'].includes(r.status) &&
+        !r.direct &&
+        !r.folder &&
+        !r.readOnlyDirect &&
+        !!r.cwd &&
+        fs.existsSync(r.cwd)
+      if (idleIsolated) {
+        try { latestTree = changes(r, true).reviewTree || '' } catch {}
+      }
+      const summary=evaluateVerificationState(r,{currentTree:latestTree,approvedChecks:readProjectChecks(root,home)})
       out = {
         ...publicRun(r),
+        warmModels:engine.warmModels(r),
+        verificationState:summary.state,
+        verificationSummary:summary,
         pendingQuestion: r.pendingQuestion,
         approval:r.approval,artifacts:r.artifacts?.map(item=>describeOutput(root,item)),buildBlocked:r.buildBlocked,
         submittedAt:r.submittedAt,
-        delivery:r.delivery===null?undefined:r.delivery||r.steps[r.index]?.delivery||deliveryType(r.goalTitle||r.title,[r.steps[r.index]?.node.title]),
+        delivery:r.delivery||r.steps[r.index]?.contract?.delivery,
         building:!!r.build,
-        recovery:['blocked','failed'].includes(r.status)?recoveryContext(r):undefined,
+        recovery:['blocked','failed'].includes(r.status)||canCancelReview(r)?recoveryContext(r):undefined,
         history: b.diff && !['starting','running','needs_approval'].includes(r.status) ? reviewHistory(history,dir,r.folder) : history,
         activeMs: r.activeMs,
         startedAt: r.startedAt,
@@ -3198,17 +3328,6 @@ const server = http.createServer(async (req, res) => {
             b.turnLimit && Number.isSafeInteger(b.turnLimit) && b.turnLimit > 0 && r.steps.length === 1 && !b.log
               ? Math.max(0, allSnaps.length - b.turnLimit)
               : 0
-          const idleIsolated =
-            !['starting', 'running', 'needs_approval', 'merged', 'completed', 'discarded'].includes(r.status) &&
-            !r.direct &&
-            !r.folder &&
-            !r.readOnlyDirect &&
-            !!r.cwd &&
-            fs.existsSync(r.cwd)
-          let latestTree = ''
-          if (idleIsolated) {
-            try { latestTree = changes(r, true).reviewTree || '' } catch {}
-          }
           return allSnaps.slice(sliceStart).map((snap, offset) => {
             const {
               index,
@@ -3235,6 +3354,8 @@ const server = http.createServer(async (req, res) => {
             return {
               index,
               snapshotIndex,
+              messageId:r.id+'/'+snapshotIndex,
+              phase:snap.phase,goalVersion:snap.goalVersion,verdict:snap.verdict,error:snap.error,
               time,
               end,
               user,
@@ -3259,31 +3380,26 @@ const server = http.createServer(async (req, res) => {
                 /^[a-f0-9]{40,64}$/.test(String(tree || '')) &&
                 tree !== latestTree,
               meter, handoff, contextMetrics, rework, outcome, elapsed, attachmentNames,
+              images: snap.attachmentSet
+                ? engine.materials.imageList(snap.attachmentSet).map((item) => ({
+                    name: item.name,
+                    src: `/attachment-image?t=${session ? '' : encodeURIComponent(token)}&root=${encodeURIComponent(root)}&set=${encodeURIComponent(snap.attachmentSet)}&i=${item.index}`,
+                  }))
+                : undefined,
             }
           })
         })(),
-        report: runReport(r,engine.scheduler.planSamples()),
+        report: runReport(r,engine.scheduler.planSamples(),Date.now(),{currentTree:latestTree,summary}),
         usage: lifetimeMeter(engine,r),
         context: (() => {
           const idx = continuationIndex(r) >= 0 ? continuationIndex(r) : r.index
           const step = r.steps[idx] || r.steps[0]
           const protocol = agentConfig(step.agent, engine.commands).protocol
-          const profileDir = engine.commands?.[step.agent]?.profileDir
-          const win = contextWindowOf(protocol, step.model, profileDir)
-          const lastCompaction = (r.snapshots || []).findLast((t) => t.kind === 'compaction' && t.index === idx)
-          const lastCompactedAt = lastCompaction?.time || 0
-          const meterTurn = (r.snapshots || []).findLast((t) => t.index === idx && t.time > lastCompactedAt && t.meter)
-          const usage = latestUsage(meterTurn?.meter)
-          const caps = protocolCapabilities(protocol, checkAgent(step.agent, engine.commands).file || engine.commands?.[step.agent]?.command || '')
+          const caps = protocolCapabilities(protocol, checkAgent(step.agent, engine.commands).file || engine.commands?.[step.agent]?.command || '',engine.commands[step.agent])
           const compactMode = caps.compactMode === 'native-command' ? 'native' : caps.compactMode
           return {
-            ...usage,
-            window: win,
-            pct: win > 0 ? Math.min(100,Math.round(usage.tokens*100/win)) : 0,
-            hasSession: !!step.session,
-            compacted: lastCompactedAt > 0 && !meterTurn,
+            ...taskContextView(engine,r,step,protocol),
             compactMode,
-            afterTokens: lastCompaction?.compactInfo?.afterTokens || 0,
             protocol,
             agent: step.agent,
             model: step.model || '',
@@ -3302,13 +3418,11 @@ const server = http.createServer(async (req, res) => {
           r.snapshots?.findLast((x) => x.index === r.index)?.rows ||
           r.steps[r.index].context?.rows,
         followup: r.snapshots?.at(-1)?.kind === 'followup',
-        verification: verification(r),
-        verificationSummary: evaluateVerificationState(r, { approvedChecks: readProjectChecks(root, home) }),
+        verification: verification(r,latestTree),
         nativeChecks: r.nativeChecks || null,
         ledgerEntry: buildLedgerEntry(r, {
           plans: engine.scheduler?.planSamples?.() || [],
-          root,
-          approvedChecks: readProjectChecks(root, home),
+          root,summary,
         }),
         layoutShots:r.layoutAudit?.results?.filter(v=>v.screenshotFile).map(v=>({width:v.width,
           url:'/preview-shot?t='+(session?'':encodeURIComponent(token))+'&root='+encodeURIComponent(root)+'&file='+encodeURIComponent(v.screenshotFile)})),
@@ -3321,14 +3435,8 @@ const server = http.createServer(async (req, res) => {
           !r.undone &&
           !r.restored &&
           (r.files?.length || 0) > 0 &&
-          engine.agentNames().some((name) => supportsReadOnly(agentConfig(name, engine.commands).protocol)),
-        reviewedCurrentTree: (() => {
-          const tree = r.undoTree || r.snapshots?.at(-1)?.reviewTree || ''
-          if (!tree) return false
-          return (r.snapshots || []).some(
-            (t) => r.steps[t.index]?.review && t.reviewTree === tree && t.verdict?.state === 'PASS',
-          )
-        })(),
+          engine.agentNames().some((name) => supportsReadOnly(agentConfig(name, engine.commands))),
+        reviewedCurrentTree:reviewProof(r,latestTree||r.undoTree)==='approved',
         dynamicSubtasks: r.dynamicSubtasks || [],
         memories: ['completed', 'merged'].includes(r.status) ? candidates([r], r.steps.findLast(s => !s.review)?.node || r.steps[0].node, library(root)).filter(c => c.type === '决策') : [],
         habitSuggestions: ['completed', 'merged', 'review_ready'].includes(r.status)
@@ -3397,9 +3505,10 @@ const overlapTimer = setInterval(async () => {
     for (const e of engines.values()) {
       if(e.folder)continue
       const runs = [...e.runs.values()].filter(
-        (r) => !['merged', 'completed', 'discarded'].includes(r.status),
+        (r) => ['running', 'starting', 'review_ready'].includes(r.status) && !r.archived && !r.undone,
       )
       const owners = new Map()
+      const ignoreTemp = (f) => /(?:^|\/)(?:argv\.json|result\.txt|\.DS_Store)$|\.(?:tmp|log)$/i.test(f)
       if (runs.length > 1)
         await Promise.all(
           runs.map(async (r) => {
@@ -3416,6 +3525,7 @@ const overlapTimer = setInterval(async () => {
                 ':(exclude).agent-runs',
                 ':(exclude)node_modules',
                 ':(exclude).venv',
+                ':(exclude)out',
               ]
               const [tracked, untracked] = await Promise.all([
                 exec(
@@ -3430,7 +3540,7 @@ const overlapTimer = setInterval(async () => {
                 ),
               ])
               for (const file of new Set(
-                (tracked.stdout + untracked.stdout).split('\0').filter(Boolean),
+                (tracked.stdout + untracked.stdout).split('\0').filter((f) => f && !ignoreTemp(f)),
               )) {
                 if (!owners.has(file)) owners.set(file, [])
                 owners.get(file).push(r)

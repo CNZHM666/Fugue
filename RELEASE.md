@@ -4,6 +4,8 @@
 
 `npm run package` 和 `npm run make` 都只保留一份可运行的便携版，入口为 `out/Fugue/Fugue.exe`。构建脚本先校验源码与成品的构建 ID 并运行桌面验收，通过后再替换旧版、清理旧预览包、安装包及更新包。`out/benchmarks` 和其他无关目录原样保留。
 
+桌面验收用临时项目和模拟账号启动刚打好的程序，覆盖主 Agent 与任务交互、阅读排版、窗口布局、额度切换、任务输入框、队列与图表。真实账号测试需另行选择授权账号，不会在打包时自动消耗模型额度。
+
 需要演练安装和更新时，单独运行 `npm run make:release`，产物位于 `out-ci/local/`。GitHub Actions 的正式发版流程保持独立。
 
 ## 自动发版流程（Windows / macOS / Linux）

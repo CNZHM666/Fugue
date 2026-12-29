@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {nativeSkills,skillHint} from '../lib/skills.mjs'
+import {nativeSkills,nativeSkillDetails,skillHint} from '../lib/skills.mjs'
 import {statistics} from '../lib/statistics.mjs'
 import {Scheduler} from '../lib/scheduler.mjs'
 import {launch} from '../lib/agents.mjs'
@@ -45,12 +45,20 @@ test('复用当前 CLI 与项目技能名称，隔离其他账号，不传递技
  const root=temp(t)
  for(const dir of ['.opencode/skills/ui-design','.agents/skills/release','.claude/skills/private-design','.pi/skills/qa-check']){
    fs.mkdirSync(path.join(root,dir),{recursive:true})
-   fs.writeFileSync(path.join(root,dir,'SKILL.md'),'private content')
+   fs.writeFileSync(path.join(root,dir,'SKILL.md'),'---\ndescription: '+path.basename(dir)+' 简介\n---\n\nprivate content')
  }
  const names=nativeSkills('opencode',undefined,root,true,root)
  assert.deepEqual(names,['release','ui-design'])
+ const details=nativeSkillDetails('opencode',undefined,root,true,root)
+ assert.deepEqual(details.map(d=>[d.name,d.description,d.scope]),[
+   ['release','release 简介','project'],
+   ['ui-design','ui-design 简介','project'],
+ ])
  assert.match(skillHint('调整界面',names),/ui-design/)
- assert.equal(skillHint('add support for abc',names),'')
+ assert.equal(skillHint('调整界面',names,{explicitOnly:true}),'')
+ assert.match(skillHint('继续复用 $ui-design',names,{explicitOnly:true}),/ui-design/)
+ assert.equal(skillHint('add support for abc',names),skillHint('调整界面',names))
+ assert.equal(skillHint('不相关 $release-not-this',names,{explicitOnly:true}),'')
  const script=path.join(root,'cli.cjs')
  fs.writeFileSync(script,"console.log(JSON.stringify({type:'text',part:{text:process.argv.at(-1)}}))")
  let result
@@ -60,6 +68,13 @@ test('复用当前 CLI 与项目技能名称，隔离其他账号，不传递技
  }))
  assert.match(result,/ui-design/)
  assert.doesNotMatch(result,/private content|private-design/)
+ let followResult
+ await new Promise(resolve=>launch({agent:'opencode',session:'s-1',taskTitle:'普通任务',prompt:'补充：$release',cwd:root,commands:{opencode:{command:process.execPath,args:[script]}}},(key,v)=>{
+   if(key==='message')followResult=v
+   if(key==='exit')resolve()
+ }))
+ assert.match(followResult,/release/)
+ assert.doesNotMatch(followResult,/private content|ui-design/)
 })
 
 test('趋势按模型处理不同缓存口径，未知价格不计费，历史不受年度窗口限制',()=>{

@@ -8,6 +8,175 @@ function control(name,label,action){
   b.onclick=action
   return b
 }
+function loadImageElement(src){
+  return new Promise((resolve,reject)=>{
+    const img=new Image()
+    img.onload=()=>resolve(img)
+    img.onerror=()=>reject(Error('无法加载图片'))
+    img.src=src
+  })
+}
+async function resolveImageElement(source){
+  if(source instanceof HTMLImageElement){
+    if(source.complete&&source.naturalWidth>0)return source
+    if(source.src)return loadImageElement(source.src)
+    throw Error('图片尚未加载完成')
+  }
+  const url=typeof source==='function'?await source():source
+  if(!url)throw Error('图片不可用')
+  return loadImageElement(url)
+}
+async function rasterizePng(img){
+  const w=img.naturalWidth||img.width
+  const h=img.naturalHeight||img.height
+  if(!w||!h)throw Error('图片尺寸无效')
+  const isSvg=/^data:image\/svg\+xml/i.test(img.src||'')||/\.svg(?:[?#]|$)/i.test(img.src||'')
+  const scale=isSvg?Math.min(3,Math.max(1,2400/Math.max(w,h))):1
+  const canvas=document.createElement('canvas')
+  canvas.width=Math.max(1,Math.round(w*scale))
+  canvas.height=Math.max(1,Math.round(h*scale))
+  const ctx=canvas.getContext('2d')
+  ctx.drawImage(img,0,0,canvas.width,canvas.height)
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('导出图片失败')),'image/png'))
+  const dataUrl=canvas.toDataURL('image/png')
+  return {blob,dataUrl}
+}
+export async function copyImageSource(source){
+  const img=await resolveImageElement(source)
+  const {blob,dataUrl}=await rasterizePng(img)
+  if(window.fugueDesktop?.copyImage){
+    await window.fugueDesktop.copyImage(dataUrl)
+    return true
+  }
+  if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('当前浏览器不支持复制图片')
+  await navigator.clipboard.write([new ClipboardItem({'image/png':blob})])
+  return true
+}
+export async function saveImageSource(source,title='Fugue'){
+  const img=await resolveImageElement(source)
+  const {blob,dataUrl}=await rasterizePng(img)
+  const base=String(title||'Fugue').replace(/[^\p{L}\p{N} _.-]/gu,'').replace(/\.(?:png|jpe?g|webp|gif|svg)$/i,'').trim().slice(0,80)||'Fugue'
+  const filename=base+'.png'
+  if(window.fugueDesktop?.saveImage){
+    return await window.fugueDesktop.saveImage(dataUrl,filename)
+  }
+  const a=document.createElement('a')
+  a.download=filename
+  a.href=URL.createObjectURL(blob)
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  return true
+}
+let imageMenuInstalled=false
+export function installImageContextMenu({report}={}){
+  if(imageMenuInstalled||typeof document==='undefined')return
+  imageMenuInstalled=true
+  const menu=document.createElement('div')
+  menu.className='imageContextMenu'
+  menu.setAttribute('popover','manual')
+  menu.setAttribute('role','menu')
+  menu.setAttribute('aria-label','图片操作')
+  document.body.append(menu)
+  const close=()=>{
+    if(menu.matches(':popover-open'))menu.hidePopover()
+  }
+  document.addEventListener('pointerdown',e=>{
+    if(menu.matches(':popover-open')&&!menu.contains(e.target))close()
+  },true)
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&menu.matches(':popover-open')){e.preventDefault();close()}
+  },true)
+  window.addEventListener('blur',close)
+  window.addEventListener('resize',close)
+  document.addEventListener('scroll',close,true)
+
+  function extractTarget(node){
+    if(!(node instanceof Element))return null
+    const img=node.closest('img')
+    if(img){
+      if(img.classList.contains('fileIcon')||img.classList.contains('fileLinkIcon')||img.classList.contains('agentIcon'))return null
+      if(img.closest('.brandMark,.providerButton,.agentSummary,.actor,.composerModel,.modelPickBtn,.workTab'))return null
+      const allowed=img.closest('.flowBody,#discussion,#controlResponse,#panel,#draftTaskStage,#sideChatPane,.mediaZoom,.docPage,.localPreview,.fileStrip,.deliveryChecks')
+      if(!allowed)return null
+      const rect=img.getBoundingClientRect()
+      if(Math.max(rect.width,rect.height)<24&&(img.naturalWidth||0)<=24&&(img.naturalHeight||0)<=24)return null
+      return {
+        kind:'img',
+        el:img,
+        title:img.alt||img.title||'图片',
+        inZoom:!!img.closest('.mediaZoom'),
+        load:()=>img,
+        openZoom:()=>{
+          const group=img.closest('.sentImages,.fileStrip')
+          if(group){
+            const imgs=[...group.querySelectorAll('img')].filter(x=>x.src)
+            const idx=Math.max(0,imgs.indexOf(img))
+            zoom(img.src,img.alt||'图片',imgs.map(x=>({title:x.alt||'图片',load:()=>x.src})),idx)
+          }else{
+            zoom(img.src,img.alt||'图片')
+          }
+        },
+      }
+    }
+    const refBtn=node.closest('[data-image-ref]')
+    if(refBtn?.picture){
+      return {
+        kind:'ref',
+        el:refBtn,
+        title:refBtn.picture.title||refBtn.textContent?.trim()||'图片',
+        inZoom:false,
+        load:()=>refBtn.picture.load(),
+        openZoom:()=>refBtn.click(),
+      }
+    }
+    return null
+  }
+
+  document.addEventListener('contextmenu',e=>{
+    const target=extractTarget(e.target)
+    if(!target)return
+    e.preventDefault()
+    e.stopPropagation()
+    const en=document.documentElement.lang==='en'
+    const mkItem=(glyph,label,fn)=>{
+      const b=document.createElement('button')
+      b.type='button'
+      b.className='imageCtxItem'
+      b.setAttribute('role','menuitem')
+      b.append(icon(glyph,14),document.createTextNode(label))
+      b.onclick=async()=>{
+        close()
+        try{await fn()}catch(err){report?.(err)}
+      }
+      return b
+    }
+    const items=[
+      mkItem('copy',en?'Copy image':'复制图片',async()=>{
+        await copyImageSource(target.load)
+        report?.(en?'Image copied':'已复制图片')
+      }),
+      mkItem('download',en?'Save image':'保存图片',async()=>{
+        const saved=await saveImageSource(target.load,target.title)
+        if(saved)report?.(en?'Image saved':'已保存图片')
+      }),
+    ]
+    if(!target.inZoom){
+      const sep=document.createElement('div')
+      sep.className='imageCtxSep'
+      items.push(sep,mkItem('expand',en?'View full size':'查看大图',()=>{target.openZoom()}))
+    }
+    menu.replaceChildren(...items)
+    // Re-show so popover always sits on top of open <dialog> elements (e.g. .mediaZoom).
+    if(menu.matches(':popover-open'))menu.hidePopover()
+    menu.showPopover()
+    const w=menu.offsetWidth||156
+    const h=menu.offsetHeight||96
+    const left=Math.max(8,Math.min(innerWidth-w-8,e.clientX))
+    const top=Math.max(8,Math.min(innerHeight-h-8,e.clientY))
+    menu.style.left=left+'px'
+    menu.style.top=top+'px'
+  },true)
+}
 export function zoom(src,title,pictures=[{title,load:()=>src}],start=0){
   const d=document.createElement('dialog'),img=new Image()
   const bar=document.createElement('div'),stage=document.createElement('div')
@@ -87,29 +256,19 @@ export function zoom(src,title,pictures=[{title,load:()=>src}],start=0){
     if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])>4)
       img.addEventListener('click',ev=>ev.stopImmediatePropagation(),{capture:true,once:true})
   }
-  function png(){
-    const canvas=document.createElement('canvas')
-    canvas.width=img.naturalWidth
-    canvas.height=img.naturalHeight
-    canvas.getContext('2d').drawImage(img,0,0)
-    return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error())))
-  }
   bar.append(caption)
   if(pictures.length>1)bar.append(control('left','上一张',()=>show(index-1)),control('right','下一张',()=>show(index+1)))
   bar.append(control('copy','复制图片',async()=>{
     if(!ready)return
     try{
-      await navigator.clipboard.write([new ClipboardItem({'image/png':png()})])
+      await copyImageSource(img)
       hint.textContent='已复制'
     }catch{hint.textContent='无法复制图片'}
   }),control('download','保存图片',async()=>{
     if(!ready)return
     try{
-      const a=document.createElement('a')
-      a.download=(img.alt.replace(/[^\p{L}\p{N} _-]/gu,'').trim().slice(0,80)||'Fugue')+'.png'
-      a.href=URL.createObjectURL(await png())
-      a.click()
-      setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+      const saved=await saveImageSource(img,img.alt||'Fugue')
+      if(saved)hint.textContent='已保存'
     }catch{hint.textContent='无法保存图片'}
   }),control('close','关闭',()=>d.close()))
   stage.append(img)
@@ -168,18 +327,34 @@ export function diagram(pre,source,bar,report){
       toggle.title=img.hidden?'显示图表':'显示源码'
       toggle.setAttribute('aria-label',toggle.title)
     })
-    const save=control('download','导出 PNG',()=>{
-      const c=document.createElement('canvas')
-      const scale=Math.min(3,6000/Math.max(img.naturalWidth,img.naturalHeight))
-      c.width=img.naturalWidth*scale;c.height=img.naturalHeight*scale
-      c.getContext('2d').drawImage(img,0,0,c.width,c.height)
-      const a=document.createElement('a')
-      a.download='diagram.png';a.href=c.toDataURL();a.click()
-    })
-    bar.append(toggle,control('expand','放大',img.onclick),save)
+    const more=document.createElement('button')
+    more.type='button'
+    more.className='diagramMore'
+    more.textContent='···'
+    more.title='更多图表操作'
+    more.setAttribute('aria-label','更多图表操作')
+    const menu=document.createElement('div')
+    menu.className='diagramMenu'
+    menu.setAttribute('popover','auto')
+    const item=(label,action)=>{
+      const button=document.createElement('button')
+      button.type='button';button.textContent=label
+      button.onclick=async()=>{menu.hidePopover();try{await action()}catch(error){report(error)}}
+      menu.append(button)
+    }
+    item('复制图像',async()=>{await copyImageSource(img);report('图表已复制')})
+    item('下载 PNG',async()=>{await saveImageSource(img,'diagram');report('图表已保存')})
+    more.onclick=()=>{
+      if(menu.matches(':popover-open'))return menu.hidePopover()
+      menu.showPopover()
+      const rect=more.getBoundingClientRect()
+      menu.style.left=Math.max(8,Math.min(innerWidth-150,rect.right-140))+'px'
+      menu.style.top=Math.min(innerHeight-90,rect.bottom+4)+'px'
+    }
+    bar.append(toggle,control('expand','放大',img.onclick),more)
     pre.classList.add('diagram')
     code.hidden=true
-    pre.append(img)
+    pre.append(img,menu)
   }).catch(()=>{bar.firstChild.textContent='Mermaid · 源码'})
 }
 export async function pdf(host,base64){

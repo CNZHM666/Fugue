@@ -21,7 +21,6 @@
     <link rel="stylesheet" href="/settings.css" />
     <link rel="stylesheet" href="/statistics.css" />
     <link rel="stylesheet" href="/workbench.css" />
-    <link rel="stylesheet" href="/tasks.css" />
     <link rel="stylesheet" href="/control.css" />
     <link rel="stylesheet" href="/discussion.css" />
     <link rel="stylesheet" href="/cards.css" />
@@ -50,11 +49,8 @@
         <div class="overviewRow">
           <button id="sideNew" type="button" class="sideShortcut"></button>
         </div>
-        <button id="projectSearch" type="button" class="sideShortcut" aria-label="搜索" aria-controls="projectFilter" aria-expanded="false"></button>
+        <button id="projectSearch" type="button" class="sideShortcut" aria-label="搜索" aria-controls="quickSearchDialog" aria-expanded="false"></button>
         <button id="routineOverviewBtn" type="button" class="sideShortcut" hidden></button>
-        <label id="projectFilter" hidden>
-          <input id="projectQuery" type="search" placeholder="项目、任务、对话、文件…" aria-label="搜索项目和任务" />
-        </label>
         <div class="projectsHead">
           <h2>项目</h2>
           <button id="projectActions" type="button" aria-label="添加项目" title="添加项目" aria-haspopup="dialog"></button>
@@ -79,28 +75,35 @@
           >
             <i class="glyph panelIcon"></i>
           </button>
-          <span id="planBack"></span>
           <div id="workTabs" class="workTabs" role="tablist" aria-label="工作区标签">
-            <button id="consoleTab" type="button" class="workTab pinned" role="tab" aria-selected="true" aria-controls="consoleStage" data-tab="console">
+            <button id="consoleTab" type="button" class="workTab pinned" role="tab" aria-selected="false" aria-controls="consoleStage" data-tab="console">
               <i class="glyph folderIcon"></i>
               <span id="projectName">项目</span>
-              <span id="consoleRunBadge" class="workTabBadge" hidden></span>
               <span id="projectOptions" aria-hidden="true" hidden></span>
             </button>
-            <div id="taskTabList" class="taskTabList"></div>
-            <button id="newTaskTab" type="button" class="iconButton newTaskTabBtn" aria-label="新建独立任务 (Ctrl+T)" title="新建独立任务 (Ctrl+T)" hidden></button>
-            <div id="liveTasksWrap" class="liveTasksWrap" hidden>
-              <button id="liveTasksBtn" type="button" class="liveTasksBtn" aria-haspopup="true" aria-expanded="false"></button>
-              <div id="liveTasksMenu" popover="auto" class="liveTasksMenu"></div>
+            <button id="projectMainTab" aria-label="主 Agent" title="主 Agent" type="button" class="workTab mainAgentTab" role="tab" aria-selected="false" aria-controls="consoleStage" data-tab="main" hidden></button>
+            <button type="button" id="agentMenuButton" hidden popovertarget="agentMenu" aria-label="对话管理" title="对话管理"></button>
+            <div id="agentMenu" popover="auto">
+              <button type="button" id="attentionTasks" hidden></button>
+              <button type="button" id="menuNewChat"></button>
+              <button type="button" id="threadHistory"></button>
             </div>
+            <div id="taskTabList" class="taskTabList"></div>
+            <button type="button" class="taskOptions" id="taskShelf" hidden aria-label="固定任务与草稿" title="固定任务与草稿"></button>
+            <div id="taskShelfMenu" popover="auto" class="liveTasksMenu"></div>
           </div>
-          <div id="hubAgentSwitcher" class="hubAgentSwitcher" hidden role="tablist" aria-label="切换主 Agent"></div>
           <span class="workPlace" hidden>总览</span>
           <span class="spacer"></span>
-          <div id="hubHeaderActions" class="hubHeaderActions" hidden></div>
-          <button type="button" id="openProjectMainAgent" class="projectMainAgentBtn" hidden aria-label="打开本项目主 Agent" title="切到总览中的「项目主 Agent」"></button>
+          <div id="taskHeaderMeta" class="taskHeaderMeta" hidden></div>
+          <div id="hubTasksWrap" class="liveTasksWrap" hidden>
+            <button id="hubTasksBtn" type="button" class="liveTasksBtn" aria-haspopup="true" aria-expanded="false"></button>
+            <div id="hubTasksMenu" popover="auto" class="liveTasksMenu hubTasksMenu"></div>
+          </div>
+          <div id="liveTasksWrap" class="liveTasksWrap" hidden>
+            <button id="liveTasksBtn" type="button" class="liveTasksBtn" aria-haspopup="true" aria-expanded="false"></button>
+            <div id="liveTasksMenu" popover="auto" class="liveTasksMenu"></div>
+          </div>
           <button type="button" id="quickProjectSettings" class="iconButton" hidden aria-label="项目设置" title="项目设置"></button>
-          <button id="hubTasksToggle" class="iconButton" aria-label="跨项目任务" title="跨项目任务" aria-expanded="false" aria-controls="summaryPanel" hidden></button>
           <button disabled id="toolsToggle" class="iconButton" aria-controls="auxAside" aria-expanded="false" title="打开文件与预览侧栏" aria-label="打开文件与预览侧栏"></button>
         </header>
         <main id="conversationSurface" aria-label="对话工作区">
@@ -140,11 +143,13 @@
                 <div id="starterProjects" popover></div>
               </div>
               <div id="scopeBar" hidden></div>
+              <div id="conversationQueue" class="messageQueue" hidden></div>
+              <div id="conversationTarget" hidden></div>
               <div id="taskRefStrip" class="taskRefStrip" hidden></div>
+              <div id="composerSwitchNotice" class="modelSwitchNotice" role="status" hidden></div>
               <div class="composerPrompt">
                 <textarea id="quick" rows="1" maxlength="12000" required aria-label="任务内容" placeholder="描述你想完成的任务…"></textarea>
               </div>
-              <p id="directNotice" hidden>本次直接修改项目文件，归档不会撤销改动。</p>
               <div class="composer-foot composerTools">
                 <span id="quickTitle" hidden>描述目标或调整清单</span>
                 <button id="quickMode" class="composerAdd" type="button" aria-label="添加文件"></button>
@@ -155,46 +160,21 @@
                 <div id="dispatchOptions" popover></div>
                 <span class="spacer"></span>
                 <button id="rulesBadge" type="button" class="rulesBadge" hidden></button>
-                <span id="intentHint" aria-live="polite"></span>
                 <button id="chatCtxBtn" type="button" class="chatCtxBtn" hidden aria-haspopup="true" aria-expanded="false" aria-controls="contextPopover"></button>
                 <button type="button" id="controlPolicy" aria-haspopup="true" aria-controls="hubPolicyMenu" aria-expanded="false" hidden></button>
                 <button id="permissionTrigger" type="button" class="permButton" aria-haspopup="true" aria-expanded="false" aria-controls="permissionMenu"></button>
-                <button id="saveQuick" type="button" hidden></button>
                 <button class="send" type="submit" aria-label="派发任务" disabled></button>
               </div>
             </form>
             <section id="controlHub" hidden>
               <div id="controlResponse" aria-live="polite"></div>
             </section>
-            <div class="workspace" hidden>
-              <section aria-label="项目任务">
-                <div class="bar">
-                  <button type="button" class="iconButton" id="backToPlan" aria-label="返回规划对话" title="返回规划对话"></button>
-                  <span class="workspaceBarTitle">任务</span><span id="count"></span>
-                  <div id="taskFilterBar" class="taskFilterBar" hidden></div>
-                  <span class="spacer"></span>
-                  <button id="pausePlan" hidden>暂停</button
-                  ><button id="runPlan" class="primary" type="button" hidden>
-                    运行
-                  </button>
-                </div>
-                <div id="planDesk"></div><div id="revisionDesk" hidden></div>
-                <div id="routines"></div>
-                <div id="outline"></div>
-              </section>
-            </div>
-
           </div>
           <div id="taskStage" class="taskStage" hidden>
             <div id="panel"></div>
           </div>
         </main>
       </div>
-      <section id="summaryPanel" hidden aria-label="跨项目任务">
-        <div class="briefTitle">
-          <strong>跨项目任务</strong>
-        </div>
-      </section>
       <aside id="auxAside" hidden aria-label="分屏工具栏">
         <div class="drawerhead">
           <button id="dockOrigin" type="button" hidden></button>
@@ -223,11 +203,9 @@
         </div>
 
         <div id="sideNewPane" class="sidePane" hidden></div>
+        <div id="sideInboxPane" class="sidePane sideInboxPane" hidden></div>
+        <div id="sideChatPane" class="sidePane sideChatPane" hidden></div>
         <div id="sidePagesPane" class="sidePane" hidden></div>
-        <div id="sidePreferencesPane" class="sidePane" hidden></div>
-        <div id="sideSummaryHost" class="sidePane" hidden>
-          <div id="sideSummaryPane"></div>
-        </div>
         <div id="sideWebPane" hidden></div>
         <div id="sideReviewPane" class="sidePane sideReviewPane" hidden></div>
         <div id="sideTerminalPane" hidden></div>

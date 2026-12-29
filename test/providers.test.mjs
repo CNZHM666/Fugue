@@ -311,15 +311,15 @@ test('按难度选择真实模型档位，预留生效时转交其他只读账�
   }
   const pool = [agy, codex]
   assert.match(choose({ title: '简单文案' }, pool).model, /low$/)
-  assert.match(choose({ title: '重构并发队列' }, pool).model, /high$/)
+  assert.match(choose({ title: '重构并发队列',level:'high' }, pool).model, /low$/)
   assert.equal(
-    choose({ title: '架构复核', review: true }, pool, 'quality').agent,
+    choose({ title: '架构复核', review: true }, pool).agent,
     'antigravity',
   )
   agy.reserve = 5
   agy.windows[0].remaining = 2
   assert.equal(
-    choose({ title: '架构复核', review: true }, pool, 'quality').agent,
+    choose({ title: '架构复核', review: true }, pool).agent,
     'codex',
   )
 })
@@ -388,15 +388,15 @@ test('同一账号的模型组分别处理低额度、过期、调度及归属',
     {group:'Claude and GPT models',window:'5h',remaining:98.41,at},
     {group:'Claude and GPT models',window:'weekly',remaining:99.21,at}
   ]
-  const simple = {title:'README 文案'}, complex = {title:'重构队列'}
+  const simple = {title:'README 文案',level:'low',domain:'docs'}, complex = {title:'重构队列',level:'high'}
   const models = ['gemini-4-neon-low','claude-sonnet-5-5-low']
   const pool = [{agent:'a',protocol:'antigravity',models,windows,reserve:5,available:true}]
   assert.equal(choose(simple,pool).model,models[0])
-  assert.equal(choose(complex,pool).model,models[1])
+  assert.equal(choose({...complex,suggested:'@a:'+models[1]},pool).model,models[1])
   assert.equal(modelGroup(windows,'gpt-5-mini'),windows[2].group)
   assert.equal(modelGroup(windows,'unknown'),undefined)
   windows[3].remaining=4
-  assert.equal(choose(complex,pool).model,models[0])
+  assert.equal(choose({...complex,suggested:'@a:'+models[1]},pool).model,models[0])
   windows[0].remaining=5
   assert.equal(choose(simple,pool),undefined)
   windows[2].at=windows[3].at=at-310000

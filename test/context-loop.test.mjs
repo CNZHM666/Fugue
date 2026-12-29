@@ -142,13 +142,13 @@ test('仅缺可见正文的单步方案用已有工作描述展示，保留原�
   const proposal={action:'execute_plan',request:q,single:true,label:'新增文档',work:'编写并检查两份文档',items:['编写文档'],checks:['检查结果']}
   const answer=(d={},question=q)=>readAgentAnswer(':::fugue\n'+JSON.stringify({...proposal,...d}),question)
   assert.equal(answer().reply,proposal.work)
-  assert.equal(mayAutoStart(q,answer(),{files:{id:'1'}}),false)
+  assert.equal(mayAutoStart(q,answer(),{files:{id:'1'}}),true)
   for(const d of [{single:false},{action:'resume_task'},{request:'上一轮'},{checks:[]},{items:[]},{label:''}]){
     assert.equal(answer(d).invalid,true)
   }
   assert.equal(readAgentAnswer(':::fugue\n{"action":"execute_plan"',q).invalid,true)
   const question='先讨论，不要修改。'
-  assert.equal(mayAutoStart(question,answer({request:question},question),{}),false)
+  assert.equal(mayAutoStart(question,answer({request:question,action:'prepare_plan'},question),{}),false)
 })
 
 test('委派保留用户限制与验收，排除父任务私有清单、无关文件及已禁用资料',()=>{

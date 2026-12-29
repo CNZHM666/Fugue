@@ -270,8 +270,7 @@ export function documents({
               "引用 " + file.path + " · " + file.area + "\n" + text + "\n";
             if (
               ctx?.node &&
-              !panel.querySelector(".drawerFollowup")?.hidden &&
-              !panel.querySelector(".followupInput")?.hidden
+              document.querySelector("#panel .drawerFollowup:not([hidden]) .followupInput:not([hidden])")
             ) {
               task();
               ctx.insert(quote);

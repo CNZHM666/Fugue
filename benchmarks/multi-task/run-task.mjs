@@ -11,8 +11,6 @@ import { Scheduler } from '../../lib/scheduler.mjs'
 import { readPlan } from '../../lib/outline.mjs'
 import { workflow } from '../../lib/workflow.mjs'
 import { autoPlan } from '../../lib/auto-plan.mjs'
-import { localDraft } from '../../lib/local-draft.mjs'
-import { folderFiles } from '../../lib/folder.mjs'
 import { dispatchPrompt } from '../../lib/handoff.mjs'
 import { estimate } from '../../lib/context-budget.mjs'
 import { catalog } from '../../lib/planning.mjs'
@@ -99,10 +97,9 @@ if (isMain && modeArg === '--dry-run') {
             : spawnSync(process.execPath, ['--test', 'tests/legacy.test.mjs'], { cwd: root, encoding: 'utf8' })
       const preGrade = key === 'parcelflow' ? { report: { passed: 6, total: 684 } } : gradeTask(key, root)
 
-      // 2. Check localDraft + prompt metrics (zero model quota!)
-      const local = localDraft({ title: task.title, originalRequest: task.title }, folderFiles(root))
+      // Use explicit fixtures so the dry run never invokes a model.
       if (key === 'meshflow') {
-        // Multi-module parallel task MUST NOT collapse to local 1-step fast-path
+        // Check that independent modules keep their separate worktrees.
         const { readyWave } = await import('../../lib/parallel.mjs')
         const eng = new Engine(root, () => {}, { codex: { protocol: 'codex', command: process.execPath, models: ['gpt-6.2-sol', 'gpt-6-luna'] } })
         eng.folder = true
@@ -135,7 +132,7 @@ if (isMain && modeArg === '--dry-run') {
           task: key,
           starterTestsPass: baseCmd.status === 0,
           preGradePassed: `${preGrade.report.passed}/${preGrade.report.total}`,
-          localFastPath: !!local?.smallRepo,
+          mode: "parallel",
           parallelWave0: wave,
           wave0Contracts: [p0.metrics.contractFile, p1.metrics.contractFile],
           wave0Starters: [p0.metrics.starterFileSnapshots || [], p1.metrics.starterFileSnapshots || []],
@@ -154,7 +151,7 @@ if (isMain && modeArg === '--dry-run') {
         windows: [{ window: '5h', remaining: 80, at: Date.now() }],
       }]
       const draft = await workflow(eng, {
-        op: 'outline-goal', revision: readPlan(root).revision,
+        op: 'route-goal', revision: readPlan(root).revision,
         title: task.title, originalRequest: task.title,
         assignment: '@codex', pool: ['codex'], mode: 'speed', smart: true, planner: '@codex:gpt-6-luna~low',
       })
@@ -178,7 +175,7 @@ if (isMain && modeArg === '--dry-run') {
         task: key,
         starterTestsPass: baseCmd.status === 0,
         preGradePassed: `${preGrade.report.passed}/${preGrade.report.total}`,
-        localFastPath: !!local?.smallRepo && !!draft.local,
+        mode: "single",
         reviewRequired: !!draft.reviewRequired,
         workToken: draft.hints[0].token,
         starterFilesInlined: built.metrics.starterFileSnapshots || [],

@@ -25,8 +25,7 @@ function delegation(line, agents, options) {
 
 
 // Keep model selection independent from workspace access and prompt length.
-export function launchMode(settings, text='', workspaceWrite=false){
-  if(workspaceWrite || /^(?:请|帮我)?(?:手动编排|直接执行|直接运行)(?:[：:\s]|$)/.test(text))return 'direct'
+export function launchMode(settings){
   return settings?.launchMode==='direct'?'direct':'plan'
 }
 
@@ -40,7 +39,7 @@ export function explicitPlan(text,agents,options){
     if(!trimmed)continue
     const marker=/^(`{3,}|~{3,})/.exec(trimmed)?.[1]
     if(marker)fence=fence===marker?null:fence||marker
-    const m=!marker&&!fence&&/^(?:[-*+]\s+|\d+[.)、]\s*)?@([\w.-]+)(?::([^\s<>]+))?(?:\s+(.+))?$/u.exec(delegation(trimmed,agents,options))
+    const m=!marker&&!fence&&/^(?:[-*+]\s+|\d+[.)、]\s*)?@([\w.-]+)(?::([^\s<>]+))?(?:\s+(.+))?$/u.exec(trimmed)
     if(m){
       const alias=m[1]==='agy'?'antigravity':m[1]
       let token='@'+alias+(m[2]?':'+m[2]:'')

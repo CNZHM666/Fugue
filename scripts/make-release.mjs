@@ -73,21 +73,28 @@ try {
   if (release && fs.existsSync(setup)) checkFile(setup)
   if (release && fs.existsSync(setup) !== fs.existsSync(app))
     throw Error('原发布文件不完整，请检查 out')
-  const smoke = spawnSync(
-    process.execPath,
-    ['scripts/check-desktop.mjs', '--goals'],
-    {
-      cwd: root,
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        FUGUE_CHECK_EXE: path.join(portable, 'Fugue.exe'),
-        FUGUE_CHECK_SOURCE: '',
+  const checks = [
+    ...['--goals', '--semantic', '--reading', '--focus-ui', '--quota'].map(flag => ['check-desktop.mjs', flag]),
+    ['check-interruption.mjs', '--composer'],
+    ['check-discussion.mjs', '--text-view'],
+  ]
+  for (const [script, scenario] of checks) {
+    const smoke = spawnSync(
+      process.execPath,
+      [path.join('scripts', script), scenario],
+      {
+        cwd: root,
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          FUGUE_CHECK_EXE: path.join(portable, 'Fugue.exe'),
+          FUGUE_CHECK_SOURCE: '',
+        },
       },
-    },
-  )
-  if (smoke.status !== 0)
-    throw smoke.error || Error('桌面验收未通过，原版本保留')
+    )
+    if (smoke.status !== 0)
+      throw smoke.error || Error('桌面验收未通过 ' + scenario + '，原版本保留')
+  }
   if(buildId(root)!==sourceBuild||buildId(path.join(portable,'resources','app'))!==sourceBuild)
     throw Error('桌面验收期间构建内容变更，已保留原版本')
   const moved = []

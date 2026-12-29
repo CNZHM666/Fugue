@@ -9,7 +9,7 @@ import {goal} from '../lib/goals.mjs'
 import {readPlan} from '../lib/outline.mjs'
 import {verdict} from '../lib/acceptance.mjs'
 import {rankModels,plannedDemand,forecast,permitted} from '../lib/routing.mjs'
-import {stagedEvidence} from '../lib/handoff.mjs'
+import {stagedEvidence,switchContext} from '../lib/handoff.mjs'
 import {adapt} from '../lib/adaptive.mjs'
 
 function fixture(t){
@@ -54,26 +54,26 @@ test('延迟规划计量重启后只关联原调用，不增加次数',t=>{
   assert.deepEqual(scheduler().planSamples(),[sample])
 })
 
-test('普通持续目标无需额外复核，显式与高风险复核保留，避开未知默认型号',async t=>{
+test('普通持续目标无需额外复核，保留显式复核和跨模型要求，避开未知默认型号',async t=>{
   const root=fixture(t)
   const engine={root,commands:{},runs:new Map(),scheduler:{
     ids:()=>['codex','claude'],settings:()=>({expensive:'never'}),planner:()=>'@claude:mini',
     resources:()=>[{agent:'codex',protocol:'codex',models:[],available:true,quota:{remaining:100,at:Date.now()}},
       {agent:'claude',protocol:'claude',models:['mini'],available:true}]}}
   const unresolved={model:'',protocol:'codex',cost:'未知'}
-  assert.equal(permitted(unresolved,{expensive:'never'},'economy','low'),false)
-  assert.equal(permitted(unresolved,{expensive:'never'},'economy','low',true),true)
-  const draft=title=>goal(engine,readPlan(root),{items:[]},{assignment:'@codex',mode:'balanced',modeKind:'goal',pool:['claude'],
-    smart:true,title,op:'outline-goal'},async()=>JSON.stringify({
+  assert.equal(permitted(unresolved,{expensive:'never'}),false)
+  assert.equal(permitted(unresolved,{expensive:'never'},true),true)
+  const draft=(title,extra={})=>goal(engine,readPlan(root),{items:[]},{assignment:'@codex',mode:'balanced',modeKind:'goal',pool:['claude'],
+    smart:true,title,op:'outline-goal',...extra},async()=>JSON.stringify({
       steps:['修改标签'],hints:[{token:'@claude:mini',level:'low',reason:'文案'}],
       review:{token:'@codex',reason:'复核'},acceptance:'核对结果'}))
   assert.equal((await draft('调整按钮文字')).review.token,'')
   assert.equal((await draft('调整按钮文字，无需独立复核')).review.token,'')
-  assert.equal((await draft('调整按钮文字，安排独立只读复核')).review.token,'@claude:mini')
-  await assert.rejects(draft('更新鉴权逻辑'),/不同模型/)
+  assert.equal((await draft('调整按钮文字，安排独立只读复核',{reviewRequired:true})).review.token,'@claude:mini')
+  await assert.rejects(draft('更新鉴权逻辑',{distinctReviewer:true}),/不同模型/)
   const resources=engine.scheduler.resources
   engine.scheduler.resources=()=>resources().map(r=>r.agent==='codex'?{...r,models:['standard']}:r)
-  const high=await draft('更新鉴权逻辑')
+  const high=await draft('更新鉴权逻辑',{distinctReviewer:true})
   assert.equal(high.reviewRequired,true)
   assert.notEqual(high.review.token,high.hints[0].token)
   assert.ok(high.review.token.includes(':'))
@@ -82,7 +82,7 @@ test('普通持续目标无需额外复核，显式与高风险复核保留，�
 test('仅普通历史缺口转为提醒，不掩盖缺陷、严格举证和高风险',()=>{
   const run={snapshots:[],localEvidence:{tier:'local',issues:[]},processAudit:{strict:false,suspect:[]}}
   const step={modern:true,last:'成品正确，缺少分轮差异\nVERDICT: UNVERIFIED'}
-  assert.equal(verdict(run,step).state,'NOTE')
+  assert.equal(verdict(run,step).state,'UNVERIFIED')
   for(const text of ['测试失败','ISSUE W1 文件缺失','未运行测试','W8 功能覆盖未验证']){
     assert.equal(verdict(run,{...step,last:text+'\n'+step.last}).state,'UNVERIFIED')
   }
@@ -110,9 +110,10 @@ test('有序交接无需调规划模型，按依赖启动一次续轮',()=>{
       {id:'W3',required:true,action:'写入总计'}]})}
   const run={steps:[step],snapshots:[],index:0}
   let launches=0
-  const engine={execute(){launches++},log(){},suggestAdjustment:assert.fail}
+  const engine={execute(){launches++},log(){},suggestAdjustment:assert.fail,transferContext:switchContext}
   assert.equal(adapt(engine,run,step,{outcome:'ok'}),true)
   assert.deepEqual(run.adjustments[0].tasks,['写入总计','核对明细'])
+  assert.match(step.handoffSummary,/前序任务交接[^]*订单/)
   assert.equal(launches,1)
 })
 
@@ -123,7 +124,7 @@ test('调度计入本目标已有消耗预测和返工，不跨账号或跨窗�
   const rows=[row('a'),row('b')]
   const calls=[{token:'@a:m',role:'work'}]
   const item={title:'修改文件',suggested:'@a:m',demand:plannedDemand(calls,rows)}
-  assert.equal(rankModels(item,rows,'economy')[0].agent,'b')
+  assert.equal(rankModels(item,rows)[0].agent,'a')
   rows[0].roles={'["a","m","work"]':{count:4,extra:1,metered:4,tokens:12000}}
   assert.equal(forecast(calls,rows).estimatedTokens,4000)
 })

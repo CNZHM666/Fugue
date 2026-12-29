@@ -10,7 +10,8 @@ export const SHORTCUT_GROUPS = [
       { id: 'newSideTab', def: 'Ctrl+T', zh: '新建侧栏标签页', en: 'New side tab' },
       { id: 'closePreview', def: 'Ctrl+W', zh: '关闭当前侧栏标签页', en: 'Close side tab' },
       { id: 'toggleSidebar', def: 'Ctrl+B', zh: '展开或收起左侧项目栏', en: 'Toggle project sidebar' },
-      { id: 'newTaskFocus', def: 'Ctrl+N', zh: '总览', en: 'Overview' },
+      { id: 'newTaskFocus', def: 'Ctrl+N', zh: '新对话或回到主 Agent', en: 'New chat or return to main agent' },
+      { id: 'conversationHistory', def: 'Ctrl+Shift+H', zh: '项目对话历史', en: 'Project chat history' },
     ],
   },
   {
@@ -42,7 +43,7 @@ export const FIXED_SHORTCUTS = [
     zh: '输入换行',
     en: 'Insert line break',
   },
-  { id: 'mention', key: () => '@', zh: '指定模型或引用任务成果', en: 'Choose a model or reference task results' },
+  { id: 'mention', key: () => '@', zh: '引用文件、任务成果或决策', en: 'Reference files, task results, or decisions' },
   { id: 'paste', key: () => 'Ctrl+V', zh: '直接粘贴截图或文件', en: 'Paste screenshots or files' },
   { id: 'escape', key: () => 'Esc', zh: '关闭弹窗、菜单或返回上一层', en: 'Dismiss modal, menu or panel' },
 ]

@@ -4,7 +4,20 @@ import {accountKey,recordBinding,attribution} from '../lib/account-directory.mjs
 import {Scheduler} from '../lib/scheduler.mjs'
 import {rankModels} from '../lib/routing.mjs'
 import {catalog,compactCatalog} from '../lib/planning.mjs'
-import {accountRows,mergeReadings,getClientQuotaSnapshot} from '../web/quota-ui.js'
+import {accountRows,mergeReadings,getClientQuotaSnapshot,shortAccountName} from '../web/quota-ui.js'
+import {accountCaption} from '../lib/account-label.mjs'
+
+test('账号提醒与模型选择按备注和账号名显示，不重复拼接平台',()=>{
+  const id='codex-3'
+  const label='Codex · Codex 3'
+  assert.equal(accountCaption({label}),'Codex 3')
+  assert.equal(accountCaption({label:'Codex · 工作 · A',email:'a@example.com'}),'工作 · A')
+  assert.equal(accountCaption({label:'Claude · 审阅'}),'审阅')
+  const user={agent:id,protocol:'codex',email:'a@example.com'}
+  assert.equal(shortAccountName(user,()=>label),'a@example.com')
+  assert.equal(shortAccountName({...user,nickname:'开发'},()=>label),'开发')
+  assert.equal(shortAccountName({...user,login:'signed-out'},()=>label),'Codex 3')
+})
 
 test('account matching requires a provider ID and respects workspace and user scope',()=>{
   const base={accountId:'acct-private-a',email:'test@example.invalid',workspaceName:'org'}

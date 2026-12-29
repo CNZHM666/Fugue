@@ -102,13 +102,13 @@ test('中等大小的测试改动保留完整断言，避免仅因缺少正文�
   assert.ok(!prompt.includes('新增测试索引'))
 })
 
-test('测试删改、跳过、未知输出、过期、风险、严格审计与质量优先均保留全量差异',()=>{
+test('测试删改、跳过、未知输出、过期、风险与严格审计均保留全量差异',()=>{
   for(const edit of [
     x=>x.review.diff=x.review.diff.replace('+test','-test'),
     x=>x.review.diff=x.review.diff.replace('+test','+test.skip'),
     x=>x.action.output+='\n# skipped 1',x=>x.action.status='failed',x=>x.action.output='',
-    x=>x.run.snapshots[0].tree='old',x=>x.step.goalTitle='迁移生产数据库并修改鉴权',
-    x=>x.step.routing={mode:'quality'},x=>x.run.processAudit={names:[],strict:true},
+    x=>x.run.snapshots[0].tree='old',x=>x.run.localEvidence={...x.run.localEvidence,tier:'critical'},
+    x=>x.run.processAudit={names:[],strict:true},
   ]){
     const x=fixture()
     edit(x)
@@ -121,13 +121,19 @@ test('仅当最终版本真实测试全部通过且非高危时才免除可选�
   const work={goal:'g',node:{title:'实现工具函数并测试'},goalTitle:'更新 util.mjs 并运行 node --test util.test.mjs'}
   const review={modern:true,review:true,goal:'g',node:{meta:{review_policy:'adaptive',planned:'ai'}}}
   const snapshot={reviewTree:'v',files:['util.mjs','util.test.mjs'],diff:'@@ -1,1 +1,1 @@\n-old\n+new\n'}
-  const passAct={kind:'命令',status:'done',exitCode:0,label:'node --test util.test.mjs'}
+  const passAct={kind:'命令',status:'done',exitCode:0,label:'node --test util.test.mjs',tap:{tests:1,pass:1,fail:0,cases:['util'],skipped:0,todo:0,cancelled:0}}
   const turn={index:0,tree:'v',exitCode:0,outcome:'ok',activities:[{kind:'文件变更',status:'done',label:'util.mjs'},passAct]}
   const run={auto:true,steps:[work,review],snapshots:[turn]}
   const proof=()=>localReviewProof(run,work,review,snapshot)
   assert.equal(proof().tree,'v')
-  for(const [obj,key,val] of [[work,'criteria',['独立复核']],[work,'goalTitle','修改数据库迁移与鉴权'],
-    [review.node.meta,'planned','manual'],[review,'routing',{mode:'quality'}],[run,'fullAccess',true],
+  for(const patch of [{label:'npm run lint'},{tap:undefined},{unproven:true},{label:'node --test util.test.mjs | head'},{label:'node --test --test-name-pattern=util util.test.mjs'}]){
+    const saved=turn.activities
+    turn.activities=[{...passAct,...patch}]
+    assert.equal(proof(),undefined)
+    turn.activities=saved
+  }
+  for(const [obj,key,val] of [[review.node.meta,'review_required','1'],[review.node.meta,'review_source','user'],
+    [review.node.meta,'planned','manual'],[run,'fullAccess',true],
     [snapshot,'reviewTree','different'],[turn,'activities',[passAct,{kind:'文件变更',status:'done',label:'util.mjs'}]],
     [turn,'activities',[{kind:'命令',status:'failed',exitCode:1,label:'node --test util.test.mjs'}]],
     [run,'retries',1]]){
@@ -159,23 +165,26 @@ for(const explicit of [false,true])test('普通目录端到端验证'+(explicit?
   t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:4}))
   fs.writeFileSync(path.join(root,'PLAN.md'),'# Test\n')
   fs.writeFileSync(path.join(root,'util.mjs'),'export const v = 1\n')
+  fs.writeFileSync(path.join(root,'util.test.mjs'),"import test from 'node:test';import assert from 'node:assert/strict';import {v} from './util.mjs';test('actual value',()=>assert.equal(v,2))")
   const file=path.join(root,'.agent-runs','worker.cjs')
   fs.mkdirSync(path.dirname(file))
   fs.writeFileSync(file,[
     "const fs=require('node:fs'),prompt=fs.readFileSync(0,'utf8')",
-    "const review=prompt.includes('VERDICT:')",
+    "const review=prompt.includes('VERDICT_JSON')",
     "if(!review){",
     "  fs.writeFileSync('util.mjs','export const v = 2\\n')",
-    "  console.log(JSON.stringify({type:'item.completed',item:{type:'command_execution',command:'node --test util.test.mjs',aggregated_output:'ok 1',exit_code:0,status:'completed'}}))",
+    "  delete process.env.NODE_TEST_CONTEXT",
+    "  const suite=require('node:child_process').spawnSync(process.execPath,['--test','util.test.mjs'],{encoding:'utf8',windowsHide:true})",
+    "  console.log(JSON.stringify({type:'item.completed',item:{type:'command_execution',command:'node --test util.test.mjs',aggregated_output:suite.stdout,exit_code:suite.status,status:'completed'}}))",
     "}",
-    "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:review?'VERDICT: PASS':'完成'}}))"
+    "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:review?'VERDICT_JSON {\"verdict\":\"PASS\",\"defects\":[]}':'完成'}}))"
   ].join('\n'))
   const engine=new Engine(root,()=>{},{codex:{command:process.execPath,protocol:'codex',transport:'exec',args:[file],models:['mini','second']}})
   engine.folder=true
   engine.scheduler=new Scheduler(engine,()=>({mode:'balanced',pool:[]}),()=>{},()=>({}))
   engine.scheduler.refresh=async()=>{}
   const title='更新 util.mjs 并运行 node --test util.test.mjs'+(explicit?'，独立复核':'')
-  const goal=await workflow(engine,{op:'goal',revision:readPlan(root).revision,title,mode:'balanced',smart:true,
+  const goal=await workflow(engine,{op:'goal',revision:readPlan(root).revision,title,mode:'balanced',smart:true,reviewRequired:explicit,
     assignment:'@codex',pool:['codex'],steps:[{title,assignment:'@codex:mini'}],
     review:{token:'@codex:second',reason:'可选检查',level:'low'},acceptance:['运行测试通过']})
   const run=engine.start(null,goal.revision,{auto:true,selection:[goal.line]})
@@ -183,8 +192,9 @@ for(const explicit of [false,true])test('普通目录端到端验证'+(explicit?
   while(['starting','running'].includes(run.status)&&Date.now()<end)await wait(50)
   assert.equal(run.status,'review_ready',run.error||run.status)
   assert.equal(run.steps.length,2)
-  assert.equal(run.snapshots.length,explicit?2:1)
-  assert.equal(!!run.steps[1].localReview,!explicit)
+  assert.equal(run.snapshots.length,2)
+  assert.equal(run.steps[1].localReview,undefined)
+  assert.equal(run.snapshots.at(-1).verdict.state,'PASS')
 })
 
 test('手动编排在隔离目录自动续验一次，测试步骤仍须交付并通过',async t=>{
@@ -200,9 +210,9 @@ test('手动编排在隔离目录自动续验一次，测试步骤仍须交付�
     "let reply={status:'complete',readyForReview:true,completed:['W1'],outputs:['api.mjs'],remaining:[]}",
     "if(!fs.existsSync('api.mjs')){",
     " fs.writeFileSync('api.mjs','export const version=2\\n')",
-    " Object.assign(reply,{status:'incomplete',readyForReview:false,remaining:[{id:'W2',required:true,needs:[],action:'后续执行新测试并核验接口输出边界'}]})",
+    " Object.assign(reply,{status:'incomplete',readyForReview:false,remaining:[{id:'W2',required:true,needs:[],owner:'next_step',kind:'test',action:'后续执行新测试并核验接口输出边界'}]})",
     "}else if(prompt.includes('仅处理本步未完成的验证')){",
-    " reply.remaining=[{required:true,action:'下一步补写并完整运行新测试，核验接口输出'}]",
+    " reply.remaining=[{required:true,owner:'next_step',kind:'test',action:'下一步补写并完整运行新测试，核验接口输出'}]",
     "}else{",
     " fs.writeFileSync('api.test.mjs',\"import test from 'node:test';import assert from 'node:assert/strict';import {version} from './api.mjs';test('api',()=>assert.equal(version,2))\\n\")",
     " delete process.env.NODE_TEST_CONTEXT",
@@ -218,9 +228,9 @@ test('手动编排在隔离目录自动续验一次，测试步骤仍须交付�
   engine.scheduler.refresh=async()=>{}
   const title='开发 api.mjs 接口并补充测试 api.test.mjs，运行 node --test api.test.mjs'
   const goal=await workflow(engine,{op:'goal',revision:readPlan(root).revision,title,originalRequest:title,
-    smart:false,parallel:false,retry:true,assignment:'@codex:mini',steps:[
+    smart:false,parallel:false,contract:{commands:['node --test api.test.mjs']},retry:true,assignment:'@codex:mini',steps:[
       {title:'开发 api.mjs 接口，下一步负责新测试',assignment:'@codex:mini'},
-      {title:'补充测试 api.test.mjs 并运行 node --test api.test.mjs',assignment:'@codex:second'}],
+      {testStep:true,title:'补充测试 api.test.mjs 并运行 node --test api.test.mjs',assignment:'@codex:second'}],
     acceptance:['运行 node --test api.test.mjs']})
   const run=engine.start(null,goal.revision,{auto:true,selection:[goal.line]})
   const end=Date.now()+20000

@@ -1,4 +1,5 @@
 // Shared quota formatting, state thresholds, and lightweight client snapshot.
+import {accountCaption} from '../lib/account-label.mjs'
 export const MEASURABLE_PROTOCOLS = new Set(['codex', 'claude', 'antigravity'])
 
 export const WINDOW_LABELS = {
@@ -152,14 +153,8 @@ export function accountIdentity(r) {
 }
 
 export function shortAccountName(r, agentLabel) {
-  if (r.nickname) return r.nickname
-  const name = agentLabel(r.agent)
-  if (!r.multiple) return name
-  const proto = r.protocol || r.agent
-  const prefix = agentLabel(proto) + ' · '
-  if (proto === 'cursoragent' && name.startsWith('Cursor Agent · '))
-    return name.slice('Cursor Agent · '.length)
-  return name.startsWith(prefix) ? name.slice(prefix.length) : name
+  return accountCaption({label:agentLabel(r.agent),nickname:r.nickname,
+    email:r.login==='signed-out'?'':accountIdentity(r)})
 }
 
 // Display grouping only. Cached readings can lack the live account binding.

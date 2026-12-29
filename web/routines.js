@@ -470,6 +470,8 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
 
     let selectedIdx=0
     const wrap=el('div','','routineReportModal')
+    wrap.dataset.id=itemId
+    wrap.dataset.root=targetRoot
 
     // Top bar
     const topBar=el('div','','routineReportBar')
@@ -606,6 +608,14 @@ export function routineView({api,btn,el,modal,dialogActions,report,sync,current,
   }
 
   function render(state){
+    // The first report may arrive while its empty view is already open.
+    const waiting=document.querySelector('dialog[open] .routineReportModal:has(.routineReportEmpty)')
+    if(waiting){
+      const {id,root}=waiting.dataset
+      const rows=state.root===root?state.routines:state.allRoutines?.find(group=>group.root===root)?.items
+      if(rows?.some(item=>item.id===id&&item.history?.length))openReport(id,root)
+    }
+    if(!container)return
     const rows=state.routines||[],root=state.root,key=JSON.stringify([root,rows])
     if(key===shown)return
     shown=key

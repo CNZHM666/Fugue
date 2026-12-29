@@ -309,6 +309,7 @@ export function mergeUnits(steps, idA, idB) {
     ...new Set([...(a.hint?.needs || []), ...(b.hint?.needs || [])]),
   ].filter((id) => id !== idA && id !== idB)
   a.hint.needs = mergedNeeds
+  if (b.hint?.requiresImages !== false) delete a.hint.requiresImages
   const locs = [...(a.hint?.locations || []), ...(b.hint?.locations || [])]
   if (locs.length) {
     const seen = new Set()

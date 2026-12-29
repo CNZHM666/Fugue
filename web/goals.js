@@ -1,5 +1,3 @@
-import {localDraft} from '/local-draft.mjs'
-import {readIntent} from '/intent.mjs'
 import { agentSummary } from '/agents.js'
 import {
   normalizeDraftSteps,
@@ -65,7 +63,7 @@ export function goalPlanner({
   current,
   chooseLocal,
   clear,
-  converse,launchAuto,planning,refreshComposer,
+  converse,launchAuto,planning,refreshComposer,grant,
 }) {
   let writing = Promise.resolve()
   const write = (root, draft, id=draft?.pendingId) => {
@@ -100,7 +98,7 @@ export function goalPlanner({
   }) {
     const state = current(),
       { root, agents } = state
-    if(planning(root))return report('当前项目正在自动规划')
+    if(planning(root))return report('主 Agent 正在准备任务')
     await notebook.flush()
 
     if (current().root !== root) return
@@ -153,7 +151,6 @@ export function goalPlanner({
       modeKind: modeKind || '',
       readOnly: modeKind === 'plan' ? true : undefined,
       auto: explicit && !explicit.ready ? true : !fixed && !assignment.includes(':'),
-      mode: state.scheduling?.mode || 'balanced',
       pool: [provider],
       parallel: !explicit,
       retry: modeKind === 'plan' ? false : true,
@@ -188,15 +185,14 @@ export function goalPlanner({
     if (!d.reviewChosen) d.reviewer = ''
     d.checks = d.checks?.filter(c => c.trim()) || []
     if (!d.checks.length) d.checks.push('按用户要求验证本次修改，说明验证结果及未验证项')
-    d.mode ??= 'balanced'
     d.pool ??= [provider]
     if (!d.steps.length) d.steps = normalizeDraftSteps([{ title: '', depth: 0, assignment: '' }])
 
     d.originalRequest??=title||d.title
-    if(readIntent(d.originalRequest))d.readOnly=true
-    const inline=(!d.plannerChoice||d.mode==='economy')&&!d.discussionId&&d.auto&&localDraft({...d,files:d.files?.id})
+    d.taskPermission=grant?.()||state.permission||'default'
     if(!d.discussionId && quick && !saved && !manual && !initial && !origin && d.auto &&
-       (inline||d.plannerChoice) && (state.scheduling.autoExecute || d.modeKind==='plan')){
+       d.plannerChoice && state.scheduling.autoExecute!==false && !d.readOnly &&
+       ['default','auto'].includes(d.taskPermission) && !reference?.chats?.length){
       const local=await chooseLocal(root)
       if(current().root!==root)return
       const refine=String(title).includes('\n')?{steps:summarizeDraftForRefine(d),checks:d.checks}:undefined
@@ -218,9 +214,9 @@ export function goalPlanner({
   open.currentDraft = () => null
   open.leave = async () => {}
   open.flush = async () => { await writing }
-  open.readDraft = async root=>{
+  open.readDraft = async (root, options)=>{
     await writing.catch(()=>{})
-    return api('goal-draft',{root})
+    return api('goal-draft',{root},options)
   }
   open.restore = async (root,prepared) => {
     if (!root || planning(root)) return

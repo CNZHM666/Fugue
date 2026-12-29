@@ -141,7 +141,7 @@ test('implementation overrides a read-only reference and incorrect planner flag'
   assert.ok(saved.uid)
 })
 
-test('same model keeps the highest effort and gathers all three tasks', async t => {
+test('preserve same-model tasks, effort and dependency graph', async t => {
   const { engine, plan, db, request } = fixture(t)
   const steps = ['修复判定', '脱敏配置', '补充验证']
   const hints = ['low', 'high', 'medium'].map((effort, i) => ({
@@ -152,22 +152,22 @@ test('same model keeps the highest effort and gathers all three tasks', async t 
     { ...request, op: 'outline-goal', ...options },
     async () => JSON.stringify({ steps, hints, acceptance: '测试通过' }))
   const result = await outline()
-  assert.deepEqual(result.steps, [steps[0]])
-  assert.equal(result.hints.length, 1)
-  assert.equal(result.hints[0].token, hints[1].token)
+  assert.deepEqual(result.steps, steps)
+  assert.equal(result.hints.length,3)
+  assert.deepEqual(result.hints.map(h=>h.token), hints.map(h=>h.token))
   assert.equal(result.hints[0].role, '主力实现')
-  assert.deepEqual(result.hints[0].items, steps)
+  assert.deepEqual(result.hints.map(h=>h.dependsOn),hints.map(h=>h.dependsOn))
   assert.deepEqual(result.hints[0].dependsOn, [])
   assert.deepEqual((await outline({ refine: { selection: '修复判定' } })).steps, steps)
   assert.deepEqual((await outline({ locks: [[steps[1], hints[1].token]] })).steps, steps)
-  assert.deepEqual((await outline({ locks: [[steps[0], hints[0].token]] })).steps, steps.slice(0, 2))
+  assert.deepEqual((await outline({ locks: [[steps[0], hints[0].token]] })).steps, steps)
   hints[2].independent = true
   hints[2].items = ['回归检查', '回归检查', null]
   const parallel = await outline({ title: '仅分析优化方案，不修改文件' })
-  assert.equal(parallel.readOnly, true)
-  assert.deepEqual(parallel.steps, [steps[0], steps[2]])
-  assert.deepEqual(parallel.hints[1].dependsOn, [0])
-  assert.deepEqual(parallel.hints[1].items, ['回归检查'])
+  assert.equal(parallel.readOnly, false)
+  assert.deepEqual(parallel.steps, steps)
+  assert.deepEqual(parallel.hints[2].dependsOn, [1])
+  assert.deepEqual(parallel.hints[2].items, ['回归检查'])
 })
 
 test('goal stores bounded single-line items only in the attachment', async t => {
@@ -193,7 +193,7 @@ test('goal stores bounded single-line items only in the attachment', async t => 
   }
 })
 
-test('merged outline keeps every original item beyond display limits, review sees all work', async t => {
+test('separate outline keeps every original item beyond display limits, review sees all work', async t => {
   const {engine, plan, db, dir, request} = fixture(t)
   const steps = ['实现接口','完善验证']
   const hints = steps.map((title,i)=>({
@@ -202,15 +202,17 @@ test('merged outline keeps every original item beyond display limits, review see
   }))
   const draft = await goal(engine,plan,db,{...request,op:'outline-goal'},
     async()=>JSON.stringify({steps,hints,acceptance:'可运行'}))
-  const [hint] = draft.hints
-  assert.equal(hint.items.length,6)
-  assert.equal(hint.workItems.length,12)
+  assert.equal(draft.hints.length,2)
+  assert.deepEqual(draft.hints.map(h=>h.workItems),hints.map(h=>h.items))
+  assert.ok(draft.hints.every(h=>h.items[4].length<h.workItems[4].length))
+
   await goal(engine,plan,db,{...request,op:'goal',revision:plan.revision,
-    steps:[{title:hint.title,hint,assignment:hint.token,dynamic:true}],
+    steps:draft.hints.map(hint=>({title:hint.title,hint,assignment:hint.token,dynamic:true})),
     reviewer:'@codex:gpt-5.4-mini',acceptance:draft.acceptance})
   const {nodes} = readPlan(dir)
   for (const n of nodes.filter(n=>n.kind==='task')) {
     const {prompt} = sources(nodes,n,db,100)
-    for (const h of hints) for (const item of h.items) assert(prompt.includes(item))
+    const i=steps.indexOf(n.title)
+    for (const h of i===-1?hints:[hints[i]]) for (const item of h.items) assert(prompt.includes(item))
   }
 })

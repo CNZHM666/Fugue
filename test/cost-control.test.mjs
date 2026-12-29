@@ -30,8 +30,8 @@ test('节省模式优先同角色同难度下每次成功消耗较低的型号',
   const samples=(model,points)=>Array.from({length:6},()=>({agent:'codex',model,outcome:'ok',role:'work',quotaCost:{windows:{weekly:{points}}}}))
   const costs=costHistory([{snapshots:[...samples('big',5),...samples('lean',0.5)]}])
   const r={agent:'codex',protocol:'codex',available:true,models:['big','lean'],costs,quota:{remaining:40,window:'weekly',at:Date.now()}}
-  assert.equal(rankModels({title:'更新接口'},[r],'economy')[0].model,'lean')
-  assert.equal(rankModels({title:'更新接口',review:true},[r],'economy')[0].model,'big')
+  assert.equal(rankModels({title:'更新接口'},[r])[0].model,'big')
+  assert.equal(rankModels({title:'更新接口',review:true},[r])[0].model,'big')
 })
 test('续轮只发必要事项，短消息不做反向膨胀',()=>{
   const adjust={tasks:['核对总计 TOTAL=10']}

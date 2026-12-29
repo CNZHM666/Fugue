@@ -1,6 +1,6 @@
 import { summarize, describe, segments, compactSegments } from "/timeline.js";
 import { actionMenu, icon, copyButton, iconButton } from "/ui.js";
-import { agentLabel, formatModelName, mark } from "/agents.js";
+import { accountLabel, formatModelName, mark } from "/agents.js";
 import {isTextBlock,textBlock} from '/text-view.js'
 import { fileIcon } from "/file-icons.js";
 
@@ -101,6 +101,7 @@ export function installScrollRail(surface){
   function move(e){
     if(!drag||!feed)return
     wake()
+    feed.beginReading?.()
     const delta=e.clientY-rail.getBoundingClientRect().top-drag.offset
     const travel=rail.clientHeight-thumb.offsetHeight
     if(travel>0)feed.scrollTop=Math.round(delta/travel*(feed.scrollHeight-feed.clientHeight))
@@ -120,6 +121,7 @@ export function installScrollRail(surface){
     if(!feed)return
     e.preventDefault()
     wake()
+    feed.beginReading?.()
     feed.scrollTop+=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?feed.clientHeight:1)
   }
   scrollRail=rail
@@ -137,7 +139,7 @@ export function chatFeed(el,kind,label){
 export function placeTimeline(feed,thread,priorHeight=0){
   requestAnimationFrame(()=>{
     if(!feed.isConnected)return
-    const target=thread.focus>=0&&feed.querySelectorAll('.discussionReply')[thread.focus]
+    const target=thread.focus>=0&&feed.querySelectorAll(':scope > .discussionReply')[thread.focus]
     if(target){
       target.scrollIntoView({block:'center'})
       target.classList.add('messageTarget')
@@ -168,7 +170,7 @@ export function handoffChip(el,cancel){
   chip.hidden=true
   return {chip,cancelHandoff,sourceTitle}
 }
-function appendTime(el,actions,time){
+export function appendTime(el,actions,time){
   const date=new Date(time)
   if(time && Number.isFinite(+date)){
     const clock=el("time",date.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false}))
@@ -228,16 +230,46 @@ function activityList(el,list, live) {
   box.append(branch);
   return box;
 }
-function processLog(el,items,elapsed){
-  const row=el('div','','processTimeline')
-  const list=activityList(el,items,elapsed==null)
-  if(items.some(a=>a.kind==='规划'||a.kind==='查询')){
-    const heading=list.querySelector('summary span')
-    heading.textContent=items.every(a=>a.kind==='规划')?'规划过程':'工作过程'
+import {duration} from './conversation.js'
+// The live transcript and the finished disclosure use the same public events.
+// Keep commands, notes and their output out of the answer and its copy action.
+function appendProcess(el,host,blocks,live,prose){
+  if(!blocks.length)return
+  const timeline=el('div','','processTimeline')
+  for(const block of blocks){
+    if(block.note){
+      const note=prose(block.note)
+      note.classList.add('processNote')
+      timeline.append(note)
+    }
+    if(!block.tools.length)continue
+    const list=activityList(el,block.tools,live)
+    if(block.tools.some(a=>a.kind==='规划'||a.kind==='查询')){
+      list.querySelector('summary span').textContent=block.tools.every(a=>a.kind==='规划')?'规划过程':'工作过程'
+    }
+    list.open=!live
+    timeline.append(list)
   }
-  if(elapsed>=1000)list.querySelector('summary span').append(' · '+Math.round(elapsed/1000)+' 秒')
-  row.append(list)
-  return row
+  host.append(timeline)
+  return timeline
+}
+
+export function appendHistory(el,parent,steps,start,end){
+  const timed=Number.isFinite(start)&&Number.isFinite(end)&&end>=start
+  if(!timed&&!steps.childElementCount)return
+  if(!steps.childElementCount){
+    const label=el('div','用时 '+duration(end-start),'replyProcess replyDuration')
+    label.dataset.turn=start+'-'+end
+    parent.append(label)
+    return label
+  }
+  const details=el('details','','replyProcess')
+  const heading=el('summary',timed?'用时 '+duration(end-start):'查看执行步骤','replyDuration')
+  heading.append(icon('right',13))
+  if(timed)details.dataset.turn=start+'-'+end
+  details.append(heading,steps)
+  parent.append(details)
+  return details
 }
 
 function waiting(el,label){
@@ -252,7 +284,7 @@ export function liveChat(el,api,endpoint,params,prose){
   const row=el('div','','liveChat')
   const indicator=waiting(el,'正在处理…')
   const text=el('div','','chatPreview')
-  row.append(text,indicator)
+  row.append(indicator,text)
   let revision,log,prior
   async function poll(){
     if(!row.isConnected)return
@@ -260,8 +292,8 @@ export function liveChat(el,api,endpoint,params,prose){
       const state=await api(endpoint,{...params,op:'progress',revision})
       if(!row.isConnected||state.revision==null)return
       revision=state.revision
-      const feed=row.closest('.flowBody')
-      const follow=feed.scrollHeight-feed.offsetHeight-feed.scrollTop<60
+      const feed=row.closest('.flowBody,.sideChatFeed')
+      const follow=feed.scrollHeight-feed.offsetHeight-feed.scrollTop<60&&!feed.dataset.reading
       if(indicator.textContent!==state.status)indicator.textContent=state.status
       if(state.preview){
         let body=text.firstElementChild
@@ -277,11 +309,12 @@ export function liveChat(el,api,endpoint,params,prose){
         const open=log?.firstChild.open
         log?.remove()
         if(state.activities?.length){
-          log=processLog(el,state.activities)
+          log=appendProcess(el,row,[{tools:state.activities}],true,prose)
           log.firstChild.open=!!open
-          row.prepend(log)
+          text.before(log)
         }
       }
+      feed.fitTurn?.()
       if(follow)feed.scrollTop=feed.scrollHeight
     }catch{/* The message request owns error reporting. */}
     finally{if(row.isConnected)setTimeout(poll,350)}
@@ -293,19 +326,46 @@ export function liveChat(el,api,endpoint,params,prose){
 export function chatReply(el,report,item,prose,begin){
   const reply=el('article','','discussionReply')
   const tools=el('div','','discussionActions answerActions')
-  tools.title=item.planner?.slice(1).replace(':',' · ')||''
-  tools.append(copyButton('复制回答',item.answer,report),handoffButton(begin))
+  const steps=el('div','','replySteps')
+  appendProcess(el,steps,compactSegments(segments(item,false)),false,prose)
+  appendHistory(el,reply,steps,item.sentAt,item.interrupted||item.outcome==='interrupted'?null:item.time,item.firstTokenAt)
+  if(item.answer)tools.append(copyButton('复制回答',item.answer,report))
+  if(begin&&!item.interrupted)tools.append(handoffButton(begin))
+  if(item.interrupted){
+    const status=el('span',item.interrupted==='timeout'?'CLI 返回超时':'已停止生成','replyStatus')
+    status.title=item.issue||''
+    reply.append(status)
+  }
   appendTime(el,tools,item.time)
-  if(item.activities?.length)reply.append(processLog(el,item.activities,Math.max(0,item.time-item.sentAt)))
-  reply.append(prose(item.answer),tools)
+  if(item.answer)reply.append(prose(item.answer))
+  reply.append(tools)
   return reply
 }
-export function sentMessage(el,report,text,time,previous){
+export function sentMessage(el,report,text,time,previous,images){
   const stamp=chatStart(el,time,previous)
   const row=el("div","","sentMessage"), actions=el("div","","sentActions")
   actions.append(copyButton("复制消息",text,report))
   appendTime(el,actions,time)
-  row.append(el("div",text,"userNote"),actions)
+  const note=el("div",text,"userNote")
+  if(Array.isArray(images)&&images.length){
+    const gallery=el("div","","sentImages")
+    const pics=images.map(item=>({title:item.name||"图片",load:()=>item.src}))
+    images.forEach((item,idx)=>{
+      const btnWrap=el("button","","sentImageThumb")
+      btnWrap.type="button"
+      btnWrap.title=(item.name||"图片")+" · 点击查看大图，右键复制或保存"
+      btnWrap.setAttribute("aria-label","查看图片 "+(item.name||""))
+      const img=el("img")
+      img.src=item.src
+      img.alt=item.name||"图片"
+      img.loading="lazy"
+      btnWrap.append(img)
+      btnWrap.onclick=()=>import("/media.js").then(m=>m.zoom(item.src,item.name||"图片",pics,idx)).catch(report)
+      gallery.append(btnWrap)
+    })
+    row.append(gallery)
+  }
+  row.append(note,actions)
   if(!stamp)return row
   const group=document.createDocumentFragment()
   group.append(stamp,row)
@@ -556,7 +616,6 @@ export function flowView({
       markdown ??= parser();
       node.innerHTML = markdown.render(
         protectTables(cleaned)
-          .replace(/\n?\s*VERDICT:\s*(?:PASS|REJECT|REWORK|UNVERIFIED|BLOCKED)\s*$/i, "")
           .trim(),
       );
     } catch {
@@ -605,6 +664,9 @@ export function flowView({
         }
       }
       const wrapper = el("div", "", "tableScroll");
+      wrapper.setAttribute('role','region')
+      wrapper.setAttribute('aria-label','表格，可横向滚动')
+      wrapper.tabIndex=0
       table.replaceWith(wrapper);
       wrapper.append(table);
       const copy=copyButton("复制表格",Array.from(table.rows,row=>Array.from(row.cells,c=>c.textContent).join("\t")).join("\n"),report)
@@ -628,6 +690,20 @@ export function flowView({
       const code=pre.querySelector("code")
       const language=code?.className.match(/language-([\w+-]+)/)?.[1]||""
       const plain=!!code&&isTextBlock(language,text)
+      if(code&&!plain&&language!=='mermaid'){
+        const fold=el('button','','codeFoldBtn')
+        fold.type='button'
+        const label=el('span','折叠')
+        fold.append(icon('right',12),label)
+        fold.setAttribute('aria-expanded','true')
+        fold.onclick=()=>{
+          const collapsed=pre.classList.toggle('codeCollapsed')
+          fold.setAttribute('aria-expanded',String(!collapsed))
+          label.textContent=collapsed?'展开':'折叠'
+          if(collapsed)pre.scrollLeft=0
+        }
+        actions.prepend(fold)
+      }
       bar.append(el("span",language||(plain?"TXT":"代码")),actions)
       if(plain)textBlock(pre,actions,wrapBtn,text,report)
       pre.prepend(bar);
@@ -636,28 +712,6 @@ export function flowView({
       }
     }
     return node;
-  }
-  function appendProcess(line, blocks, live) {
-    if (!blocks.length) return;
-    const timeline = el("div", "", "processTimeline");
-    const cutoff = !live && blocks.length > 4 ? blocks.length - 2 : 0;
-    const earlier = el("details", "", "earlierProcess");
-    if (cutoff) {
-      const head = el("summary", "查看早期执行记录");
-      head.append(icon("right", 13));
-      earlier.append(head);
-      timeline.append(earlier);
-    }
-    for (const [index, block] of blocks.entries()) {
-      const host = index < cutoff ? earlier : timeline;
-      if (block.note) {
-        const note = prose(block.note);
-        note.classList.add("processNote");
-        host.append(note);
-      }
-      if (block.tools.length) host.append(activityList(el,block.tools, live));
-    }
-    line.append(timeline);
   }
   function actions(node, text, run, target, turn) {
     const row = el("div", "", "answerActions");
@@ -676,9 +730,9 @@ export function flowView({
         rw.onclick = () => replyTools.rewind(turn);
         row.append(rw);
       }
-      row.append(actionMenu("更多", [["terminal", "运行日志", replyTools.logs]], report));
-      appendTime(el,row,turn?.end||turn?.time)
+      if (replyTools.logs) row.append(iconButton("terminal", "运行日志", replyTools.logs));
     }
+    appendTime(el,row,turn?.end)
     return row;
   }
   function selectionTools(body, node, run, ask, resolve) {
@@ -703,7 +757,6 @@ export function flowView({
       }
       bar.append(copyButton("复制所选内容", text, report));
       if (ask) bar.append(btn(node ? "追问" : "带入输入框", () => ask(text)));
-      if (node) bar.append(btn("保存到项目资料", () => workTools(node, "record", run, text)));
       bar.onpointerdown = (e) => e.preventDefault();
       bar.onclick = () => bar.hidePopover();
       bar.ontoggle = (e) => {
@@ -721,10 +774,12 @@ export function flowView({
     reconcileProse(body, text, tail => prose(tail, preview, true))
   }
   function paint(target, r, nodes, active, failed, hint) {
-    const turns = r.turns.filter(t => r.steps === 1 || t.index === r.index);
-    const relevant = !r.singleStage && r.stages[r.index]?.review ? r.turns : turns;
+    const showAll = !!r.showAllStages && !r.singleStage && r.steps > 1;
+    const turns = showAll ? r.turns : r.turns.filter(t => r.steps === 1 || t.index === r.index);
+    const multi = !showAll && !r.singleStage && r.steps > 1;
+    const relevant = (showAll || multi) ? r.turns : turns;
     const key = JSON.stringify([
-      active, r.interactive, r.singleStage, r.verification, r.stages[r.index]?.review ? r.stages.map(s=>s.result) : r.stages[r.index]?.result,
+      active, r.interactive, r.singleStage, showAll, r.verification, r.stages[r.index]?.review || showAll ? r.stages.map(s=>s.result) : r.stages[r.index]?.result,
       relevant.map(({ partial, ...rest }) => rest),
       r.status,
       r.index,
@@ -743,7 +798,7 @@ export function flowView({
     }
     target.live = null;
     const toggles = new Map(
-      [...target.querySelectorAll("details")].map((x, i) => [i, x.open]),
+      [...target.querySelectorAll("details:not(.stageBrowser *)")].map((x, i) => [i, x.open]),
     );
     const keep = target.index === r.index && target.firstTurn === turns[0]?.time;
     target.firstTurn = turns[0]?.time;
@@ -752,9 +807,23 @@ export function flowView({
     target.replaceChildren();
 
     if (!turns.length) turns.push({ index: r.index, agent: r.agent });
+    let lastStageIdx = -1;
     for (const [i, t] of turns.entries()) {
       const last = i === turns.length - 1,
-        live = active && last;
+        live = active && last && t.index === r.index;
+      if (showAll && Number.isInteger(t.index) && t.index !== lastStageIdx) {
+        lastStageIdx = t.index;
+        const st = r.stages?.[t.index];
+        const stTitle = st?.review && r.goalTitle ? "复核" : (st?.title ? st.title.replace(/^@[\w-]+(?::\S+)?\s+/, "") : `步骤 ${t.index + 1}`);
+        const stModel = formatModelName(st?.model || t.model) || accountLabel(st?.agent || t.agent);
+        const div = el("div", "", "stageTurnDivider");
+        div.dataset.stageIndex = String(t.index);
+        div.append(
+          el("span", `步骤 ${t.index + 1} · ${stTitle}`, "stageTurnTitle"),
+          ...(stModel ? [el("small", stModel + (st?.effort ? " · " + st.effort : ""), "stageTurnModel")] : []),
+        );
+        target.append(div);
+      }
       if (t.kind === "rewind") {
         const info = t.rewindInfo || {};
         const div = el("div", "", "compactionDivider rewindDivider");
@@ -776,19 +845,13 @@ export function flowView({
             : n >= 1000
               ? (n >= 10000 ? Math.round(n / 1000) : (n / 1000).toFixed(1).replace(/\.0$/, "")) + "K"
               : String(n);
-        const savedSuffix =
-          info.beforeTokens && info.afterTokens && info.beforeTokens > info.afterTokens
-            ? ` · ${fmtK(info.beforeTokens)} → 约 ${fmtK(info.afterTokens)}（省 ${Math.round(((info.beforeTokens - info.afterTokens) * 100) / info.beforeTokens)}%）`
-            : info.beforeTokens
-              ? ` · 压缩前 ${fmtK(info.beforeTokens)}`
-              : info.afterTokens
-                ? ` · 摘要约 ${fmtK(info.afterTokens)}`
-                : "";
+        const savedSuffix = (info.beforeTokens ? " · 压缩前 " + fmtK(info.beforeTokens) : "") +
+          (info.afterTokens ? " · 摘要约 " + fmtK(info.afterTokens) : "")
         let label = "已压缩上下文" + savedSuffix;
         if (info.mode === "switch") {
           const toName =
-            formatModelName(info.toModel) || agentLabel(info.toAgent || t.agent);
-          const fromName = formatModelName(info.fromModel) || agentLabel(info.fromAgent);
+            formatModelName(info.toModel) || accountLabel(info.toAgent || t.agent);
+          const fromName = formatModelName(info.fromModel) || accountLabel(info.fromAgent);
           if (info.fromAgent !== info.toAgent || info.fromModel !== info.toModel)
             label = `已压缩上下文 · 切换模型 ${fromName} → ${toName}` + savedSuffix;
         } else if (info.mode === "auto-native") {
@@ -825,6 +888,8 @@ export function flowView({
       )
         continue;
       const line = el("section");
+      const steps = live ? line : el("div", "", "replySteps");
+      if(t.messageId)line.dataset.messageId=t.messageId
       if(t.adjustment&&!t.modelSwitch){
         const {kind,reason,tasks}=t.adjustment
         const detail=el('details','','modelSwitch')
@@ -835,14 +900,14 @@ export function flowView({
         const items=tasks?.filter(v=>v!==reason)
         if(items?.length)body.append(el('strong','调整'),el('span',items.join('\n')))
         detail.append(heading,body)
-        line.append(detail)
+        steps.append(detail)
       }
       if(t.modelSwitch||t.failover){
         const change=t.modelSwitch
         const label=side=>{
           const endpoint=change?.[side]
           if(!endpoint)return t.failover[side]
-          const name=agentLabel(endpoint.agent)
+          const name=accountLabel(endpoint.agent)
           return endpoint.model?(change.from.agent===change.to.agent?'':name+' · ')+formatModelName(endpoint.model)+(endpoint.effort?' · '+endpoint.effort:''):name
         }
         const message=(t.failover?'额度不足，自动接力':t.adjustment?'自动升级模型':'手动切换模型')+' · '+label('from')+' → '+label('to')
@@ -856,38 +921,64 @@ export function flowView({
         if(progress){
           const body=el('div','','switchProgress')
           for(const [key,items] of [['当前步骤',[progress.current]],['用户补充',progress.requests],
-            ['涉及文件',progress.files],['已有决策',progress.decisions],
-            ['历史检查',progress.checks?.map(([cmd,status])=>cmd+' · '+status)],['待核实',progress.remaining]]){
+            ['涉及文件',progress.files],['执行者报告',progress.reports],
+            ['历史检查',progress.checks?.map(([cmd,status])=>cmd+' · '+status)],['后续事项',progress.remaining]]){
             if(items?.length)body.append(el('strong',key),el('span',items.join('\n')))
           }
           divider.append(body)
         }
-        line.append(divider)
+        steps.append(divider)
       }
-      if (t.user) line.append(sentMessage(el,report,t.user,t.time,turns[i-1]?.end||turns[i-1]?.time))
+      if (t.user) line.append(sentMessage(el,report,t.user,t.time,turns[i-1]?.end||turns[i-1]?.time,t.images))
       const actor = el("div", "", "actor");
-      actor.append(mark(t.agent), el("strong", agentLabel(t.agent)));
+      actor.append(mark(t.agent), el("strong", accountLabel(t.agent)));
       if (
         r.stages.some((s) => s.agent !== t.agent) ||
         (i > 0 && turns[i - 1].agent !== t.agent)
       )
-        line.append(actor);
+        steps.append(actor);
       const text = t.partial || (!live && (t.reply || (last ? r.stages[t.index]?.result : "")));
-      const blocks = i === 0 && !r.singleStage && r.steps > 1 && r.stages[t.index]?.review
-        ? r.turns.filter(other => other.index < t.index && !r.stages[other.index]?.review)
-            .flatMap(previous => segments(previous, false))
+      const priorSteps = i === 0 && multi && !live
+        ? r.turns.filter(other => other.index < t.index)
         : [];
+      const blocks = priorSteps.flatMap(previous => segments(previous, false));
       blocks.push(...segments(t, live));
-      appendProcess(line, compactSegments(blocks), live);
+      appendProcess(el,steps,compactSegments(blocks),live,prose);
+      if(!live&&r.singleStage){
+        line.append(steps);
+      }else if(!live){
+        const start=priorSteps.find(step=>step.time)?.time??t.time;
+        const interrupted=t.outcome==='interrupted'||(last&&r.status==='interrupted');
+        appendHistory(el,line,steps,start,interrupted?null:t.end,t.firstTokenAt);
+      }
       const verdictOnly = !live && r.verification && r.stages[t.index]?.review &&
-        /^\s*VERDICT:\s*PASS\s*$/i.test(text);
-      if (verdictOnly) {
+        !text?.trim() && t.verdict?.state==='PASS';
+      const failedVerdict = !live && r.stages[t.index]?.review && !text?.trim() &&
+        t.verdict && t.verdict.state && t.verdict.state !== 'PASS';
+      if (verdictOnly && (r.singleStage || showAll)) {
+        line.append(el("p","复核通过","stepVerdict"));
+      } else if (verdictOnly) {
         const index = r.stages.findLastIndex(s => !s.review && s.result);
         if (index >= 0) {
           const result = r.stages[index].result;
           const body = prose(result);
-          line.append(body, actions(nodes[index], result, r, target));
+          line.append(body, actions(nodes[index], result, r, target, t));
           selectionTools(body, nodes[index], r);
+        }
+      } else if (failedVerdict) {
+        const reasons = [
+          ...(Array.isArray(t.verdict.defects) ? t.verdict.defects : []),
+          ...(Array.isArray(t.verdict.unverified) ? t.verdict.unverified : []),
+        ]
+          .map((item) => (typeof item === "string" ? item : item?.message || item?.summary || ""))
+          .filter(Boolean);
+        if (reasons.length) {
+          const note = el("div", "", "reviewAdviceNote");
+          note.append(el("span", t.verdict.state === "UNVERIFIED" ? "复核备注" : "复核建议", "reviewAdviceTag"));
+          const ul = el("ul", "", "reviewAdviceList");
+          for (const item of reasons) ul.append(el("li", item));
+          note.append(ul);
+          line.append(note);
         }
       } else if (text) {
         const body = prose(text,preview,live);
@@ -896,7 +987,7 @@ export function flowView({
         if (!live) selectionTools(body, nodes[t.index], r);
         if (!live) line.append(actions(nodes[t.index], text, r, target, t));
       }
-      if (!live && last && !text && !failed && !t.activities?.length)
+      if (!live && last && !text && !failed && !(r.status === "blocked" && r.recovery) && !t.activities?.length && !line.querySelector(':scope > .prose,:scope > .stepVerdict,:scope > .reviewAdviceNote'))
         line.append(
           el(
             "p",
@@ -910,19 +1001,11 @@ export function flowView({
         const indicator = waiting(el,label);
         if(!busy||!line.querySelector(".toolList,.toolItem"))line.append(indicator);
       }
-      if (last && failed) line.append(el("p", hint, "flowAlert"));
-      if (t.queue?.length)
-        line.append(
-          el(
-            "div",
-            (live ? "排队中" : "未发送") + " · " + t.queue.join("\n"),
-            "userNote",
-          ),
-        );
+      if (last && failed && hint) line.append(el("p", hint, "flowAlert"));
       target.append(line);
     }
     if (keep && target.wasActive === active)
-      target.querySelectorAll("details").forEach((x, i) => {
+      target.querySelectorAll("details:not(.stageBrowser *)").forEach((x, i) => {
         if (toggles.has(i)) x.open = toggles.get(i);
       });
     target.wasActive = active;
@@ -931,7 +1014,14 @@ export function flowView({
   return { paint, prose, actions, selectionTools, preview };
 }
 export function enableResize(aside, summary=false) {
-  const key=()=>summary?(['tasks','hubTasks'].includes(aside.dataset.sideTab)?'fugue.taskWidth':'fugue.summaryWidth'):'fugue.flowWidth'
+  const key=()=>summary
+    ? (['tasks','hubTasks'].includes(aside.dataset.sideTab)?'fugue.taskWidth':'fugue.summaryWidth')
+    : (aside.dataset.sideTab==='review'?'fugue.reviewWidth':'fugue.flowWidth')
+  const defaultWidth=()=>{
+    if(summary||key()==='fugue.taskWidth')return 340
+    if(key()==='fugue.reviewWidth')return Math.min(720,Math.max(540,Math.round(innerWidth*0.56)))
+    return 460
+  }
   const bar = document.createElement("div");
   bar.className = "flowHandle";
   bar.setAttribute("role", "separator");
@@ -942,7 +1032,8 @@ export function enableResize(aside, summary=false) {
   function size(width) {
     const shell = document.querySelector("#shell");
     const left = shell?.classList.contains("sidebarClosed") ? 0 : document.querySelector("#sidebar")?.offsetWidth || 0;
-    const maxW = innerWidth >= 980 ? Math.max(320, innerWidth - left - 380) : innerWidth;
+    const minCenter = key()==='fugue.reviewWidth' ? 340 : 380;
+    const maxW = innerWidth >= 980 ? Math.max(320, innerWidth - left - minCenter) : innerWidth;
     bar.setAttribute("aria-valuemin", "320");
     bar.setAttribute("aria-valuemax", maxW);
     const value = Math.round(Math.max(320, Math.min(width, maxW)));
@@ -953,10 +1044,10 @@ export function enableResize(aside, summary=false) {
   const restore=()=>{
     if(currentKey===key())return
     currentKey=key()
-    size(+localStorage.getItem(currentKey)||(summary||currentKey==='fugue.taskWidth'?340:460))
+    size(+localStorage.getItem(currentKey)||defaultWidth())
   }
   restore()
-  if(summary)new MutationObserver(restore).observe(aside,{attributes:true,attributeFilter:['data-side-tab']})
+  new MutationObserver(restore).observe(aside,{attributes:true,attributeFilter:['data-side-tab']})
   const save = () =>
     localStorage.setItem(key(), bar.getAttribute("aria-valuenow"));
   bar.onpointerdown = (e) => {
@@ -975,7 +1066,7 @@ export function enableResize(aside, summary=false) {
     }
   };
   bar.ondblclick = () => {
-    size(520);
+    size(defaultWidth());
     save();
   };
 }

@@ -76,12 +76,12 @@ test('任务按模型合并规划、执行、重试与子任务的全部读数',
   assert.equal(all.total,47)
   assert.deepEqual(all.groups[0].models.map(m=>[m.model,m.total]),[['b',26],['a',21]])
 })
-test('历史质量相同则参考耗时与 Token，保留额度优先',()=>{
+test('耗时与 Token 供参考，预留额度优先',()=>{
   const models=['a-mini','b-mini']
   const stats=Object.fromEntries(models.map((id,i)=>[JSON.stringify(['codex',id,'docs']),{count:8,metered:8,wins:8,tokens:i?8000:240000,ms:i?80000:700000,accepted:8}]))
   const resource={agent:'codex',available:true,protocol:'codex',stats,models}
-  assert.equal(choose({title:'README 文案'},[resource]).model,models[1])
-  assert.equal(choose({title:'README 文案'},[{...resource,reserve:10}]),undefined)
+  assert.equal(choose({title:'README 文案',level:'low',domain:'docs'},[resource]).model,models[0])
+  assert.equal(choose({title:'README 文案',level:'low',domain:'docs'},[{...resource,reserve:10}]),undefined)
 })
 
 test('旧版测试无法为新变更背书',()=>{
@@ -105,22 +105,22 @@ test('切换到高难度或独立复核时不因上一轮模型而降低质量',
     {group:'Gemini Models',window:'5h',remaining:96.37,at},
     {group:'Claude and GPT models',window:'5h',remaining:87.82,at}
   ]}]
-  const first=choose({title:'README 文案'},pool)
+  const first=choose({title:'README 文案',level:'low',domain:'docs'},pool)
   assert.equal(first.model,models[0])
   for(const review of [false,true])
-    assert.equal(choose({title:'重构队列',review},pool,'balanced',first.token).model,models[1])
+    assert.equal(choose({title:'重构队列',level:'high',review},pool).model,models[0])
   pool[0].reserve=10
   pool[0].windows[1].remaining=5
-  assert.equal(choose({title:'重构队列'},pool,'balanced',first.token).model,models[0])
+  assert.equal(choose({title:'重构队列'},pool).model,models[0])
 })
 
 test('每条必需测试都要有对应版本的成功记录',()=>{
   const cmd=(label,tree,status='done')=>({tree,activities:[{kind:'命令',label,status}]})
   const a=cmd('npm test','old'), b=cmd('node verify.cjs','new')
   assert.match(checkConflict([a,b],'new'),/旧版本/)
-  assert.match(checkConflict([b],'new',['npm test 通过']),/缺少/)
+  assert.match(checkConflict([b],'new',['npm test']),/缺少/)
   assert.match(checkConflict([cmd('node verify.cjs','new','unknown')],'new'),/缺少/)
-  assert.equal(checkConflict([a,b,cmd('npm test','new')],'new',['npm test 通过']),'')
+  assert.equal(checkConflict([a,b,cmd('npm test','new')],'new',['npm test']),'')
   assert.equal(checkConflict([],'new',['禁止运行 npm test']),'')
 })
 
@@ -130,7 +130,7 @@ test('同一账号一个额度组触顶后还能改派到另一个额度组',()=
   const scheduler=new Scheduler({commands,runs:new Map(),agentNames:()=>[id]},()=>({pool:[id],reserve:5}),()=>{},()=>({}))
   const windows=['Gemini Models','Claude and GPT models'].map(group=>({group,window:'5h',remaining:80}))
   scheduler.observe(id,{windows})
-  const step={agent:id,node:{title:'README 文案'},routing:{owner:id,pool:[id],mode:'balanced'}}
+  const step={agent:id,node:{title:'README 文案',level:'low',domain:'docs'},routing:{owner:id,pool:[id],mode:'balanced'}}
   scheduler.select(step)
   assert.equal(step.model,models[0])
   assert.equal(scheduler.block(id,models[0]),windows[0].group)
@@ -139,10 +139,10 @@ test('同一账号一个额度组触顶后还能改派到另一个额度组',()=
   scheduler.block(id,models[1])
   assert.throws(()=>scheduler.select(step),/限额/)
 })
-test('同等条件下使用不同模型复核，保留额度优先于多样性',()=>{
+test('显式要求不同模型复核时排除执行者，预留额度优先',()=>{
   const pool=[{agent:'codex',protocol:'codex',models:['a','b'],available:true}]
-  assert.equal(choose({title:'审阅',review:true},pool,'balanced','@codex:a').model,'b')
-  assert.equal(choose({title:'审阅',review:true},[{...pool[0],reserve:5}],'balanced','@codex:a'),undefined)
+  assert.equal(choose({title:'审阅',review:true,excludeModels:['a']},pool).model,'b')
+  assert.equal(choose({title:'审阅',review:true},[{...pool[0],reserve:5}]),undefined)
 })
 
 test('历史任务按计划、草稿和未执行步骤的 ID 关联，冲突不按同名任务猜测',t=>{

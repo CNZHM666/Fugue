@@ -9,7 +9,7 @@ import {goal} from '../lib/goals.mjs'
 import {readPlan} from '../lib/outline.mjs'
 import {meteredLaunch} from '../lib/quota-cost.mjs'
 import {compareRoutes,rankModels,permitted,modelExcluded,updatePreferences} from '../lib/routing.mjs'
-import {localDraft} from '../lib/local-draft.mjs'
+
 import {PreviewSessions,withAuditPage} from '../lib/preview-sessions.mjs'
 const preferences=updatePreferences({}, {exclusion:{key:'codex:Mini',exclude:true}},[])
 const rows=['codex','other'].map(agent=>({agent,protocol:'codex',models:['mini','standard'],available:true,preferences}))
@@ -40,13 +40,13 @@ test('同平台跨账号硬排除，手动可用，禁止高消耗规则仍优�
   for(const role of [{},{planning:true},{review:true},{readOnly:true},{escalate:true}]){
     const item={title:'代码检查',...role}
     assert(rankModels(item,rows).every(r=>r.model==='standard'))
-    const {exclusions,ranked}=compareRoutes(item,rows,{preferences},'balanced')
+    const {exclusions,ranked}=compareRoutes(item,rows,{preferences})
     assert.equal(exclusions.get('@other:mini'),'已排除自动选择')
     assert(ranked.length&&ranked.every(r=>r.model==='standard'))
   }
   const row={model:'mini',protocol:'codex',cost:'高'}
-  assert(permitted(row,{preferences},'balanced','high',true))
-  assert(!permitted(row,{preferences,expensive:'never'},'balanced','high',true))
+  assert(permitted(row,{preferences},true))
+  assert(!permitted(row,{preferences,expensive:'never'},true))
   assert.deepEqual(updatePreferences(preferences,{reset:true},[]).excludedModels,['codex:mini'])
   assert.deepEqual(updatePreferences(preferences,{exclusion:{key:'codex:mini',exclude:false}},[]).excludedModels,[])
   assert.throws(()=>updatePreferences(preferences,{exclusion:{key:'bad',exclude:true}},[]))
@@ -57,14 +57,20 @@ test('角色偏好不会覆盖硬排除，规划可以独立调整',()=>{
   assert.deepEqual(rankModels({title:'选择分工',planning:true},[{...rows[0],models:['mini'],modelStrengths:extra.modelStrengths}]),[])
   assert.deepEqual(rankModels({title:'测试'},[{...rows[0],models:[]}]),[])
 })
-test('自动规划提示、两步执行和独立复核均继承账号，忽略其他账号和被排除的建议',async t=>{
+test('授权外的建议被拒绝，未指定时继承主 Agent 模型与强度，复核继承账号',async t=>{
   const {root,engine,settings,plan,request}=fixture(t)
+  for(const token of ['@codex:standard','@other:mini']){
+    await assert.rejects(goal(engine,plan,{items:[]},request,async()=>JSON.stringify({steps:['查看布局'],hints:[{token}],acceptance:'说明结果'})),/分工不可用/)
+  }
   const draft=await goal(engine,plan,{items:[]},request,async(_,prompt,model)=>{
     assert.equal(model,settings.planner)
-    assert.doesNotMatch(prompt,/@codex:|@other:mini/)
-    return JSON.stringify({steps:['查看布局','分析交互'],hints:[{token:'@codex:standard'},{token:'@other:mini'}],acceptance:'说明结果'})
+    const [auto,manual]=prompt.split('仅供用户指定，禁止自主推荐 ')
+    assert.doesNotMatch(auto,/@codex:|@other:mini/)
+    assert.match(manual,/@other:mini/)
+    assert.match(manual,/@codex:standard/)
+    return JSON.stringify({steps:['查看布局','分析交互'],hints:[{},{}],acceptance:'说明结果'})
   })
-  assert.deepEqual(draft.hints.map(x=>x.token),['@other:standard','@other:standard'])
+  assert.deepEqual(draft.hints.map(x=>x.token),[settings.planner,settings.planner])
   await goal(engine,plan,{items:[]},{...request,op:'goal',title:'完善界面交互',readOnly:false,reviewRequired:true,
     steps:draft.steps.map((title,i)=>({title,hint:draft.hints[i],dynamic:true,assignment:draft.hints[i].token})),acceptance:draft.acceptance})
   const saved=readPlan(root)
@@ -72,7 +78,7 @@ test('自动规划提示、两步执行和独立复核均继承账号，忽略�
   assert.equal(tasks.length,3)
   for(const n of tasks){
     assert.equal(n.meta.pool,'other')
-    assert.equal(n.meta.assigned,'@other:standard')
+    assert.equal(n.meta.assigned,n.meta.role==='review'?'@other:standard':settings.planner)
   }
   const steps=engine.prepareSteps(saved,tasks,false)
   assert(steps.every(s=>s.agent==='other'&&s.model==='standard'))
@@ -90,27 +96,25 @@ test('切换首个执行账号后自动步骤跟随，单步手动指定仍有�
   assert.equal(tasks[0].meta.agent,'@other:mini')
   assert.equal(tasks[1].meta.pool,'codex')
 })
-test('已排除规划器与旧草稿拒绝调用，限额接力也只选择允许的型号',async t=>{
+test('手动指定的规划器可用，旧自动草稿和限额接力仍遵守排除',async t=>{
   const {scheduler,settings,engine,plan,request}=fixture(t)
   settings.relayScope='provider'
   settings.planner='@other:mini'
-  assert.throws(()=>scheduler.planner('other','balanced',['other']),/排除/)
-  await assert.rejects(goal(engine,plan,{items:[]},{...request,planner:settings.planner},()=>assert.fail()),/排除/)
+  assert.equal(scheduler.planner('other',['other']),settings.planner)
+  await goal(engine,plan,{items:[]},{...request,planner:settings.planner},async(_,prompt,token)=>{
+    assert.equal(token,settings.planner)
+    return JSON.stringify({steps:['写代码'],hints:[{token:'@other:standard'}],acceptance:'检查结果'})
+  })
   assert.throws(()=>meteredLaunch(scheduler,{},{agent:'other',commands:engine.commands,model:'mini'},()=>{}),/排除/)
   const step={agent:'other',model:'mini',node:{title:'开发',meta:{}},routing:{owner:'other',pool:['other'],relay:['codex'],mode:'balanced',domain:'ui',level:'medium',confirmed:'@other:mini'}}
   assert.throws(()=>scheduler.select(step),/不可用/)
-  scheduler.select(step,'',['other'],false,{failover:true})
+  scheduler.selectRelay(step,['other'])
   assert.equal(step.agent,'codex')
   assert.equal(step.model,'standard')
   settings.preferences={excludedModels:['codex:mini','codex:standard']}
-  assert.throws(()=>scheduler.select(step,'',['other'],false,{failover:true}),/排除/)
+  assert.throws(()=>scheduler.selectRelay(step,['other']),/排除/)
 })
-test('简单单页只走一次模型，复杂工程、显式规划、只读和附件保留规划',()=>{
-  const title='帮我完成一个待办的html要求界面美观符合主流设计'
-  assert.equal(localDraft({title}).steps.length,1)
-  for(const b of [{title,files:'a'},{title,readOnly:true},{title,modeKind:'plan'},{title:'先规划再做一个 HTML 页面'},{title:'做一个 HTML 页面然后打包 EXE'},{title:'实现 HTML 登录和数据库接口'}])
-    assert.equal(localDraft(b),undefined)
-})
+
 test('不同页面标签独立，验收临时服务只持有本地页面，关闭后释放',async t=>{
   const root=project(t)
   for(const entry of ['first.html','second.html'])fs.writeFileSync(path.join(root,entry),entry)

@@ -1,6 +1,6 @@
 import {webAddress} from './workbench-data.js'
-import { icon, iconButton, previewBounds, previewBlocked } from '/ui.js'
-import { agentLabel, mark } from '/agents.js'
+import { icon, iconButton, previewBounds, previewBlocked, anchorPopover } from '/ui.js'
+import { accountLabel, agentLabel, mark } from '/agents.js'
 import {
   isMeasurable,
   quotaState,
@@ -179,17 +179,18 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
               }
             },
             'peekSubRow' + (isCur ? ' current' : ''),
-            isCur ? '当前使用中 · 点击进入管理' : '点击切换至 ' + agentLabel(r.agent),
+            isCur ? '当前使用中 · 点击进入管理' : '点击切换至 ' + shortAccountName(r,agentLabel),
           )
           const left = el('div', '', 'peekSubInfo')
           const titleLine = el('div', '', 'peekSubTitle')
-          titleLine.append(el('strong', shortAccountName(r, agentLabel)))
+          const accountName=shortAccountName(r,agentLabel)
+          titleLine.append(el('strong', accountName))
           const plan = formatPlanLabel(r.plan)
           if (plan) titleLine.append(el('span', plan, 'peekMiniPill'))
           if (isCur) titleLine.append(el('span', '当前', 'peekCurPill'))
           left.append(titleLine)
           const email = accountIdentity(r)
-          if (email) left.append(el('small', email))
+          if (email&&email!==accountName) left.append(el('small', email))
 
           const h5 = windowRemaining(r, '5h')
           const wk = windowRemaining(r, 'weekly')
@@ -306,7 +307,7 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
         row.title =
           group.length > 1
             ? `${agentLabel(rep.protocol || family)}（${group.length} 个账号）· 悬停查看各账号，点击管理`
-            : `${agentLabel(rep.agent)} · 点击查看详情`
+            : `${shortAccountName(rep,agentLabel)} · 点击查看详情`
 
         row.addEventListener('mouseenter', () => {
           clearTimeout(subDelay)
@@ -370,9 +371,7 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
       const current = resources.find((r) => r.agent === agent)
       const pct = worstRemaining(current)
       const state = quotaState(pct)
-      const name = agent ? agentLabel(agent) : 'CLI'
-      const email = accountIdentity(current)
-      const who = email ? `${name} (${email})` : name
+      const who = current ? shortAccountName(current,agentLabel) : agent ? accountLabel(agent) : 'CLI'
       const title =
         pct != null
           ? `${who} · 最低剩余 ${Math.round(pct)}%（点击查看与切换账号）`
@@ -385,10 +384,9 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
   }
 
   function buildWindowCell(w) {
-    const kind = classifyWindow(w)
     const cell = el('div', '', 'qrWinCell')
     const head = el('div', '', 'qrWindowHead')
-    const label = windowLabel(kind)
+    const label = windowLabel(w)
     const val = Number.isFinite(w.remaining)
       ? Math.round(w.remaining) + '%'
       : Number.isFinite(w.count)
@@ -408,13 +406,19 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
       cell.append(track)
     }
     const resetText = w.reset
-      ? formatResetRelative(w.reset) + '重置'
+      ? w.reset<=Date.now()?'即将重置':formatResetRelative(w.reset) + '重置'
       : w.resetLabel
         ? w.resetLabel
         : Number.isFinite(w.remaining) && w.remaining >= 99.9
           ? '已满额'
           : '—'
-    cell.append(el('small', resetText, 'qrReset'))
+    cell.title=label+' · '+val+' · '+resetText
+    cell.setAttribute('aria-label',cell.title)
+    const mins=Math.ceil((w.reset-Date.now())/60000)
+    if(mins>0){
+      const compact=mins<60?mins+'m':mins<1440?Math.floor(mins/60)+'h'+(mins%60?mins%60+'m':''):Math.floor(mins/1440)+'d'+(Math.floor(mins/60)%24?Math.floor(mins/60)%24+'h':'')
+      head.append(el('small',compact,'qrReset'))
+    }
     return cell
   }
 
@@ -428,7 +432,7 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
       '账号管理',
       () => {
         popover.hidePopover()
-        openUsage()
+        openUsage(activeTabFamily?{family:activeTabFamily}:undefined)
       },
       'qrLinkBtn',
     )
@@ -451,6 +455,7 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
     const available = accountRows(resources,activeAgent()).filter((r) => (r.installed ?? r.available) && isMeasurable(r))
     const allAvailable = resources.filter((r) => r.installed ?? r.available)
 
+    const previousScroll=popover.querySelector('.qrList')?.scrollTop||0
     // Remove old body nodes (keep header)
     while (popover.children.length > 1) popover.lastChild.remove()
 
@@ -488,6 +493,8 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
           '',
           () => {
             activeTabFamily = fam
+            const list=popover.querySelector('.qrList')
+            if(list)list.scrollTop=0
             renderPopover()
           },
           'qrCliTab' + (fam === activeTabFamily ? ' active' : ''),
@@ -542,7 +549,7 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
       const nameWrap = el('div', '', 'qrNameWrap')
       const titleRow = el('div', '', 'qrTitleLine')
       const name = el('strong', shortAccountName(r, agentLabel))
-      name.title = agentLabel(r.agent)
+      name.title = [...new Set([name.textContent,email].filter(Boolean))].join(' · ')
       titleRow.append(name)
       if (plan) {
         const badge = el('span', plan, 'qrPlanPill')
@@ -557,15 +564,10 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
         titleRow.append(cached)
       }
       nameWrap.append(titleRow)
-      if (email) {
-        const em = el('small', email, 'qrEmail')
-        em.title = email
-        nameWrap.append(em)
-      }
-      top.append(mark(r.agent), nameWrap)
+      top.append(nameWrap)
 
       if (canPick) {
-        const label = '切换到 ' + agentLabel(r.agent)
+        const label = '切换到 ' + name.textContent
         const pick = btn(
           '切换',
           async () => {
@@ -618,33 +620,16 @@ export function createQuotaRing({ el, btn, api, project, activeAgent, switchAcco
     }
     popover.append(list)
 
-    if (group.length > 1) {
-      const manageLink = btn(
-        `管理全部 ${group.length} 个 ${shortCliName(group[0].protocol || activeTabFamily)} 账号`,
-        () => {
-          popover.hidePopover()
-          openUsage({ family: activeTabFamily })
-        },
-        'qrFooterLink',
-      )
-      manageLink.append(icon('right', 13))
-      popover.append(manageLink)
-    }
-
     position()
+    list.scrollTop=previousScroll
   }
 
   function position() {
     if (!popover.matches(':popover-open')) return
     const anchor = activeAnchor?.isConnected ? activeAnchor : trigger
     if (!anchor) return
-    const rect = anchor.getBoundingClientRect()
-    const above=rect.top-14,below=innerHeight-rect.bottom-14
-    const upward=above>=below
-    popover.style.maxHeight=Math.max(0,Math.min(520,innerHeight*.76,upward?above:below))+'px'
-    popover.style.top=upward?'auto':rect.bottom+6+'px'
-    popover.style.bottom=upward?innerHeight-rect.top+6+'px':'auto'
-    popover.style.left = Math.max(8, Math.min(innerWidth - popover.offsetWidth - 8, rect.left)) + 'px'
+    anchorPopover(popover,anchor,{required:220})
+    popover.style.maxHeight=Math.min(parseFloat(popover.style.maxHeight),348,innerHeight*.72)+'px'
   }
 
   async function load(mode = 'cache') {

@@ -45,7 +45,6 @@
 #auxAside.reviewExpanded .dockActions:not([hidden]){gap:10px}
 #auxAside.reviewExpanded .dockActions button{padding:16px;gap:14px}
 #auxAside.reviewExpanded #sideGitPane .sideGitWrap,
-#auxAside.reviewExpanded #sidePreferencesPane>div{max-width:940px;margin-inline:auto}
 @media(max-width:760px){
   #auxAside.reviewExpanded .drawerhead{gap:4px;padding-inline:8px}
   #auxAside.reviewExpanded #expandReview{padding:0 8px}
@@ -78,17 +77,65 @@
  :is(#sideNewPane,#sidePagesPane) .dockResult{width:100%;display:flex;align-items:center;gap:10px;box-shadow:none;border:0;background:none;overflow:hidden;padding:9px;border-radius:8px;text-align:left;color:var(--ink);font:400 13px/20px var(--sans)}
 .dockResults small{display:block;padding:0 9px 8px}
  :is(#sideNewPane,#sidePagesPane) .dockResult:is(:hover,.chosen),#sideSummaryPane .outputLink:hover{background:var(--soft)}
-#sideSummaryPane{padding:15px 12px}
-#sideSummaryPane .summaryHead{padding:2px 7px 7px}
-#sideSummaryPane .summarySources{margin-top:22px}
-#sideSummaryPane .sideEmptyNote:not(.toolEmpty){margin:5px 8px;color:var(--muted);font-size:12px}
-:is(#sideSummaryPane,#sideTaskPane,.controlActivity,#sidePagesPane,#sideNewPane,#sideGitPane) .toolEmpty{
+:is(#sideTaskPane,.controlActivity,#sidePagesPane,#sideNewPane,#sideGitPane,#sideInboxPane) .toolEmpty{
   display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
   gap:7px;margin:0;padding:20px 12px 23px;color:var(--muted);font:400 13px/19px var(--sans);
   overflow-wrap:anywhere;min-width:0
 }
 .toolEmpty>.uiIcon{color:color-mix(in srgb,var(--muted) 76%,transparent);stroke-width:1.55}
-:is(#sideSummaryPane,#sideTaskPane,.controlActivity,#sidePagesPane,#sideNewPane,#sideGitPane) .toolEmpty>span:first-of-type{font:inherit;color:inherit;text-align:inherit}
+:is(#sideTaskPane,.controlActivity,#sidePagesPane,#sideNewPane,#sideGitPane,#sideInboxPane) .toolEmpty>span:first-of-type{font:inherit;color:inherit;text-align:inherit}
+.dockActionHead{display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px}
+.dockActionBadge{
+  font:600 11px/16px var(--sans);font-style:normal;font-variant-numeric:tabular-nums;
+  padding:0 6px;border-radius:999px;background:var(--tint);color:var(--accent)
+}
+
+/* Hub Inbox Side Pane & Header Dropdown */
+#sideInboxPane:not([hidden]){flex:1;min-height:0;overflow:auto;padding:12px 14px 20px}
+.hubInboxWrap{display:grid;gap:12px;align-content:start}
+.hubInboxHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--soft-line)}
+.hubInboxHead strong{font:600 13.5px/20px var(--sans);color:var(--ink)}
+.hubInboxHeadTools{display:inline-flex;align-items:center;gap:4px}
+.hubInboxGhost{
+  height:26px;min-height:26px;padding:0 8px;border:0;border-radius:7px;background:transparent;
+  color:var(--muted);font:500 12px/16px var(--sans);cursor:pointer;box-shadow:none
+}
+.hubInboxGhost:hover{background:var(--soft);color:var(--ink)}
+.hubInboxIcon{
+  width:26px;height:26px;min-height:26px;padding:0;border:0;border-radius:7px;background:transparent;
+  color:var(--muted);display:inline-grid;place-items:center;cursor:pointer;box-shadow:none
+}
+.hubInboxIcon:hover{background:var(--soft);color:var(--ink)}
+.hubInboxList{display:grid;gap:8px}
+.hubInboxItem{
+  display:grid;gap:8px;padding:10px 12px;border-radius:11px;
+  border:1px solid var(--soft-line);background:var(--surface)
+}
+.hubInboxInfo{display:grid;gap:3px;cursor:pointer;min-width:0}
+.hubInboxInfo strong{font:550 13px/19px var(--sans);color:var(--ink);overflow-wrap:anywhere}
+.hubInboxMeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:450 11.5px/16px var(--sans);color:var(--muted)}
+.hubInboxStatus{margin-left:auto;color:light-dark(#8a5514,#e8b468)}
+.hubInboxActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hubInboxSubHead{font:600 12px/16px var(--sans);color:var(--muted);padding-top:4px}
+.hubTasksMenu{width:min(340px,calc(100vw - 24px))}
+.hubMenuHead{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:5px 8px 7px;border-bottom:1px solid var(--soft-line);margin-bottom:4px;
+  font:600 12px/16px var(--sans);color:var(--muted)
+}
+.hubMenuHeadTools{display:inline-flex;align-items:center;gap:4px}
+.hubMenuIcon{
+  width:24px;height:24px;min-height:24px;padding:0;border:0;border-radius:6px;background:transparent;
+  color:var(--muted);display:inline-grid;place-items:center;cursor:pointer;box-shadow:none
+}
+.hubMenuIcon:hover{background:var(--soft);color:var(--ink)}
+.hubMenuExpand{
+  height:24px;min-height:24px;padding:0 7px;border:0;border-radius:6px;background:var(--soft);
+  color:var(--ink);font:500 11.5px/16px var(--sans);cursor:pointer;box-shadow:none
+}
+.hubMenuExpand:hover{background:var(--tint);color:var(--accent)}
+.hubMenuCopy{flex:1;min-width:0;display:grid;gap:1px}
+.hubMenuProject{font:400 11px/15px var(--sans);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toolEmptyDetail{font:400 12px/18px var(--sans);max-width:28em}
 #sideGitPane .toolEmpty button.gitInitPrimaryBtn{
   margin:5px 0 0;height:30px;padding:0 13px;border-radius:9px;
@@ -103,7 +150,6 @@
 .sourceThumb{height:23px;width:23px;border-radius:5px;object-fit:cover;border:1px solid var(--soft-line)}
 #sideWebPane:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0;padding:8px;gap:7px}
 #sideWebPane .browserAddrInput{flex:1;min-width:0}
-:is(#preferences,#sidePreferencesPane,#projectSettings) #projectPlanner{width:196px;max-width:54%;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #preferences .policyOptions button[aria-pressed=true]:hover{color:var(--accent);background:var(--surface)}
 .dockSurface{flex:1;min-height:0}
 #taskStage #panel>.meta :is(.runState,.deliveryKind,.ledgerTag){display:inline-flex;align-items:center;gap:6px;background:var(--soft);color:var(--ink);border:0;font:500 12px/18px var(--sans);border-radius:999px;padding:3px 9px;height:24px;min-height:0}
@@ -132,11 +178,11 @@
 .accountPicker{display:flex;min-width:0;flex:1}
 :is(.plannerHeader,.plannerAgentHead,.modelMenu>div):has(.accountPicker)>.agentMark{display:none!important}
 .accountPicker .modelAccount,.accountChoices button,.previewActions button{display:flex;align-items:center;gap:8px;min-width:0;width:100%;max-width:100%;min-height:31px;justify-content:flex-start;text-align:left;padding:5px 9px;font:500 13px/20px var(--sans);border:0;background:none;border-radius:7px;box-shadow:none;color:var(--ink)}
-#inbox #dispatchOptions .accountPicker .modelAccount,#followupModelMenu .accountPicker .modelAccount,#agentMention .accountPicker .modelAccount{
+#inbox #dispatchOptions .accountPicker .modelAccount,#followupModelMenu .accountPicker .modelAccount{
   width:100%;max-width:none;height:35px;gap:8px;padding:0 9px;border:1px solid var(--soft-line);
   border-radius:10px;color:var(--ink);background:color-mix(in srgb,var(--soft) 55%,var(--surface));transition:background .12s,border-color .12s
 }
-:is(#inbox #dispatchOptions,#followupModelMenu,#agentMention) .accountPicker button.modelAccount:is(:hover,[aria-expanded=true]){
+:is(#inbox #dispatchOptions,#followupModelMenu) .accountPicker button.modelAccount:is(:hover,[aria-expanded=true]){
   background:var(--soft);border-color:var(--line)
 }
 .accountPicker .accountName{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font:500 13px/20px var(--sans);text-align:left;letter-spacing:0}
@@ -153,22 +199,18 @@
 .accountChoices button[aria-selected=false] .accountCheck{visibility:hidden}
 #dispatchOptions .accountChoices button .accountCheck{margin:0}
 .accountChoices,.previewActions{position:fixed;inset:auto;margin:0;padding:5px;border:1px solid var(--soft-line);box-shadow:0 7px 28px #21160924;background:var(--surface);border-radius:12px;max-height:min(270px,60vh);max-width:calc(100vw - 16px);overflow:auto;color:var(--ink)}
-.accountChoices{width:max-content;min-width:min(268px,95vw);max-width:min(390px,95vw)}
-.accountPicker .accountChoices button{height:36px;padding:0 9px;gap:8px}
+.accountChoices{box-sizing:border-box;min-width:0;max-width:calc(100vw - 16px);overflow-x:hidden}
+.accountPicker.singleAccount .singleAccountInfo{width:100%;padding:0 5px;min-height:31px}
+.accountPicker .singleAccountInfo .agentMark{flex:none}
+.accountPicker .accountChoices .accountName{font-size:12.5px}
+.accountPicker .accountChoices .accountCheck{flex:none}
+.accountPicker .accountChoices button{height:34px;padding:0 6px;gap:6px}
 .accountPicker .accountChoices button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .accountChoices button:hover,.previewActions button:hover{background:var(--soft)}
-:is(#inbox #dispatchOptions,#followupModelMenu,#agentMention) .accountChoices button[aria-selected=true],.modelRow:has(.modelPickBtn:is(.selected,[aria-pressed=true])){background:var(--tint);color:var(--accent)}
+:is(#inbox #dispatchOptions,#followupModelMenu) .accountChoices button[aria-selected=true],.modelRow:has(.modelPickBtn:is(.selected,[aria-pressed=true])){background:var(--tint);color:var(--accent)}
 .accountChoices button:focus:not(:focus-visible){outline:0}
 .modelRow{border-radius:8px}
 
-.launchHeader{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-:is(#dispatchOptions,#followupModelMenu) .launchHeader .launchTabs{margin:0;padding:2px;gap:2px}
-.launchHeader>[data-launch]{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;font-size:12.5px;white-space:nowrap;margin-left:auto}
-#inbox #dispatchOptions .launchHeader .planStrategies{flex:1 0 204px;padding:0}
-:is(#inbox #dispatchOptions,#followupModelMenu) .launchHeader .launchTabs button{
-  gap:5px;padding:2px 3px;min-height:28px;white-space:nowrap;font-size:12.5px
-}
-#inbox #dispatchOptions:lang(en) .planStrategies button{font-size:11px;flex:auto}
 :is(#inbox #dispatchOptions,#followupModelMenu) .plannerGrid:has(.modelUnavailable,.favEmptyState,.modelEmpty){
   min-height:clamp(180px,26dvh,208px)
 }
@@ -202,12 +244,12 @@
 .modelRow .modelPickBtn:is(.selected,[aria-pressed=true]){font-weight:500;color:var(--accent)}
 .excludedModels{order:99;margin:6px 0;font-size:12px;color:var(--muted)}
 .excludedModels summary{padding:7px;cursor:pointer}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold{border:1px solid var(--soft-line);background:var(--surface);border-radius:14px;margin-top:18px;padding:0 19px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold>summary{display:flex;align-items:center;justify-content:space-between;padding:16px 0;cursor:pointer;font-weight:500}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold[open]>summary svg:last-child{transform:rotate(180deg)}
+:is(#preferences,#projectSettings) .prefsFold{border:1px solid var(--soft-line);background:var(--surface);border-radius:14px;margin-top:18px;padding:0 19px}
+:is(#preferences,#projectSettings) .prefsFold>summary{display:flex;align-items:center;justify-content:space-between;padding:16px 0;cursor:pointer;font-weight:500}
+:is(#preferences,#projectSettings) .prefsFold[open]>summary svg:last-child{transform:rotate(180deg)}
 #preferences :is(#prefs-routing,#prefs-project) .prefsRow{min-height:54px;padding:10px 0}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsGroup{box-shadow:0 1px 3px #23191105}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .plainNoteArea{min-height:90px}
+:is(#preferences,#projectSettings) .prefsGroup{box-shadow:0 1px 3px #23191105}
+:is(#preferences,#projectSettings) .plainNoteArea{min-height:90px}
 #preferences .modelSearch{padding:11px 0;color:var(--muted);border-bottom:1px solid var(--soft-line)}
 #preferences .modelSearch input.prefsFilter{font-size:13px}
 .modelPolicies{max-height:clamp(260px,39vh,460px);overflow:auto;padding:4px 0}
@@ -265,29 +307,10 @@ dialog:has(.projectCreator){width:min(490px,calc(100vw - 32px))}
 :is(#summaryPanel,#sideSummaryHost) .summaryFile>small{flex:0 1 auto;max-width:45%}
 :is(#summaryPanel,#sideSummaryHost) .summarySource>.summaryOption{flex:1}
 :is(#summaryPanel,#sideSummaryHost) .summaryOption:disabled{opacity:.55}
-:is(#summaryPanel,#sideSummaryHost) .fixedSource .uiIconButton,:is(#summaryPanel,#sideSummaryHost) .briefRow>.uiIconButton,.briefRow .uiIconButton[aria-pressed=true]{color:var(--accent)}
-.briefRow{display:flex;align-items:center;gap:3px;min-width:0}
-.briefRow>.summaryOption{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-.briefRow>.uiIconButton,.summarySource>.uiIconButton{flex:none}
 @media(min-width:980px){
-  #shell:has(> #summaryPanel:not([hidden])):has(> #auxAside[hidden]){
-    grid-template-columns:var(--sidebar-width) minmax(0,1fr) clamp(320px,var(--summary-width,340px),calc(100% - var(--sidebar-width) - 380px))
-  }
-  #shell.sidebarClosed:has(> #summaryPanel:not([hidden])):has(> #auxAside[hidden]){
-    grid-template-columns:minmax(0,1fr) clamp(320px,var(--summary-width,340px),calc(100% - 380px))
-  }
-  #auxAside #compactSummary{display:none}
   #auxAside:not(.reviewExpanded) #close{display:none}
 }
-#summaryPanel.floating:not([hidden]){position:fixed;top:53px;right:var(--brief-right,10px);width:min(358px,var(--brief-max,360px));max-height:min(78dvh,660px);height:auto;border-radius:17px;border:1px solid var(--soft-line);box-shadow:0 6px 28px #16100f18,0 1px 3px #16100f07;z-index:15}
-@media(max-width:979px){
-  #summaryPanel:not([hidden]):not(.floating){position:fixed;inset:0 0 0 auto;width:min(100vw,var(--summary-width,340px));box-shadow:-10px 0 32px #0001;z-index:9}
-}
-body:has(:is(#preferences,#usagePage):not([hidden])) #shell :is(#summaryPanel,#auxAside){visibility:hidden}
-@media(prefers-reduced-motion:no-preference){
-  html:not([data-motion=reduce]) #summaryPanel:not([hidden]){animation:briefReveal .14s ease-out}
-  @keyframes briefReveal{from{translate:0 -3px}to{opacity:1;translate:0 0}}
-}
+body:has(:is(#preferences,#usagePage):not([hidden])) #shell #auxAside{visibility:hidden}
 #sideTabBar{min-width:0}
 #auxAside .drawerhead{min-width:0}
 #auxAside #newSideTab{margin-right:auto}
@@ -398,71 +421,69 @@ dialog.summaryDialog.briefSheet::backdrop{background:transparent;backdrop-filter
 #auxAside .appTools button[aria-expanded=true]{background:var(--soft);color:var(--ink)}
 /* Shared settings surfaces, pickers and access controls. */
 #preferences .prefsMain:not(:has(.modelEditor:not([hidden]))){padding:clamp(24px,4.5vh,56px) clamp(18px,5vw,72px) 72px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsSection:not(.modelEditor){max-width:784px}
+:is(#preferences,#projectSettings) .prefsSection:not(.modelEditor){max-width:784px}
 
 
 
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsSectionHead h2{font-size:23px;letter-spacing:0}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsSection h3{margin:22px 0 9px;font-size:13px;letter-spacing:0}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsGroup,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold{border:1px solid var(--soft-line);border-radius:15px;padding-inline:18px;box-shadow:0 1px 3px #221c1705}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow{min-height:55px;padding:11px 0;gap:12px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow>div:first-child{min-width:0}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow+.prefsRow{border-color:var(--soft-line)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow label{font-size:13.5px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow small{font-size:12px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold{margin-top:14px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold>summary,:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool>summary{display:flex;align-items:center;justify-content:start;gap:9px;min-height:51px;padding:11px 0;list-style:none;cursor:pointer;font:500 13.5px/20px var(--sans)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold>summary>svg,:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool>summary>svg{color:var(--muted);flex:none}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold>summary>svg:last-child{margin-left:auto}
-:is(#preferences,#sidePreferencesPane,#projectSettings) summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+:is(#preferences,#projectSettings) .prefsSectionHead h2{font-size:23px;letter-spacing:0}
+:is(#preferences,#projectSettings) .prefsSection h3{margin:22px 0 9px;font-size:13px;letter-spacing:0}
+:is(#preferences,#projectSettings) .prefsGroup,:is(#preferences,#projectSettings) .prefsFold{border:1px solid var(--soft-line);border-radius:15px;padding-inline:18px;box-shadow:0 1px 3px #221c1705}
+:is(#preferences,#projectSettings) .prefsRow{min-height:55px;padding:11px 0;gap:12px}
+:is(#preferences,#projectSettings) .prefsRow>div:first-child{min-width:0}
+:is(#preferences,#projectSettings) .prefsRow+.prefsRow{border-color:var(--soft-line)}
+:is(#preferences,#projectSettings) .prefsRow label{font-size:13.5px}
+:is(#preferences,#projectSettings) .prefsRow small{font-size:12px}
+:is(#preferences,#projectSettings) .prefsFold{margin-top:14px}
+:is(#preferences,#projectSettings) .prefsFold>summary,:is(#preferences,#projectSettings) .projectPool>summary{display:flex;align-items:center;justify-content:start;gap:9px;min-height:51px;padding:11px 0;list-style:none;cursor:pointer;font:500 13.5px/20px var(--sans)}
+:is(#preferences,#projectSettings) .prefsFold>summary>svg,:is(#preferences,#projectSettings) .projectPool>summary>svg{color:var(--muted);flex:none}
+:is(#preferences,#projectSettings) .prefsFold>summary>svg:last-child{margin-left:auto}
+:is(#preferences,#projectSettings) summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
 
 
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow select,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow button:is(#projectAgent,#projectPlanner){width:208px;border:1px solid transparent;background-color:var(--soft);box-shadow:none}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow button#projectPlanner{display:block;padding-right:28px;text-align:left}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow button#projectPlanner,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow button#projectPlanner:hover{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' stroke='%2389837c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");background-position:right 10px center;background-repeat:no-repeat}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool{padding:0;border-top:1px solid var(--soft-line)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool>summary .poolCount{margin-left:auto;padding:3px 9px;font:450 12px/18px var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);background:var(--soft);border-radius:8px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool[open]>summary>svg{transform:rotate(180deg)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool[open]>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:6px;padding:1px 0 15px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool label.projectPoolMember{min-width:0;gap:10px;align-items:center;padding:11px;border-radius:10px;background:var(--paper);border:1px solid transparent;cursor:pointer}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool label:has(input:checked){border-color:var(--soft-line);background:var(--soft)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool label:has(input:disabled){cursor:default}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool label:has(input:enabled):hover{border-color:var(--line)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool .memberName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool .agentMark,:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool .agentMark img{width:17px;height:17px;object-fit:contain;flex:none}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool .memberBadge{display:flex;align-items:center;gap:3px;font-size:11px;flex:none}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input[type=checkbox]{appearance:none;display:grid;place-content:center;flex:none;margin:0;width:17px;height:17px;border:1.5px solid color-mix(in srgb,var(--muted) 55%,transparent);border-radius:5px;background:var(--surface);cursor:pointer;box-shadow:none;padding:0}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input:checked{background:var(--accent);border-color:var(--accent)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input:disabled{background:var(--muted);border-color:var(--muted);cursor:default;opacity:.72}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input:checked::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 1.8px 1.8px;transform:translateY(-1px) rotate(-45deg)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .projectPool input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+:is(#preferences,#projectSettings) .prefsRow select{width:208px;border:1px solid transparent;background-color:var(--soft);box-shadow:none}
+:is(#preferences,#projectSettings) .projectPool{padding:0;border-top:1px solid var(--soft-line)}
+:is(#preferences,#projectSettings) .projectPool>summary .poolCount{margin-left:auto;padding:3px 9px;font:450 12px/18px var(--sans);font-variant-numeric:tabular-nums;color:var(--muted);background:var(--soft);border-radius:8px}
+:is(#preferences,#projectSettings) .projectPool[open]>summary>svg{transform:rotate(180deg)}
+:is(#preferences,#projectSettings) .projectPool[open]>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:6px;padding:1px 0 15px}
+:is(#preferences,#projectSettings) .projectPool label.projectPoolMember{min-width:0;gap:10px;align-items:center;padding:11px;border-radius:10px;background:var(--paper);border:1px solid transparent;cursor:pointer}
+:is(#preferences,#projectSettings) .projectPool label:has(input:checked){border-color:var(--soft-line);background:var(--soft)}
+:is(#preferences,#projectSettings) .projectPool label:has(input:disabled){cursor:default}
+:is(#preferences,#projectSettings) .projectPool label:has(input:enabled):hover{border-color:var(--line)}
+:is(#preferences,#projectSettings) .projectPool .memberName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+:is(#preferences,#projectSettings) .projectPool .agentMark,:is(#preferences,#projectSettings) .projectPool .agentMark img{width:17px;height:17px;object-fit:contain;flex:none}
+:is(#preferences,#projectSettings) .projectPool .memberBadge{display:flex;align-items:center;gap:3px;font-size:11px;flex:none}
+:is(#preferences,#projectSettings) .projectPool input[type=checkbox]{appearance:none;display:grid;place-content:center;flex:none;margin:0;width:17px;height:17px;border:1.5px solid color-mix(in srgb,var(--muted) 55%,transparent);border-radius:5px;background:var(--surface);cursor:pointer;box-shadow:none;padding:0}
+:is(#preferences,#projectSettings) .projectPool input:checked{background:var(--accent);border-color:var(--accent)}
+:is(#preferences,#projectSettings) .projectPool input:disabled{background:var(--muted);border-color:var(--muted);cursor:default;opacity:.72}
+:is(#preferences,#projectSettings) .projectPool input:checked::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 1.8px 1.8px;transform:translateY(-1px) rotate(-45deg)}
+:is(#preferences,#projectSettings) .projectPool input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @supports (appearance:base-select){
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select,
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker(select){appearance:base-select}
-  :is(#preferences,#sidePreferencesPane,#projectSettings) select,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow select,:is(#preferences,#sidePreferencesPane,#projectSettings) .modelRail #modelFilter,
-  #summaryPanel .briefTitle select,#auxAside .appTools select{appearance:base-select;align-items:center;gap:7px;justify-content:space-between;padding-right:10px;background-image:none}
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker-icon{content:"";width:6px;height:6px;margin:0 3px 3px 5px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select:open::picker-icon{transform:rotate(225deg);margin-block:3px 0}
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select::picker(select){background:var(--surface);color:var(--ink);border:1px solid var(--soft-line);box-shadow:0 8px 28px #16110b1c;padding:5px;border-radius:12px;margin-block:4px;min-width:anchor-size(width);max-height:min(380px,60vh);}
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) select option{display:flex;align-items:center;gap:14px;min-height:34px;padding:7px 11px;border-radius:7px;font:400 13px/20px var(--sans);color:var(--ink);cursor:pointer}
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) option::checkmark{order:2;margin-left:auto;color:var(--accent)}
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) option:checked{background:var(--tint);color:var(--accent);font-weight:500}
-  :is(#preferences,#sidePreferencesPane,#projectSettings,#summaryPanel,#auxAside .appTools) option:is(:hover,:focus-visible){background:var(--soft);outline:0}
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) select,
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) select::picker(select){appearance:base-select}
+  :is(#preferences,#projectSettings) select,:is(#preferences,#projectSettings) .prefsRow select,:is(#preferences,#projectSettings) .modelRail #modelFilter,
+  #summaryPanel .briefTitle select,.compactEffort select.effortSelect,#auxAside .appTools select{appearance:base-select;align-items:center;gap:7px;justify-content:space-between;padding-right:10px;background-image:none}
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) select::picker-icon{content:"";width:6px;height:6px;margin:0 3px 3px 5px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) select:open::picker-icon{transform:rotate(225deg);margin-block:3px 0}
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) select::picker(select){background:var(--surface);color:var(--ink);border:1px solid var(--soft-line);box-shadow:0 8px 28px #16110b1c;padding:5px;border-radius:12px;margin-block:4px;min-width:anchor-size(width);max-height:min(380px,60vh);}
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) select option{display:flex;align-items:center;gap:14px;min-height:34px;padding:7px 11px;border-radius:7px;font:400 13px/20px var(--sans);color:var(--ink);cursor:pointer}
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) option::checkmark{order:2;margin-left:auto;color:var(--accent)}
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) option:checked{background:var(--tint);color:var(--accent);font-weight:500}
+  :is(#preferences,#projectSettings,#summaryPanel,#auxAside .appTools,.compactEffort) option:is(:hover,:focus-visible){background:var(--soft);outline:0}
 }
 @media(max-width:700px){
   #preferences .prefsMain:not(:has(.modelEditor:not([hidden]))){padding:20px 14px 54px}
-  :is(#preferences,#sidePreferencesPane,#projectSettings) .prefsGroup,:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsFold{padding-inline:13px}
-  :is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow{min-height:48px}
+  :is(#preferences,#projectSettings) .prefsGroup,:is(#preferences,#projectSettings) .prefsFold{padding-inline:13px}
+  :is(#preferences,#projectSettings) .prefsRow{min-height:48px}
 }
 @media(prefers-reduced-motion:no-preference){
-  html:not([data-motion=reduce]) :is(#preferences,#sidePreferencesPane,#projectSettings) summary>svg:last-child{transition:transform .15s ease}
+  html:not([data-motion=reduce]) :is(#preferences,#projectSettings) summary>svg:last-child{transition:transform .15s ease}
 }
 
-:is(#preferences,#sidePreferencesPane,#projectSettings) .planningAccess:not(.quotaAdvanced){border-top:1px solid var(--soft-line);padding:0}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .planningAccess:not(.quotaAdvanced)>summary{display:flex;align-items:center;justify-content:space-between;min-height:47px;list-style:none;font-size:13px}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .planningAccess:not(.quotaAdvanced)[open]>summary svg{transform:rotate(90deg)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .planningAccess:not(.quotaAdvanced)>summary:hover{color:var(--ink)}
-:is(#preferences,#sidePreferencesPane,#projectSettings) .prefsRow select:open,:is(#preferences,#sidePreferencesPane,#projectSettings) .modelRail select:open{border-color:var(--line)}
+:is(#preferences,#projectSettings) .planningAccess:not(.quotaAdvanced){border-top:1px solid var(--soft-line);padding:0}
+:is(#preferences,#projectSettings) .planningAccess:not(.quotaAdvanced)>summary{display:flex;align-items:center;justify-content:space-between;min-height:47px;list-style:none;font-size:13px}
+:is(#preferences,#projectSettings) .planningAccess:not(.quotaAdvanced)[open]>summary svg{transform:rotate(90deg)}
+:is(#preferences,#projectSettings) .planningAccess:not(.quotaAdvanced)>summary:hover{color:var(--ink)}
+:is(#preferences,#projectSettings) .prefsRow select:open,:is(#preferences,#projectSettings) .modelRail select:open{border-color:var(--line)}
 #summaryPanel .briefTitle select:disabled::picker-icon{display:none}
 
 /* Project-scoped controls use the same surfaces as global preferences. */
@@ -470,47 +491,46 @@ dialog.summaryDialog.briefSheet::backdrop{background:transparent;backdrop-filter
 #projectSettings #prefs-project>.prefsFold:first-child{margin-top:4px}
 #projectSettings #clearProjectRecords{color:var(--warn);background:none;border:0;padding:6px 10px}
 #projectSettings #clearProjectRecords:hover{background:color-mix(in srgb,var(--warn) 8%,transparent)}
-:is(#projectSettings,#sidePreferencesPane) .externalRules:not(:empty){padding-bottom:12px}
-:is(#projectSettings,#sidePreferencesPane) .externalRules pre{white-space:pre-wrap;overflow-wrap:anywhere}
+:is(#projectSettings) .externalRules:not(:empty){padding-bottom:12px}
+:is(#projectSettings) .externalRules pre{white-space:pre-wrap;overflow-wrap:anywhere}
 #projectSettings .planningAccess{margin-top:0}
 #projectSettings .prefsFold,#projectSettings .planningAccess{scroll-margin:18px}
 #projectSettings .prefsRow label{overflow-wrap:anywhere}
 @container projectPrefs (max-width:465px){
   #projectSettings .prefsRow{gap:8px}
   #projectSettings :is(.prefsGroup,.prefsFold){padding-inline:12px}
-  #projectSettings .prefsRow :is(#projectPlanner,#projectAgent,select){max-width:57%;font-size:12px}
+  #projectSettings .prefsRow select{max-width:57%;font-size:12px}
   #projectSettings .projectPool[open]>div{grid-template-columns:minmax(0,1fr)}
 }
-:is(#projectSettings,#sidePreferencesPane,#preferences) .prefsFold>summary .plainNoteCount{margin-left:auto;font-size:12px;flex:none}
-:is(#projectSettings,#sidePreferencesPane,#preferences) .prefsFold>summary .plainNoteCount+svg{margin-left:0}
-:is(#projectSettings,#sidePreferencesPane,#preferences) .plainNoteHost{padding-top:0}
-:is(#projectSettings,#sidePreferencesPane,#preferences) .plainNoteArea{min-height:112px;max-height:40vh;field-sizing:content;resize:vertical}
-:is(#projectSettings,#sidePreferencesPane,#preferences) .plainNoteFoot{gap:6px}
-:is(#projectSettings,#sidePreferencesPane,#preferences) .plainNoteHelper{min-width:100px}
+:is(#projectSettings,#preferences) .prefsFold>summary .plainNoteCount{margin-left:auto;font-size:12px;flex:none}
+:is(#projectSettings,#preferences) .prefsFold>summary .plainNoteCount+svg{margin-left:0}
+:is(#projectSettings,#preferences) .plainNoteHost{padding-top:0}
+:is(#projectSettings,#preferences) .plainNoteArea{min-height:112px;max-height:40vh;field-sizing:content;resize:vertical}
+:is(#projectSettings,#preferences) .plainNoteFoot{gap:6px}
+:is(#projectSettings,#preferences) .plainNoteHelper{min-width:100px}
 .plainNoteActions[hidden],.plainNoteTop[hidden]{display:none!important}
 #preferences .prefsSectionHead .shortcutResetAll{margin-left:auto}
 #preferences .prefsThemes button:hover{background:none}
 #preferences .prefsThemes button:focus-visible{outline-offset:3px}
 #preferences .prefsThemes button:focus-visible[aria-pressed=true]{outline:1px dashed var(--muted)}
 #sidebar #projectList .sideProject .projectRow{padding-right:30px}
-#sidebar #projectList .sideProject:is(:hover,:focus-within) .projectRow{padding-right:54px}
 #sidebar #projectList .sideProject .projectRow:has(.projectSignals){padding-right:5px}
 #sidebar #projectList .projectMore,
 #sidebar #projectList .sideProjectAddBtn{
  display:grid;place-items:center;background:transparent;color:var(--muted);padding:0;
  width:24px;height:24px;min-height:0;flex:none;border:none;border-radius:7px;box-shadow:none;cursor:pointer
 }
-#sidebar #projectList .projectMore{position:absolute;top:50%;right:3px;transform:translateY(-50%);opacity:0}
-#sidebar #projectList .sideProjectAddBtn{position:absolute;top:50%;right:28px;transform:translateY(-50%);opacity:0;transition:opacity .12s ease,background .12s ease,color .12s ease}
-#sidebar #projectList .sideProject:is(:hover,:focus-within) :is(.projectMore,.sideProjectAddBtn),
-#sidebar #projectList .projectMore[aria-expanded=true]{opacity:1}
+#sidebar #projectList .projectMore{position:absolute;top:50%;right:28px;transform:translateY(-50%);opacity:0}
+#sidebar #projectList .sideProjectAddBtn{position:absolute;top:50%;right:3px;transform:translateY(-50%);opacity:0;transition:opacity .12s ease,background .12s ease,color .12s ease}
+#sidebar #projectList .sideProject:is(:hover,:has(:focus-visible,.projectMore[aria-expanded=true])) :is(.projectMore,.sideProjectAddBtn){opacity:1}
+#sidebar #projectList .sideProject:is(:hover,:has(:focus-visible,.projectMore[aria-expanded=true])) .projectRow{padding-right:55px}
 /* Use the same trailing slot for notifications and the menu so the title stays put. */
 @media(hover:hover){
- #sidebar #projectList .sideProject:is(:hover,:focus-within,:has(.projectMore[aria-expanded=true])) .projectSignals{opacity:0}
+ #sidebar #projectList .sideProject:is(:hover,:has(:focus-visible,.projectMore[aria-expanded=true])) .projectSignals{display:none}
 }
 @media(hover:none){
  #sidebar #projectList :is(.projectMore,.sideProjectAddBtn){opacity:1}
- #sidebar #projectList .sideProject .projectRow:has(.projectSignals){padding-right:56px}
+ #sidebar #projectList .sideProject .projectRow{padding-right:56px!important}
 }
 #sidebar #projectList :is(.projectMore,.sideProjectAddBtn):is(:hover,[aria-expanded=true]){background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
 #projectMenu.projectMenu{
@@ -561,7 +581,10 @@ body.hubView #consoleStage.startingTask>:is(#starterTitle,#inbox,#controlHub){fl
 .workArea:has(#projectSettings:not([hidden])){height:100dvh;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size}
 .workArea:has(#projectSettings:not([hidden])) .workHeader{flex:none}
 .workArea:has(#projectSettings:not([hidden])) main{width:100%;max-width:none;min-height:0;flex:1;margin:0;padding:16px 20px 0;overflow-y:auto;scrollbar-gutter:stable}
-#projectSettings .prefsSection{max-width:760px}
+#projectSettings .prefsSection{max-width:780px}
+#projectSettings #prefs-project>.prefsFold{border-radius:14px;margin-block:12px}
+#projectSettings #prefs-project .prefsRow,#projectSettings #prefs-project .planningAccess>summary{min-height:50px;font-size:14px}
+#projectSettings #prefs-project .prefsRow label{font-size:14px}
 
 #routingLearning .learningStats{color:var(--muted);font-size:12px;line-height:1.6;padding:8px 0 12px}
 #routingLearning .habitList{max-height:clamp(190px,35vh,400px);overflow:auto;}

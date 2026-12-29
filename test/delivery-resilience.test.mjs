@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {Engine} from '../lib/engine.mjs'
-import {coalesce} from '../lib/goals.mjs'
+
 import {readPlan} from '../lib/outline.mjs'
 import {workflow} from '../lib/workflow.mjs'
 import {checkConflict,currentChecks,testFeedback,verificationSummary,dispatchPrompt} from '../lib/handoff.mjs'
@@ -29,7 +29,7 @@ test('过滤探测只能由两版均实际执行过相同具名用例的完整�
   const build=()=>[turn('old',single(filtered,['success']),single(combined,['success','failure'])),
       turn('new',single(combined,['success','failure','extra']))]
   assert.equal(checkConflict(build(),'new'),'')
-  assert.ok(checkConflict(build(),'new',['单独运行 '+filtered]))
+  assert.ok(checkConflict(build(),'new',[filtered],{separateTests:true}))
   for(const change of [
     x=>x[0].activities.pop(),x=>delete x[1].activities[0].tap,x=>x[1].checkScope='elsewhere',
     x=>x[1].activities[0].tap.cases[1]='another',x=>x[0].activities[0].status='failed',
@@ -40,7 +40,7 @@ test('过滤探测只能由两版均实际执行过相同具名用例的完整�
     assert.ok(checkConflict(turns,'new'))
   }
 })
-const rule='补足自动测试，最后执行 '+combined
+const rule=combined
 const check=(label,tree,output='# tests 2',status='done')=>({tree,activities:[{kind:'命令',status,label,output}]})
 const pending='HANDOFF '+JSON.stringify({status:'incomplete',remaining:[{required:true,id:'W1',action:'完成本步'}]})
 
@@ -55,7 +55,7 @@ test('同版本完整测试覆盖旧子集，拒绝不同目录、环境、过�
   }
   assert.match(checkConflict([check(legacy,'v1','','failed'),all],'v2',[rule]),/未通过/)
   assert.match(checkConflict([check(legacy,'v2')],'v2',[rule]),/缺少指定/)
-  assert.match(checkConflict([{...all,files:['lib/code.mjs']}],'v2',[rule]),/新增用例/)
+  assert.equal(checkConflict([{...all,files:['lib/code.mjs']}],'v2',[rule]),'')
   assert.equal(checkConflict([{...all,files:['tests/v2.test.mjs']}],'v2',[rule]),'')
 })
 
@@ -66,7 +66,7 @@ test('复核附加的文件哈希检查仅在新旧两版均有独立、同范�
   const build=()=>[work('old'),{...check(wrap,'old',tap),checkScope:'same',role:'review',
     verdict:{state:'REWORK'},outcome:'rejected',exitCode:0,reviewTree:'old'},work('new')]
   assert.equal(checkConflict(build(),'new',[rule]),'')
-  assert.match(checkConflict(build(),'new',[rule,'逐条复跑文件哈希检查']),/旧版本/)
+  assert.match(checkConflict(build(),'new',[rule],{separateTests:true}),/旧版本/)
   for(const change of [xs=>xs.shift(),xs=>xs.pop(),xs=>xs[1].outcome='ok',
     xs=>xs[2].checkScope='changed',xs=>xs[1].files=['unexpected'],
     xs=>xs[1].activities[0].status='failed',xs=>xs[2].activities[0].output='# tests 4\n# fail 0',
@@ -85,7 +85,7 @@ test('TAP 多文件中的空文件占位不能以旧测试抵扣，并允许对�
   assert.deepEqual(currentChecks([t],'v'),[])
   assert.equal(testFeedback(t,[rule]).count,1)
   assert.equal(testFeedback(check(combined+' && echo ok','v','not ok 1 - failed','failed'),[rule]),undefined)
-  assert.equal(checkConflict([t],'v',['运行 '+combined]),'')
+  assert.match(checkConflict([t],'v',[combined]),/实际执行/)
 })
 
 test('报告分开标注进程、测试、复核、CLI 和规模证据',()=>{
@@ -100,12 +100,7 @@ test('报告分开标注进程、测试、复核、CLI 和规模证据',()=>{
   assert.equal(verificationSummary([t,{role:'review',reviewTree:'v',verdict:{state:'PASS'}}],'v').review,'通过')
 })
 
-test('同模型的集成测试保留可验证的依赖边界',()=>{
-  const steps=coalesce([{token:'@codex:m',title:'实现核心账本',domain:'backend'},
-    {token:'@codex:m',title:'集成测试与修复',domain:'test',dependsOn:[0]}],[])
-  assert.equal(steps.length,2)
-  assert.deepEqual(steps[1].dependsOn,[0])
-})
+
 
 test('已交付的前置任务只传成果与接口，当前任务、局部修订和全局要求不丢失',()=>{
   const source={goal:'g',node:{meta:{uid:'A'},title:'只改第一个模块'},last:'HANDOFF '+JSON.stringify({
@@ -151,9 +146,9 @@ test('内联断言失败保留至同范围自检通过，探测命令不阻塞�
   assert.notEqual(checkScope({cwd:'a'},{agent:'x'},{}),checkScope({cwd:'b'},{agent:'x'},{}))
 })
 
-test('更换压测输入不消除原失败，真实套件和新计时均通过才允许独立核对一次',t=>{
+test('更换压测输入不消除原失败，真实套件和计时输出不能单独授权复验',t=>{
   const root=fixture(t)
-  const step={goal:'g',agent:'codex',modern:true,maxRetries:1,goalTitle:'运行 '+legacy,prompt:'BENCH <条数> <耗时数字>ms',node:{title:'实现接口',meta:{}}}
+  const step={goal:'g',agent:'codex',modern:true,maxRetries:1,contract:{commands:[legacy]},goalTitle:'运行 '+legacy,prompt:'BENCH <条数> <耗时数字>ms',node:{title:'实现接口',meta:{}}}
   const run={status:'running',index:0,id:'perf',folder:true,auto:true,steps:[step],record:path.join(root,'.agent-runs','runs','perf','run.json')}
   setupFolder(root,run)
   const tree=workspaceTree(run)
@@ -164,14 +159,13 @@ test('更换压测输入不消除原失败，真实套件和新计时均通过�
   run.snapshots=[source]
   const verify=(over={},s=step)=>inlineRecovery(run,s,[{...source,...over}],tree)
   assert(failedCheck([source]))
-  assert.equal(verify()?.ids.length,1)
-  assert(verify().prompt.includes('n,1'))
+  assert.equal(verify(),undefined,'计时输出不能触发特殊复验路径')
   for(const bad of [[bench,newInput],[suite,bench],[suite,newInput,bench],[suite,bench,{...newInput,cwd:'other'}],
     [suite,bench,{...newInput,output:'OK'}],[suite,{...bench,output:'ENOENT'},newInput]])
     assert.equal(verify({activities:bad}),undefined)
   assert.equal(verify({tree:'old'}),undefined)
   assert.equal(verify({},{...step,prompt:''}),undefined)
-  assert.equal(verify({},{...step,goalTitle:'禁止自动重试，运行 '+legacy}),undefined)
+  assert.equal(verify({},{...step,contract:{noRetry:true,commands:[legacy]},goalTitle:'禁止自动重试，运行 '+legacy}),undefined)
   const issue='ISSUE [id] W1 core.mjs incorrect output'
   const review={role:'review',verdict:{state:'REWORK',fixes:[issue]}}
   const fail={...bench,label:'node -e "const assert=require(\'node:assert\');assert.equal(require(\'./core.mjs\').n,2)"'}
@@ -189,7 +183,7 @@ test('更换压测输入不消除原失败，真实套件和新计时均通过�
 
 test('独立复验需要对应失败编号、实际断言、进程成功、原版本和逐项结论',t=>{
   const root=fixture(t)
-  const step={goal:'g',agent:'codex',modern:true,maxRetries:1,goalTitle:'用内存断言检查导出',node:{title:'核对模块',meta:{}}}
+  const step={goal:'g',agent:'codex',modern:true,maxRetries:1,contract:{inlineChecks:true},goalTitle:'用内存断言检查导出',node:{title:'核对模块',meta:{}}}
   const run={status:'running',index:0,id:'probe',folder:true,auto:true,steps:[step],record:path.join(root,'.agent-runs','runs','probe','run.json')}
   setupFolder(root,run)
   const tree=workspaceTree(run)
@@ -219,7 +213,7 @@ test('独立复验需要对应失败编号、实际断言、进程成功、原�
 
 test('并行合并只补验授权的独立套件，证据必须来自最终版本且用例未减少',t=>{
   const root=fixture(t)
-  const step={goal:'g',modern:true,maxRetries:1,last:'完成',originalRequest:'最后执行 '+legacy,node:{title:'实现功能',meta:{}}}
+  const step={goal:'g',modern:true,maxRetries:1,last:'完成',contract:{commands:[legacy]},originalRequest:'最后执行 '+legacy,node:{title:'实现功能',meta:{}}}
   const run={status:'running',index:0,id:'verify',folder:true,auto:true,steps:[step],record:path.join(root,'.agent-runs','runs','verify','run.json')}
   setupFolder(root,run)
   const tree=run.mergedTree=workspaceTree(run)
@@ -240,7 +234,7 @@ test('并行合并只补验授权的独立套件，证据必须来自最终版�
     assert.deepEqual(staleWaveSuites([{...turn,...check(cmd,'worker','# tests 2\n# fail 0')}],tree),[])
   }
   for(const request of ['无需运行 '+legacy,'只用内存自检','执行其他测试']){
-    assert(!correction(run,{...step,originalRequest:request},{...turn,tree})?.mergedSuites)
+    assert(!correction(run,{...step,contract:{commands:[]},originalRequest:request},{...turn,tree})?.mergedSuites)
   }
   assert(!correction({...run,adjustments:[{mergedTree:tree}]},step,{...turn,tree})?.mergedSuites)
 })
@@ -276,7 +270,7 @@ test('允许列表锁定模型，预测包含复核，已有历史才按并发�
   r.quota.remaining=75
   assert(canShareWave([step],step,[r],10000))
   r.stats={'["codex","m","code"]':{ms:24000,count:4,wins:4}}
-  assert(!canShareWave([step],step,[r],10000))
+  assert(canShareWave([step],step,[r],10000))
   assert(canShareWave([step],step,[r],2000))
 })
 
@@ -290,7 +284,7 @@ test('无操作重派尊重授权、暂停、预算、现有改动和用户重�
   assert.equal(correction(run,step,turn).recovery,'idle')
   for(const flag of ['stopRequested','pauseAfter','approval','fullAccess','direct','interactive','readOnlyRun'])
     assert.equal(correction({...run,[flag]:true},step,turn)?.recovery,undefined)
-  for(const patch of [{maxRetries:0},{last:'需要授权\n'+pending},{goalTitle:'不要自动重试'},{readOnly:true}])
+  for(const patch of [{maxRetries:0},{last:'HANDOFF {"status":"needs_input"}'},{contract:{noRetry:true}},{readOnly:true}])
     assert.equal(correction(run,{...step,...patch},turn)?.recovery,undefined)
   for(const patch of [{permissionDenied:true},{activities:[{}]},{files:['x']},{unchanged:false},{exitCode:2}])
     assert.equal(correction(run,step,{...turn,...patch})?.recovery,undefined)

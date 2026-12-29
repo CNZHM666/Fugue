@@ -30,7 +30,7 @@ test('缺少有效用例及修复后减少或跳过用例都不能通过验收',
   for(const output of ['# tests 0','# tests 2\n# skipped 2','ok 1 - queue.test.mjs\n# tests 1']){
     const turns=[{tree:'t',activities:[log(output)]}]
     assert.match(checkConflict(turns,'t',[title]),/实际执行/)
-    assert.equal(checkConflict(turns,'t',['运行 '+cmd]),'')
+    assert.match(checkConflict(turns,'t',[cmd]),/实际执行/)
     assert.equal(testFeedback(turns[0],[title]).count,0)
     assert.deepEqual(currentChecks(turns,'t'),[])
   }
@@ -49,7 +49,7 @@ test('暂停、权限、只读、用户关闭重试时不自动重跑，普通�
     assert.equal(correction({...run,folder:false,[flag]:true},step,turn),undefined)
   assert.equal(correction(run,step,turn),undefined)
   assert.equal(correction({...run,folder:false},step,{...turn,permissionDenied:true}),undefined)
-  assert.equal(correction({...run,folder:false},{...step,goalTitle:'不要自动重试'},turn),undefined)
+  assert.equal(correction({...run,folder:false},{...step,contract:{noRetry:true},goalTitle:'不要自动重试'},turn),undefined)
   assert.equal(correction({...run,folder:false},{...step,maxRetries:0},turn),undefined)
 })
 

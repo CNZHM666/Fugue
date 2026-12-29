@@ -16,8 +16,6 @@ async function openProjectPrefs(page){
   if(await page.locator('#preferences').isVisible())await page.click('#settingsBack')
   if(await page.locator('#quickProjectSettings:visible').count()){
     await page.click('#quickProjectSettings')
-  }else if(await page.locator('#hubHeaderActions .hubProjectSettingsBtn:visible').count()){
-    await page.click('#hubHeaderActions .hubProjectSettingsBtn')
   }else{
     await page.click('#projectOptions')
     await page.click('#projectMenu button:first-child')
@@ -36,6 +34,8 @@ const git = (...args) =>
   execFileSync('git', args, { cwd: root, windowsHide: true, stdio: 'pipe' })
 git('init', '-b', 'main')
 const journey = process.argv.includes('--journey')
+const semantic = process.argv.includes('--semantic')
+const workspaceUI = process.argv.some(flag=>['--workspace-ui','--workspace-draft','--workspace-smart','--workspace-busy'].includes(flag))
 const referenceFlow=process.argv.includes('--reference-flow')
 async function checkPill(locator, maxHeight) {
   await locator.waitFor()
@@ -103,11 +103,12 @@ if(args.includes('app-server')||args.includes('--input-format')){
     if(msg.method==='initialize')console.log(JSON.stringify({id:msg.id,result:{}}))
     if(msg.method==='account/rateLimits/read')console.log(JSON.stringify({id:msg.id,result:{...(${process.argv.includes('--integrations')}?{accountId:process.env.CODEX_HOME}:{}),rateLimits:{primary:{usedPercent:17,resetsAt:Math.floor(Date.now()/1000)+3600}}}}))
     if(msg.method==='account/read')console.log(JSON.stringify({id:msg.id,result:{account:{type:'chatgpt',...(${process.argv.includes('--integrations')}?{email:process.env.CODEX_HOME.includes('profiles')?'second@example.invalid':'main@example.invalid'}:{})}}}))
-    if(msg.method==='model/list')console.log(JSON.stringify({id:msg.id,result:{data:[{model:'test-model',displayName:'测试模型',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]},{model:'second-model',displayName:'备用模型'}]}}))
+    if(msg.method==='model/list')console.log(JSON.stringify({id:msg.id,result:{data:[{model:'test-model',displayName:'测试模型',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]},{model:'second-model',displayName:'备用模型',supportedReasoningEfforts:${process.argv.includes('--semantic')}?['low','medium','high','xhigh','max','ultra','persistent'].map(reasoningEffort=>({reasoningEffort})):undefined}]}}))
     if(msg.type==='control_request')console.log(JSON.stringify({type:'control_response',response:{request_id:msg.request_id,response:{models:[{value:'sonnet-fixture',displayName:'Claude 测试模型'}]}}}))
   })
 }else if(args.includes('models'))console.log(JSON.stringify({command:{data:{models:[{id:'gemini-fixture',label:'Gemini 测试模型'}]}}}))
 else if(args.includes('usage'))console.log(JSON.stringify({command:{data:{plan_name:"Google AI Pro",groups:[]}}}))
+else if(args.includes('login')&&args.includes('--status'))console.log('Signed in as agy@example.invalid (Google OAuth).')
 else if(args.includes('login')&&process.env.CODEX_HOME?.includes('profiles')){
   const marker=require('path').join(process.env.CODEX_HOME,'test-ready')
   if(args.includes('status'))console.log(require('fs').existsSync(marker)?'Logged in':'Not logged in')
@@ -115,7 +116,7 @@ else if(args.includes('login')&&process.env.CODEX_HOME?.includes('profiles')){
 }
 else if(args.includes('login')&&args.includes('status'))console.log('Logged in')
 else if(args.includes('auth')&&args.includes('status'))console.log(JSON.stringify({loggedIn:true}))
-else if(process.stdin.isTTY){console.log('FUGUE_PTY_READY');process.stdin.once('data',()=>process.exit(0))}else{let input='';process.stdin.on('data',s=>input+=s);process.stdin.on('end',()=>{
+else if(process.stdin.isTTY){console.log('FUGUE_PTY_READY');process.stdin.once('data',()=>process.exit(0))}else{let input='';process.stdin.on('data',s=>input+=s);process.stdin.on('end',async()=>{
   const fs=require('fs')
   if(args.includes('--include-partial-messages')&&fs.existsSync(__filename+'.relay')){
     if(!fs.existsSync('paused.txt')||!input.includes('paused.txt'))throw Error('missing handoff')
@@ -152,18 +153,59 @@ else if(process.stdin.isTTY){console.log('FUGUE_PTY_READY');process.stdin.once('
     return
   }
   if(args.includes('read-only')&&input.includes('当前项目的主 Agent')){
-    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(input.endsWith('查看执行详情')?{action:'explain_plan',reply:input.split('当前执行安排 ').at(-1).split('其他相关讨论标题')[0]}:{action:'prepare_plan',reply:'先检查首页现有布局，再优化首页组件样式。'})}}))
+    const question=input.split('用户本轮问题：').at(-1).split('\\n附件只作参考，')[0].trim()
+    if(question.startsWith('对话测试')){
+      if(question.startsWith('对话测试命令行超时')){
+        console.log(JSON.stringify({type:'agent_message_delta',delta:'超时前公开内容'}))
+        console.error('request timed out')
+        process.exitCode=124
+        return
+      }
+      if(question.includes('正常排队'))console.log(JSON.stringify({type:'item.completed',item:{type:'command_execution',command:'git status',exit_code:0,id:'check-layout'}}))
+      if(question.includes('阅读排版')){
+        const text=['# 项目对话与任务进度','','用户消息和回答正文使用相同的字号。可以先讨论需求，也可以直接安排任务。','','任务运行时会显示当前步骤。完成后，点击上方的用时就能查看每一步的执行结果。','','## 本次检查','','| 步骤 | 耗时 | 状态 | 说明 |','| --- | --- | --- | --- |','| 检查布局 | 12 秒 | 通过 | 核对正文与标题 |','| 调整样式 | 103 秒 | 通过 | 统一对话字号 |','','~~~js','const text = "用户消息和回答正文使用相同的字号。"','const stages = ["检查布局", "调整样式", "独立复核", "在不同宽度的工作区检查代码块的换行效果"]','~~~'].join('\\n')
+        console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
+        return
+      }
+      const delayed=question.includes('慢回复')
+      const text=question.includes('图表')?'### 任务流程\\n\\n~~~mermaid\\nflowchart TD\\nA[主 Agent] --> B[隔离任务]\\n~~~':'已答复 '+question
+      console.log(JSON.stringify({type:'agent_message_delta',delta:'已生成的公开正文'}))
+      setTimeout(()=>console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}})),delayed?3500:120)
+      return
+    }
+    const decision=question.startsWith('联调修复')
+      ? {action:'execute_plan',request:question,single:true,reply:'修复布局并验证。',label:'修复布局',work:'调整登录页间距',items:['检查布局间距'],checks:['检查结果']}
+      : question==='每天早上九点检查项目进度'
+      ? {action:'prepare_schedule',schedule:'每天 09:00 检查项目进度',reply:'每天早上九点检查项目进度。'}
+      : question==='只执行前两项'
+      ? {action:'reply',reply:'没有对应的待处理任务，请先说明是哪两项。'}
+      : question==='查看执行详情'
+      ? {action:'explain_plan',reply:input.split('当前执行安排 ').at(-1).split('其他相关讨论标题')[0]}
+      : {action:'prepare_plan',reply:'先检查首页现有布局，再优化首页组件样式。',reviewRequired:question.includes('独立复核')}
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(decision)}}))
     console.log(JSON.stringify({type:'turn.completed'}))
     return
   }
   if(args.includes('read-only') && (input.includes('规划阶段本身只读。') || input.includes('只读规划。'))){
+    if(input.includes('联调任务')){
+      const plan={startable:!input.includes('联调任务只要方案'),label:'调整  登录页',steps:['修复登录页间距'],
+        hints:[{token:'@codex:test-model',items:['调整间距']}],acceptance:'核对结果'}
+      console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(plan)}}))
+      return
+    }
     console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:9234,output_tokens:721,total_tokens:9955}}))
     const draft={label:'优化首页体验',hints:[{label:'检查布局',token:'@codex:test-model',reason:'只需提取布局信息。'},{label:'调整样式',token:'@codex:second-model',reason:'需要检查响应式样式。'}],review:{token:'@codex:test-model',reason:'独立核对移动端布局。'},steps:['检查首页现有布局','优化首页组件样式'],acceptance:'在 390px 和桌面宽度核对页面，无横向滚动'}
     console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(draft)}}))
     return
   }
-  if(args.includes('read-only') && input.includes('VERDICT: PASS')){
-    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'VERDICT: PASS'}}))
+  if(args.includes('read-only') && input.includes('VERDICT_JSON')){
+    const text='VERDICT_JSON '+JSON.stringify({verdict:'PASS',defects:[],unverified:[]})
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
+    return
+  }
+  if(fs.existsSync(__filename+'.stageFailure')&&!args.includes('read-only')){
+    console.error('测试步骤执行失败')
+    process.exitCode=17
     return
   }
   if(input.includes('首次运行报错') && !fs.existsSync('retry-marker.txt')){
@@ -194,6 +236,9 @@ else if(process.stdin.isTTY){console.log('FUGUE_PTY_READY');process.stdin.once('
     return
   }
   if(input.includes('优化首页') || input.includes('检查布局')){
+    // Keep the test CLI active until the task tab has painted its running state.
+    const started=Date.now()
+    while(fs.existsSync(__filename+'.hold')&&Date.now()-started<30000)await new Promise(resolve=>setTimeout(resolve,50))
     console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'正在核对首页布局。'}}))
     console.log(JSON.stringify({type:'item.completed',item:{type:'file_change',id:'edit1',changes:[{path:'result.txt'}]}}))
     console.log(JSON.stringify({type:'item.completed',item:{type:'command_execution',id:'verify1',command:'git grep missing-pattern',exit_code:1}}))
@@ -204,6 +249,10 @@ else if(process.stdin.isTTY){console.log('FUGUE_PTY_READY');process.stdin.once('
   if(fs.existsSync('notes.md')&&fs.readFileSync('notes.md','utf8')==='keep'){
     fs.mkdirSync('.venv-build/lib',{recursive:true})
     fs.writeFileSync('.venv-build/lib/proxy.py','dependency')
+  }
+  if(input.includes('工作台补充联调')){
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'补充联调中间步骤'}}))
+    console.log(JSON.stringify({type:'item.completed',item:{type:'command_execution',command:'git status',exit_code:0,id:'check-update'}}))
   }
   fs.writeFileSync('result.txt',input)
   fs.writeFileSync('argv.json',JSON.stringify(process.argv))
@@ -312,6 +361,9 @@ fs.writeFileSync(
     .map((value) => JSON.stringify(value))
     .join('\n'),
 )
+if (process.argv.includes('--goals') || semantic || workspaceUI || process.argv.includes('--reading')) {
+  fs.writeFileSync(path.join(home,'scheduling.json'), JSON.stringify({[root]:{planner:'@codex:test-model',pool:['codex']}}))
+}
 if (process.argv.includes('--quota')) {
   const file = path.join(home, 'agents.json')
   const commands = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -320,7 +372,7 @@ if (process.argv.includes('--quota')) {
     const id = 'codex-test-' + i
     const profileDir = path.join(temp, id)
     fs.mkdirSync(profileDir)
-    commands[id] = { ...commands.codex, protocol: 'codex', profileDir, label: '测试账号' + i }
+    commands[id] = { ...commands.codex, protocol: 'codex', profileDir, label: i===4?'Codex · Codex 3':'Codex · 测试账号' + i }
     pool.push(id)
   }
   fs.writeFileSync(file, JSON.stringify(commands))
@@ -331,7 +383,8 @@ if(process.argv.includes('--integrations')){
   const commands=JSON.parse(fs.readFileSync(file,'utf8'))
   const fixture=path.join(temp,'extra-cli.cjs')
   fs.writeFileSync(fixture,`const [id,...args]=process.argv.slice(2)
-    if(args.includes('--list-models')||args.includes('models'))process.exit(0)
+    if(args.includes('--list-models')){console.log('mock pi-model 64K');process.exit(0)}
+    if(args.includes('models')){console.log('mock/opencode-model');process.exit(0)}
     if(['zcode','trae','qoder','qodercn'].includes(id)){console.log('ok-'+id);process.exit(0)}
     if(id==='cursoragent'&&args[0]==='status'){console.log('Logged in as test@example.org');process.exit(0)}
     if(id==='codebuddy'&&args.includes('--input-format=stream-json')){
@@ -362,7 +415,7 @@ if(process.argv.includes('--integrations')){
   commands.opencode.profileDir=path.join(temp,'local')
   commands.opencode.label='OpenCode'
   fs.writeFileSync(file,JSON.stringify(commands))
-  fs.writeFileSync(path.join(home,'scheduling.json'),JSON.stringify({[root]:{planner:'@codex',pool:['codex','opencode','cursoragent','codebuddy','pi']}}))
+  fs.writeFileSync(path.join(home,'scheduling.json'),JSON.stringify({[root]:{planner:'@codex',pool:['codex','opencode','cursoragent','codebuddy','pi','deepseek','zcode','qoder','qodercn','trae']}}))
 }
 if (process.argv.includes('--project-usage')) {
   const other=path.join(temp,'Fugue demo')
@@ -449,7 +502,120 @@ try {
     console.log(errors, await page.locator('#toast').innerText())
   if (await page.locator('#toast:visible').count())
     throw Error(await page.locator('#toast').innerText())
-  if(process.argv.includes('--task-summary')){
+  if(workspaceUI){
+    page.setDefaultTimeout(30000)
+    await checkWorkspaceUI(page)
+    assert.deepEqual(errors,[])
+  }else if(process.argv.includes('--focus-ui')){
+    const shot=async name=>{if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,name+'.png')})}
+    const main=page.locator('#projectMainTab')
+    const frame=async name=>{
+      await page.waitForTimeout(300)
+      const metrics=await page.evaluate(()=>['#consoleStage','#discussion .discussionEmpty strong','#starterTitle','#inbox','#quick'].map(s=>{
+        const n=document.querySelector(s)
+        if(!n||!n.offsetWidth)return null
+        const {y,height,width}=n.getBoundingClientRect()
+        return [y,height,width]
+      }))
+      console.log(name,JSON.stringify(metrics))
+      await shot(name)
+      return metrics[3]
+    }
+    await page.setViewportSize({width:1190,height:850})
+    await main.waitFor()
+    await page.mouse.move(600,120)
+    const project=await frame('empty-project')
+    for(const [trigger,menu] of [['#quickMode','#attachMenu'],['#quotaRingBtn','#quotaRingPopover']]){
+      await page.click(trigger)
+      const box=await page.locator(menu).boundingBox()
+      assert.ok(box.y>project[0]+project[1]&&box.y+box.height<=850)
+      if(menu==='#quotaRingPopover'){
+        const fits=await page.locator(menu).evaluate(pop=>{
+          const row=document.createElement('div')
+          row.className='qrCardTop'
+          row.innerHTML='<div class="qrNameWrap"><div class="qrTitleLine"><strong>really.long.alias.1234567890@really.long.example.com</strong><span class="qrPlanPill">Plus</span></div></div><button class="qrSwitch">切换</button>'
+          pop.append(row)
+          const [name,plan,pick]=[...row.querySelectorAll('strong,span,button')]
+          const sameLine=Math.abs(name.getBoundingClientRect().top-plan.getBoundingClientRect().top)<5
+          const result=sameLine&&name.scrollWidth>name.clientWidth&&plan.getBoundingClientRect().right<=pick.getBoundingClientRect().left
+          row.remove()
+          return result
+        })
+        assert.ok(fits,'Long account should ellipsize before its plan badge')
+      }
+      await page.keyboard.press('Escape')
+    }
+    await openProjectPrefs(page)
+    const checks=page.locator('#projectSettings .projectChecks')
+    assert.equal(await checks.evaluate(n=>n.open),false)
+    await checks.locator('summary').click()
+    await checks.getByText('添加自定义命令',{exact:true}).click({timeout:5000})
+    const editor=checks.locator('dialog[open]')
+    await editor.getByText('添加检查命令',{exact:true}).waitFor({timeout:3000})
+    await editor.locator('input').first().fill('单元测试')
+    await editor.locator('input').last().fill('npm test')
+    await editor.locator('.plainNoteSave').click()
+    await checks.locator('.projectCheckItem').waitFor({timeout:5000})
+    await shot('approved-check')
+    await checks.locator('.projectCheckItem .textButton').click()
+    await checks.locator('.projectCheckItem').waitFor({state:'detached'})
+    await page.click('.workFocusBack')
+    await page.mouse.move(600,120)
+    const sidebarProject=page.locator('#projectList .sideProject:has(.projectRow[aria-current])').first()
+    const add=sidebarProject.locator('.sideProjectAddBtn'), more=sidebarProject.locator('.projectMore')
+    const edge=await sidebarProject.boundingBox(), start=await add.boundingBox()
+    assert.ok(Math.abs(edge.x+edge.width-start.x-start.width)<=5)
+    assert.equal(await more.evaluate(el=>getComputedStyle(el).opacity),'0')
+    await sidebarProject.hover()
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#projectList .sideProject:hover .projectMore')).opacity==='1')
+    assert.ok((await more.boundingBox()).x<start.x)
+    assert.equal((await add.boundingBox()).x,start.x)
+    await page.click('#sideNew')
+    await page.locator('#starterTitle').waitFor()
+    const overview=await frame('empty-overview')
+    await page.fill('#quick','@project')
+    await page.locator('#contextMentionMenu .ctxMenuOption').filter({hasText:'project'}).first().click({timeout:4000})
+    const chip=page.locator('#taskRefStrip .projectRef')
+    assert.equal(await chip.innerText(),'project')
+    await chip.click()
+    assert.equal(await chip.count(),0)
+    await page.click('.projectRow[aria-current] .projectLabel')
+    await main.waitFor()
+    await page.fill('#quick','项目输入')
+    await page.keyboard.press('Control+t')
+    await page.locator('#draftTaskStage:visible').waitFor()
+    assert.equal(await page.inputValue('#quick'),'')
+    await page.fill('#quick','保留草稿内容')
+    await main.click()
+    assert.equal(await page.inputValue('#quick'),'项目输入')
+    await page.click('#taskShelf')
+    await page.locator('#taskShelfMenu .liveTaskOption').filter({hasText:'保留草稿内容'}).click()
+    assert.equal(await page.inputValue('#quick'),'保留草稿内容')
+    await page.fill('#quick','')
+    await main.click()
+    await page.fill('#quick','')
+    await page.click('#toolsToggle')
+    await page.locator('#sideNewPane button').filter({hasText:'聊天'}).first().click()
+    await page.evaluate(()=>document.documentElement.dataset.theme='dark')
+    const focusStyle=async sel=>page.locator(sel).evaluate(n=>[getComputedStyle(n).borderColor,getComputedStyle(n).boxShadow,getComputedStyle(n).borderRadius])
+    await page.locator('#quick').focus()
+    await page.waitForTimeout(250)
+    const mainFocus=await focusStyle('#inbox')
+    await page.locator('.sideChatInput').focus()
+    await page.waitForTimeout(300)
+    await shot('side-chat')
+    assert.deepEqual(await focusStyle('.sideChatComposer'),mainFocus)
+    assert.equal(await page.locator('.sideChatBadge,.sideChatEmpty').count(),0)
+    assert.deepEqual(errors,[])
+    assert.ok(overview.every((n,i)=>Math.abs(n-project[i])<=1),'Empty composers must align')
+  }else if(process.argv.includes('--reading')){
+    await checkReadingLayout(page)
+    assert.deepEqual(errors,[])
+  }else if(semantic){
+    page.setDefaultTimeout(30000)
+    await checkSemanticStart(page)
+    assert.deepEqual(errors,[])
+  }else if(process.argv.includes('--task-summary')){
     page.setDefaultTimeout(30000)
     const shot=async(name,locator)=>{
       if(!process.env.FUGUE_JOURNEY_DIR)return
@@ -1027,8 +1193,8 @@ try {
     const gap=await tools.evaluate(row=>{
       const clone=row.cloneNode(true)
       row.after(clone)
-      for(const el of clone.querySelectorAll('.ctxMeterBtn,.flowUndo,.flowSteer,.flowSend'))el.hidden=true
-      const stop=clone.querySelector('.flowStop')
+      for(const el of clone.querySelectorAll('.ctxMeterBtn'))el.hidden=true
+      const stop=clone.querySelector('.flowSend')
       stop.hidden=false
       const result=clone.getBoundingClientRect().right-stop.getBoundingClientRect().right
       clone.remove()
@@ -1036,11 +1202,40 @@ try {
     })
     assert.ok(Math.abs(gap)<3,'停止按钮右侧空隙 '+gap)
     console.log('Planner auto launch passed',trace.elapsed)
-  } else if(process.argv.includes('--launch') || process.argv.includes('--failed-inbox')){
+  } else if(process.argv.includes('--failed-inbox')){
+    await page.locator('#projectList .sideProjectAddBtn').first().click()
+    await page.click('#chooseModel')
+    await page.locator('#dispatchOptions .modelPickBtn').filter({hasText:/test.model|测试模型/i}).first().click()
+    await page.keyboard.press('Escape')
+    await page.fill('#quick','首次运行报错')
+    const request=page.waitForRequest(req=>req.url().endsWith('/workflow')&&req.postDataJSON()?.op==='submit-goal')
+    await page.click('#inbox .send')
+    assert.equal((await request).postDataJSON().smart,false)
+    const reason=page.locator('#panel .flowAlert, #panel .recoveryCard').filter({hasText:'模拟 CLI 暂时不可用'})
+    await reason.first().waitFor()
+    assert.equal(await reason.count(),1)
+    const active=page.locator('#taskTabList .workFocusBar.active')
+    const id=await active.getAttribute('data-run-id')
+    const row=page.locator('#projectList .recentTask[data-run="'+id+'"]')
+    await page.click('#projectMainTab')
+    await row.waitFor()
+    await page.locator('#projectList .sideProject .projectMore').first().click()
+    await page.locator('#projectMenu:not([hidden])').getByRole('button',{name:/已归档任务/}).click()
+    await page.locator('dialog[open] .archivedSearchInput').fill('首次运行报错')
+    assert.equal(await page.locator('dialog[open] .archivedModalItem').count(),0)
+    await page.locator('dialog .modalActions button',{hasText:'关闭'}).click()
+    await row.click()
+    await reason.waitFor()
+    await page.locator('#panel').getByRole('button',{name:'重试',exact:true}).click()
+    await page.getByRole('button',{name:'确认合并',exact:true}).waitFor()
+    assert.equal(await active.getAttribute('data-run-id'),id)
+    assert.equal(await reason.count(),0)
+    assert.deepEqual(errors,[])
+    console.log('Single-step failure stayed visible once, retry recovered the same task')
+  } else if(process.argv.includes('--launch')){
     const shoot=async(name)=>{if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,name+'.png')})}
     await page.click('#chooseModel')
-    await page.click('[data-strategy=quality]')
-    await page.locator('[data-strategy=quality][aria-pressed=true]').waitFor()
+    assert.equal(await page.locator('[data-strategy],.planStrategies').count(),0)
     page.on('dialog',d=>d.accept())
     await page.click('.launchAuto')
     await page.locator('.launchAuto[aria-checked=true]').waitFor()
@@ -1088,7 +1283,8 @@ try {
     await page.locator('#chooseModel').filter({hasText:/test.model|测试模型/i}).waitFor()
     await page.click('#chooseModel')
     await page.click('#followupModelMenu [data-launch=plan]')
-    await page.locator('#dispatchOptions:popover-open [data-strategy=quality][aria-pressed=true]').waitFor()
+    await page.locator('#dispatchOptions:popover-open').waitFor()
+    assert.equal(await page.locator('[data-strategy],.planStrategies').count(),0)
     await page.locator('#dispatchOptions .modelPickBtn').first().click()
     const plannerSlider=page.locator('#dispatchOptions .effortDot[aria-checked=true]')
     await plannerSlider.press('End')
@@ -1101,45 +1297,33 @@ try {
     await page.keyboard.press('Escape')
     const plans=[]
     page.on('request',r=>{if(r.url().endsWith('/workflow'))plans.push(r.postDataJSON())})
-    const fail = process.argv.includes('--failed-inbox')
-    await page.fill('#quick',fail ? '首次运行报错' : '全面优化布局并重构首页，补充回归测试')
+    await page.fill('#quick','全面优化布局并重构首页，补充回归测试')
     assert.match(await page.locator('#inbox .send').getAttribute('title'),/^手动编排/)
     await page.click('#inbox .send')
     await page.locator('.taskTab.active').waitFor()
-    if (fail) {
-      await page.locator('#panel .flowAlert').first().waitFor({timeout:10000})
-      await page.click('#consoleTab')
-      await page.locator('#outline .row[data-status=failed]').first().waitFor({timeout:4000})
-      await page.locator('.taskFilterPill').filter({hasText:'已归档'}).first().click({timeout:3000})
-      assert.equal(await page.locator('#outline .row[data-status=failed]:visible').count(),0)
-      await page.locator('.taskFilterPill.active').filter({hasText:'已归档'}).first().click({timeout:3000})
-      await page.locator('#outline .row[data-status=failed]').first().waitFor({timeout:4000})
-    }
-    if (!fail) {
-      await page.locator('.changeReviewBtn').first().waitFor({timeout:12000})
-      await page.locator('.changeReviewBtn').first().click()
-      await page.locator('#sideReviewPane .reviewDiffFileHead').first().waitFor()
-      assert.ok(await page.locator('#sideReviewPane .drawerHistory').isHidden())
-      await page.click('#close')
-      await page.click('#consoleTab')
-      const card=page.locator('.goalCardRow[data-kind=task]').first()
-      await card.waitFor({timeout:4000})
-      assert.equal(await card.locator('.goalCardMeta').count(),1)
-      await card.locator('.goalCaption').click()
-      await page.locator('.taskTab.active').waitFor()
-      await page.locator('.deliverySlot [aria-label="确认合并"]').first().click({timeout:5000})
-      await page.locator('.runState.merged').first().waitFor({timeout:8000})
-      await page.click('#consoleTab')
-      await card.locator('.goalDelivered').waitFor({timeout:4000})
-      assert.equal(await page.locator('#inboxCompleted').count(),0)
-      await card.hover()
-      if(process.env.FUGUE_JOURNEY_DIR)await card.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'direct-card.png')})
-      await card.locator('.goalRefBtn[title^="归档"]').click({timeout:4000})
-      await page.locator('.archiveView .taskSelect').click({timeout:4000})
-      await card.locator('.archivePick').check()
-      await page.locator('.taskControls [aria-label="恢复"]').click()
-      await card.locator('.goalRefBtn[title^="归档"]').waitFor({timeout:4000})
-    }
+    await page.locator('.changeReviewBtn').first().waitFor({timeout:12000})
+    await page.locator('.changeReviewBtn').first().click()
+    await page.locator('#sideReviewPane .reviewDiffFileHead').first().waitFor()
+    assert.ok(await page.locator('#sideReviewPane .drawerHistory').isHidden())
+    await page.click('#close')
+    await page.click('#consoleTab')
+    const card=page.locator('.goalCardRow[data-kind=task]').first()
+    await card.waitFor({timeout:4000})
+    assert.equal(await card.locator('.goalCardMeta').count(),1)
+    await card.locator('.goalCaption').click()
+    await page.locator('.taskTab.active').waitFor()
+    await page.locator('.deliverySlot [aria-label="确认合并"]').first().click({timeout:5000})
+    await page.locator('.runState.merged').first().waitFor({timeout:8000})
+    await page.click('#consoleTab')
+    await card.locator('.goalDelivered').waitFor({timeout:4000})
+    assert.equal(await page.locator('#inboxCompleted').count(),0)
+    await card.hover()
+    if(process.env.FUGUE_JOURNEY_DIR)await card.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'direct-card.png')})
+    await card.locator('.goalRefBtn[title^="归档"]').click({timeout:4000})
+    await page.locator('.archiveView .taskSelect').click({timeout:4000})
+    await card.locator('.archivePick').check()
+    await page.locator('.taskControls [aria-label="恢复"]').click()
+    await card.locator('.goalRefBtn[title^="归档"]').waitFor({timeout:4000})
     assert.deepEqual(plans,[])
     assert.deepEqual(errors,[])
     console.log('Launch routes passed')
@@ -1277,7 +1461,17 @@ try {
     console.log('Draft interactions and history pagination passed')
   } else if (process.argv.includes('--quota')) {
     await page.click('#chooseModel')
-    await page.locator('.modelAccount:visible').first().waitFor()
+    const account=page.locator('.modelAccount:visible').first()
+    await account.waitFor()
+    assert.ok((await page.locator('#dispatchOptions').boundingBox()).width<=329)
+    await account.click()
+    const options=page.locator('.accountChoices:popover-open')
+    await options.waitFor()
+    assert.ok(Math.abs((await options.boundingBox()).width-(await account.boundingBox()).width)<2)
+    await options.locator('.accountName').first().evaluate(n=>n.textContent='very.long.account.alias+long@example.invalid')
+    assert.ok(await options.evaluate(n=>n.scrollWidth<=n.clientWidth+1))
+    if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'narrow-picker.png')})
+    await page.keyboard.press('Escape')
     assert.equal(await page.locator('.providerButton[data-agent^="codex"]:visible').count(),1)
     await page.keyboard.press('Escape')
     const ring = page.locator('#quotaRingBtn')
@@ -1287,10 +1481,19 @@ try {
     const slow = Promise.withResolvers()
     let firstRead = true
     await page.route('**/usage', async route => {
-      const {refresh, background} = route.request().postDataJSON()
+      const {refresh, background,readingsOnly} = route.request().postDataJSON()
       if (refresh && !background) manual.add(refresh)
       const response = await route.fetch()
       const data = await response.json()
+      const renamed=data.resources.find(r=>r.agent==='codex-test-4')
+      if(renamed){
+        renamed.nickname=readingsOnly?'测试账号4':''
+        renamed.email='current@example.invalid'
+      }
+      for(const r of data.resources.filter(r=>r.protocol==='codex'&&r.windows?.length)){
+        r.plan='Plus'
+        r.windows=[r.windows[0],{...r.windows[0],window:'weekly',remaining:92,reset:Date.now()+5*86400000}]
+      }
       if (!refresh && firstRead) {
         for (const r of data.resources.filter(r => ['codex','codex-test-4'].includes(r.agent))) {
           r.autoRefresh = true
@@ -1321,6 +1524,9 @@ try {
     await ring.click()
     await last.locator('strong').first().waitFor()
     assert.match(await last.getAttribute('class'), /current/)
+    assert.match(await ring.getAttribute('title'),/^测试账号4/)
+    assert.doesNotMatch(await ring.getAttribute('title'),/Codex · Codex/)
+    assert.equal(await page.evaluate(async()=> (await import('/agents.js')).agentSummary('codex-test-4','test-model')),'测试账号4 · Test-Model')
     assert.equal(await last.locator('.qrSwitch').count(), 0)
     await ring.click()
     const input = page.locator('#quick')
@@ -1342,16 +1548,20 @@ try {
       await page.waitForFunction(expected=>[...document.querySelectorAll('.projectPool label')].find(n=>n.textContent.includes('测试账号2')).querySelector('input').checked===expected && !document.querySelector('.projectPool>div').inert,expected)
       assert.equal(JSON.parse(fs.readFileSync(path.join(home,'scheduling.json')))[root].pool.includes('codex-test-2'),expected)
     }
-    await page.click('#consoleTab')
+    await page.click('.workFocusBack')
+    assert.equal(await input.inputValue(),'@codex-test-4:test-model 保留草稿')
     await page.click('#usageEntry')
     await page.locator('#usagePage .addAccount').waitFor()
     await page.locator('#usagePage').getByText('Claude Code',{exact:true}).first().waitFor()
+    const summary=page.locator('#usagePage .cliSummarySub').filter({hasText:'current@example.invalid'})
+    await summary.first().waitFor({timeout:4500})
+    assert.equal((await summary.first().innerText()).split('current@example.invalid').length,2)
     if(process.env.FUGUE_JOURNEY_DIR) await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'accounts-many.png')})
     await page.keyboard.press('Escape')
     await ring.click()
     assert(await panel.locator('.qrSwitch').count()>0)
     await panel.locator('.qrCliTab').filter({hasText:'Antigravity'}).click()
-    const agy = panel.locator('.qrCard').filter({hasText:'Antigravity'})
+    const agy = panel.locator('.qrCard').filter({hasText:'agy@example.invalid'})
     await agy.getByText('Pro',{exact:true}).waitFor()
     assert.equal(await agy.locator('.qrSwitch').getAttribute('data-account'),'antigravity')
     assert.equal(await input.inputValue(),'@codex-test-4:test-model 保留草稿')
@@ -1360,6 +1570,10 @@ try {
       await agy.scrollIntoViewIfNeeded()
       await panel.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'quota-plans.png')})
     }
+    await page.keyboard.press('Escape')
+    await page.click('#chooseModel')
+    await page.locator('#dispatchOptions .providerButton[data-agent=antigravity]').click()
+    await page.locator('#dispatchOptions .singleAccountInfo .accountName').filter({hasText:'agy@example.invalid'}).waitFor({timeout:4500})
     assert.deepEqual(errors, [])
     const disk=JSON.parse(fs.readFileSync(path.join(home,'quota-cache.json')))
     assert(Object.values(disk).some(v=>v.windows.some(w=>w.remaining===83)))
@@ -1801,6 +2015,11 @@ try {
     assert.ok(await title.evaluate(e => e.scrollWidth <= e.clientWidth && e.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(e).lineHeight))))
     for (const id of ['pi', 'opencode']) {
       await menu.locator('[data-agent='+id+']').click()
+      await menu.locator('.modelRow').filter({hasText:id+'-model'}).first().waitFor()
+      assert.ok(await menu.locator('.modelRefresh:enabled').count())
+    }
+    for (const id of ['codebuddy','deepseek']) {
+      await menu.locator('[data-agent='+id+']').click()
       assert.equal(await menu.locator('.modelList').innerText(), '仅支持执行，暂不支持只读规划。')
       assert.equal(await menu.locator('.modelRow,.modelRefresh:enabled').count(), 0)
     }
@@ -1811,9 +2030,21 @@ try {
     const card=id=>page.locator('.accCard[data-agent="'+id+'"]')
     const popup=page.locator('.uiPopup:popover-open')
     const options=async row=>{
-      await row.locator('.uiMenu>button').click()
       const sub=popup.getByText('账号设置',{exact:true})
-      if(await sub.isVisible())await sub.click()
+      const settings=popup.getByText(/^(移除账号|修改昵称|添加账号备注|修改账号备注)$/).first()
+      // An account refresh can replace the trigger between opening the menu
+      // and expanding it. Reopen just the menu, never repeat the account action.
+      for(let attempt=0;attempt<3;attempt++){
+        if(await settings.isVisible())return
+        if(await popup.count())await page.keyboard.press('Escape')
+        await row.locator('.uiMenu>button').click()
+        try{
+          await sub.or(settings).first().waitFor({timeout:1800})
+          if(await sub.isVisible())await sub.click({timeout:1800})
+          await settings.waitFor({timeout:1800})
+          return
+        }catch(e){if(attempt===2)throw e}
+      }
     }
     const config=()=>JSON.parse(fs.readFileSync(path.join(home,'agents.json'),'utf8'))
     const prefs=()=>({...projectPrefs(),...globalSettings()})
@@ -1869,7 +2100,23 @@ try {
     console.log('Catalog, branding, skills and planner restrictions passed')
     await page.click('.addAccount')
     await page.waitForSelector('.addProfileForm')
-    assert.equal(await page.locator('.profileBrandCard').count(),10)
+    assert.equal(await page.locator('.profileBrandCard').count(),12)
+    const chooseProfile=title=>page.locator('.profileBrandCard').filter({hasText:title}).click()
+    for(const name of ['GitHub Copilot','Kiro']){
+      await chooseProfile(name)
+      assert.equal(await page.locator('.profileAdvDetails').isVisible(),false)
+      assert.match(await page.locator('.addProfileForm button.primary').innerText(),/已登录的本机 CLI/)
+    }
+    for(const [name,backend] of [['Claude Code','Claude Agent SDK'],['OpenCode','OpenCode Server'],['Grok Build','Cursor SDK']]){
+      await chooseProfile(name)
+      await page.click('.profileAdvDetails summary')
+      const option=page.locator('.profileAdvDetails label').filter({hasText:backend}).locator('input')
+      assert.equal(await option.isChecked(),false)
+      await option.check()
+      assert.ok(await page.locator('.profileDirInput').isVisible())
+      if(name==='Grok Build')assert.match(await page.locator('.profileHint').innerText(),/CURSOR_API_KEY/)
+    }
+    await chooseProfile('Codex')
     assert.equal(await page.inputValue('.profileNameInput'),'Codex 2')
     if(process.env.FUGUE_JOURNEY_DIR)await page.locator('dialog[open]').screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'profile.png')})
     await page.click('.profileAdvDetails summary')
@@ -1890,19 +2137,21 @@ try {
     await openProjectPrefs(page)
     const routing=page.locator('.projectPool')
     if(!await routing.evaluate(el=>el.open))await routing.locator('summary').click()
-    const member=routing.locator('label').filter({hasText:'Codex 2'}).locator('input')
+    const member=routing.locator('label').filter({hasText:/Codex 2|second@example\.invalid/}).locator('input')
+    await member.waitFor()
     const savedMember=page.waitForResponse(r=>r.url().endsWith('/routing-member'))
     await member.check()
     await savedMember
     assert(prefs().pool.includes(added))
     assert.equal(prefs().relay[added],true)
-    await page.click('#consoleTab')
+    await page.click('.workFocusBack')
     await page.click('#usageEntry')
     await page.locator('.cliSummaryCard').filter({hasText:'Codex'}).click()
     await options(extraAccount)
     const policy=page.waitForResponse(r=>r.url().endsWith('/account-policy'))
     await popup.getByText('设为默认账号',{exact:true}).click()
     assert((await policy).ok())
+    await extraAccount.locator('.accPill').filter({hasText:/^默认$/}).waitFor()
     await options(extraAccount)
     await popup.getByText('取消默认账号',{exact:true}).waitFor()
     await popup.getByText(/修改昵称|添加账号备注/).click()
@@ -1932,7 +2181,7 @@ try {
       if(id==='pi')fs.writeFileSync(path.join(dir,'auth.json'),JSON.stringify({mock:{type:'api_key',key:'test'}}))
       await page.click('.addAccount')
       const name={pi:'Pi',opencode:'OpenCode',codebuddy:'CodeBuddy',cursoragent:'Grok Build',deepseek:'DSH'}[id]
-      await page.locator('.profileBrandCard').filter({hasText:name}).click()
+      await page.locator('.profileBrandCard').filter({hasText:id==='pi'?/^Pi$/:name}).click()
       if(['codebuddy','cursoragent','deepseek'].includes(id)){
         fs.writeFileSync(path.join(dir,'.env'),({codebuddy:'CODEBUDDY',cursoragent:'CURSOR',deepseek:'DEEPSEEK'}[id])+'_API_KEY=fixture-only')
         if(id==='codebuddy')await page.click('.profileRegion button:last-child')
@@ -1940,7 +2189,7 @@ try {
         else{
           assert.equal(await page.locator('.profileDirInput').isVisible(),false)
           await page.click('.profileAdvDetails summary')
-          await page.check('.profileAdvDetails input[type=checkbox]')
+          await page.locator('.profileAdvDetails label').filter({hasText:'使用 API Key'}).locator('input').check()
         }
       }else await page.click('.profileAdvDetails summary')
       await page.fill('.profileDirInput',dir)
@@ -1982,12 +2231,39 @@ try {
     console.log('Isolated credentials and cancelled login passed')
     await page.unroute('**/usage')
     await page.click('.usageBack')
-    for(const id of ['opencode','pi','codebuddy','deepseek','zcode','qoder','qodercn','trae','cursoragent']){
-      await page.fill('#quick','直接运行：@'+id+' 调整界面标题 '+id)
-      await page.click('#inbox .send')
-      await page.locator('#taskStage').getByText('ok-'+id,{exact:true}).filter({visible:true}).first().waitFor()
-      await page.locator('#taskStage .runState.completed').waitFor()
-      await page.click('#consoleTab')
+    for(const id of ['qodercn','trae','cursoragent','opencode','pi','codebuddy','deepseek','zcode','qoder']){
+      console.log('Checking task',id)
+      await page.fill('#quick','@'+id+' 调整界面标题 '+id)
+      const post=(key,trigger)=>Promise.all([
+        page.waitForResponse(r=>r.url().endsWith('/discussion')&&r.request().postDataJSON()?.[key],{timeout:30000}),
+        trigger()
+      ]).then(async ([res])=>{
+        const body=await res.json()
+        assert.ok(res.ok(),body.error)
+        return body
+      })
+      const draft=await post('prepare',()=>page.click('#inbox .send'))
+      assert.equal(draft.thread.plan.steps[0].assignment,'@'+id)
+      const confirm=page.locator('#discussion [data-current-plan] .fgPlanActions .fgPrimaryCta:enabled')
+      await confirm.waitFor({timeout:12000}).catch(async err=>{
+        console.error({busy:await page.locator('#inbox .send').isDisabled(),blocked:draft.thread.plan.blocked,errors,body:(await page.innerText('body')).slice(-700),card:await page.locator('.fgPlanActions').count()})
+        throw err
+      })
+      const launched=await post('confirming',()=>confirm.click())
+      assert.ok(launched.link?.run,launched.error)
+      await page.locator('#discussion .conversationTask[data-run="'+launched.link.run+'"]').last().click()
+      await page.locator('#taskStage').getByText('ok-'+id,{exact:true}).filter({visible:true}).first().waitFor({timeout:18000}).catch(async e=>{console.error((await page.innerText('#taskStage')).slice(-550));throw e})
+      const focus=page.locator('#taskTabList .workFocusBar.taskFocus.active')
+      await focus.waitFor()
+      const task=await focus.getAttribute('data-run-id')
+      const record=()=>JSON.parse(fs.readFileSync(path.join(root,'.agent-runs','runs',task,'run.json'),'utf8'))
+      await page.locator('#taskTabList .taskFocus.active:not([data-state=running])').waitFor()
+      const result=record()
+      console.log(id,result.status,result.steps.map(s=>s.agent))
+      assert(['completed','review_ready','merged'].includes(result.status))
+      assert.equal(result.steps[0].agent,id)
+      assert(result.snapshots.some(turn=>turn.reply==='ok-'+id))
+      await page.click('#projectMainTab')
     }
     await page.click('#usageEntry')
     await page.click('[data-tab=stats]')
@@ -2165,7 +2441,7 @@ try {
       console.log(mode,report.trim())
       const expected=mode==='light'?'ffce7654':'ffe69a75'
       for(const kind of [0,1])assert(report.split(/\r?\n/).some(line=>line.startsWith('window '+kind+' ')&&line.endsWith(expected)),report)
-      assert(report.split(/\r?\n/).some(line=>line.startsWith('taskbar ')&&line.endsWith('fugue-'+mode+'.ico,0')),report)
+      assert(report.split(/\r?\n/).some(line=>line.startsWith('taskbar ')&&line.endsWith(mode==='light'?'fugue.ico,0':'fugue-dark.ico,0')),report)
       assert.match(await page.locator('#appFavicon').getAttribute('href'),new RegExp('fugue-'+mode))
     }
     await shot('settings-general')
@@ -2174,7 +2450,9 @@ try {
     await page.waitForTimeout(220)
     assert(await page.locator('#settingsBack').evaluate(button=>{
       const tab=document.querySelector('#preferences .prefsTab[aria-current=page]')
-      return ['height','width','borderRadius','backgroundColor','boxShadow','fontWeight','color'].every(key=>getComputedStyle(button)[key]===getComputedStyle(tab)[key])
+      const active=getComputedStyle(tab),hover=getComputedStyle(button)
+      return ['height','width','borderRadius','boxShadow','color'].every(key=>hover[key]===active[key])&&
+        hover.backgroundColor!==active.backgroundColor&&Number(active.fontWeight)>Number(hover.fontWeight)
     }))
     await page.locator('[data-theme-choice=dark]').click()
     await page.waitForSelector('html[data-theme=dark]')
@@ -2204,15 +2482,13 @@ try {
     await shot('dark-keys')
     await toggle('enter')
     await page.click('#preferences [data-tab=routing]')
-    await page.locator('.prefsFold:has(.routingPrefs) > summary').click()
-    await page.locator('.routingPrefs > summary').click()
-    const changeRouting=async (field,value)=>{
-      const saved=page.waitForResponse(r=>r.url().endsWith('/dispatch-preferences'))
-      await page.selectOption('#routing-'+field,value)
-      assert((await saved).ok())
-      await page.waitForFunction(()=>!document.querySelector('.routingPrefs').inert)
-    }
-    await changeRouting('quality','2')
+    assert.equal(await page.locator('.routingPrefs,#routing-quality,#routing-speed,#settingsStrategy').count(),0)
+    assert.equal(await page.locator('#settingsPolicy option[value=complex]').count(),0)
+    await page.locator('#prefs-routing .prefsFold:has(#settingsMaxSubtasks) > summary').click()
+    const limitSaved=page.waitForResponse(r=>r.url().endsWith('/planning-policy')&&r.request().postDataJSON()?.maxSubtasks===2)
+    await page.selectOption('#settingsMaxSubtasks','2')
+    assert((await limitSaved).ok())
+    await page.locator('#settingsMaxSubtasks:enabled').waitFor()
     await page.locator('#routingLearning > summary').click()
     await Promise.all([
       page.waitForResponse(r=>r.url().endsWith('/dispatch-preferences')&&r.ok()),
@@ -2220,17 +2496,17 @@ try {
     ])
     await page.locator('#learn-history[aria-checked=false]').waitFor()
     const configured=JSON.parse(fs.readFileSync(path.join(home,'dispatch-preferences.json'),'utf8'))
-    assert.equal(configured.quality,2)
+    assert(!('quality' in configured||'mode' in configured))
     assert.equal(configured.history,false)
-    if(process.env.FUGUE_JOURNEY_DIR)await page.locator('.routingPrefs').screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'preferences.png')})
-    await page.locator('.routingPrefs > summary').click()
-    for (const expensive of ['never','complex']) {
+    if(process.env.FUGUE_JOURNEY_DIR)await page.locator('#routingLearning').screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'preferences.png')})
+    for (const expensive of ['never','manual','allow']) {
       const saved = page.waitForResponse(r=>r.url().endsWith('/planning-policy') && r.request().postDataJSON()?.expensive===expensive)
       await page.selectOption('#settingsPolicy',expensive)
       assert((await saved).ok())
       assert.equal(JSON.parse(fs.readFileSync(path.join(home,'scheduling.json'),'utf8'))[root].expensive, expensive)
     }
     await openProjectPrefs(page)
+    await page.locator('#prefs-project [data-section=advanced] > summary').click()
     for(const mode of ['local','project']){
       const saved=page.waitForResponse(r=>r.url().endsWith('/plan-storage'))
       await page.selectOption('#planStorage',mode)
@@ -2238,17 +2514,10 @@ try {
       assert.equal(fs.existsSync(path.join(root,'.agent-runs','local-plan.md')),mode==='local')
     }
     await shot('dark-project')
-    assert(await page.evaluate(()=>{
-      const button=document.querySelector('#projectAgent')
-      const select=document.querySelector('#agentPermission')
-      const label=button.querySelector('span')
-      const old=label.textContent
-      label.textContent='long-model-'.repeat(18)
-      const a=button.getBoundingClientRect(),b=select.getBoundingClientRect()
-      const fits=Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1&&label.scrollWidth>label.clientWidth&&button.scrollWidth<=button.clientWidth+1
-      label.textContent=old
-      return fits
-    }))
+    assert.equal(await page.locator('#projectAgent,#projectStrategy').count(),0)
+    for(const selector of ['#accountInheritance','#agentPermission']){
+      assert(await page.locator(selector).evaluate(s=>s.clientWidth>0&&s.getBoundingClientRect().right<=innerWidth))
+    }
     await page.selectOption('#agentPermission','auto')
     await page.waitForSelector('#agentPermission[data-mode=auto]:enabled')
     await page.reload()
@@ -2256,28 +2525,36 @@ try {
 
     await openProjectPrefs(page)
     assert.equal(await page.inputValue('#agentPermission'),'auto')
-    await page.click('#consoleTab')
+    await page.click('.workFocusBack')
+    const beginTask=async()=>{
+      await page.keyboard.press('Control+t')
+      await page.locator('#draftTaskStage:visible').waitFor()
+      await page.fill('#quick','Check project access')
+    }
+    await beginTask()
     await page.click('#permissionTrigger')
     await page.click('#permissionMenu [data-mode="full"]')
     await page.waitForSelector('#settingsToggle[data-pending-access]')
-    await page.click('#taskListToggle')
-    await page.getByRole('button',{name:/完整任务管理|Full task management/}).click()
     const canceled=page.waitForEvent('dialog').then(async d=>{
       assert.match(d.message(),/full access for this run/)
       await d.dismiss()
     })
-    await page.click('#runPlan')
+    await page.click('#inbox .send')
     await canceled
+    await page.waitForSelector('#settingsToggle:not([data-pending-access])')
+    await page.reload()
+    await page.waitForSelector('#quick')
     await page.waitForSelector('#settingsToggle:not([data-pending-access])')
     await openProjectPrefs(page)
     assert.equal(await page.inputValue('#agentPermission'),'auto')
     await page.selectOption('#agentPermission','default')
     await page.waitForSelector('#agentPermission[data-mode=default]:enabled')
-    await page.click('#projectAgent')
-    await page.waitForSelector('#agentMention')
+    await page.click('.workFocusBack')
+    await page.click('#chooseModel')
+    await page.locator('#dispatchOptions .modelPickBtn').first().waitFor()
     await shot('dark-models')
-    await page.locator('#agentMention .switchProvider').click()
-    await page.locator('#agentMention .switchProvider').click()
+    await page.keyboard.press('Escape')
+    await page.click('#usageEntry')
     await page.waitForSelector('#usagePage .addAccount')
     assert(await page.locator('#preferences').isHidden())
     assert.equal(await page.locator('#preferences .addAccount').count(),0)
@@ -2298,21 +2575,24 @@ try {
     await page.setViewportSize({width:1190,height:850})
 
     await openProjectPrefs(page)
-    await page.click('#consoleTab')
+    await page.click('.workFocusBack')
+    await beginTask()
     await page.click('#permissionTrigger')
     await shot('settings-full')
     await page.click('#permissionMenu [data-mode="full"]')
     // Intercept before the server. No real elevated run is ever launched.
-    await page.route('**/auto',route=>route.fulfill({json:{error:'模拟任务'}}))
+    await page.route('**/workflow',route=>route.fulfill({json:{error:'模拟任务'}}))
     page.once('dialog',d=>d.accept())
-    const grant=page.waitForRequest(r=>r.url().endsWith('/auto'))
-    await page.click('#taskListToggle')
-    await page.getByRole('button',{name:/完整任务管理|Full task management/}).click()
-    await page.click('#runPlan')
+    const grant=page.waitForRequest(r=>r.url().endsWith('/workflow')&&r.postDataJSON()?.op==='submit-goal')
+    await page.click('#inbox .send')
     assert.equal((await grant).postDataJSON().fullAccess,true)
+    await page.unrouteAll({behavior:'wait'})
+    await page.waitForSelector('#settingsToggle:not([data-pending-access])')
+    await page.reload()
+    await page.waitForSelector('#quick')
     await page.waitForSelector('#settingsToggle:not([data-pending-access])')
     await openProjectPrefs(page)
-    await page.click('#consoleTab')
+    await page.click('.workFocusBack')
     await page.click('#permissionTrigger')
     await page.click('#permissionMenu [data-mode="full"]')
     const folder=path.join(temp,'权限隔离测试')
@@ -2321,7 +2601,8 @@ try {
     await page.click('#projectActions')
     await page.click('#openProject')
     await page.click('.projectCreator .primary')
-    await page.locator('#projectName').filter({hasText:'权限隔离测试'}).waitFor()
+    await page.locator('#projectName').filter({hasText:'权限隔离测试'}).waitFor({state:'attached'})
+    await page.locator('#projectList').getByText('权限隔离测试',{exact:true}).first().waitFor()
 
     await openProjectPrefs(page)
     assert.equal(await page.inputValue('#agentPermission'),'inherit')
@@ -2393,7 +2674,7 @@ try {
     await field.fill('只读分析并规划实现步骤')
     assert.match(await send.getAttribute('title'),/发送消息/)
     await field.fill('README.md 的标题需要修改吗？')
-    assert.equal(await page.locator('#intentHint').innerText(),'')
+    assert.equal(await page.locator('#intentHint, #directNotice').count(),0)
     await field.fill('先做 P2')
     const chip=page.locator('#taskRefStrip .taskRefChip')
     await chip.waitFor()
@@ -2454,8 +2735,15 @@ try {
     await shoot('unified')
 
     await openProjectPrefs(page)
+    assert.equal(await page.locator('#projectPlanner,#projectStrategy').count(),0)
+    await page.locator('#projectSettings .memRing[role=meter]').waitFor()
+    assert.equal(await page.locator('#projectSettings progress.l1Meter').count(),0)
     await shoot('project-settings')
-    await page.locator('#openProjectMainAgent').click()
+    await page.evaluate(()=>document.documentElement.dataset.theme='dark')
+    await shoot('project-settings-dark')
+    await page.evaluate(()=>document.documentElement.dataset.theme='light')
+    await page.locator('.workFocusBack').click()
+    await page.locator('#projectMainTab[aria-selected="true"]').waitFor()
     assert(await page.locator('#routineOverviewBtn').isHidden())
     await page.locator('#quick').fill('每天早上九点检查项目进度')
     await page.locator('#inbox .send').click()
@@ -2463,26 +2751,28 @@ try {
     await page.fill('#quick','确认创建')
     await page.click('#inbox .send')
     await page.locator('#discussion .conversationTask[title="管理定时任务"]').last().click()
-    const scheduleFilter = page.locator('#taskFilterBar .taskFilterPill').filter({hasText:'定时任务'})
-    await page.locator('#routines .routineCard').first().waitFor({state:'attached'})
+    await page.locator('dialog[open]').waitFor()
+    await page.locator('dialog .modalActions button',{hasText:'关闭'}).click()
     await page.locator('#routineOverviewBtn').filter({hasText:'定时任务'}).waitFor()
     await page.locator('#routineOverviewBtn .ui-schedule').waitFor()
     await page.locator('#projectList .projectRoutineBadge .ui-schedule').first().waitFor({state:'attached'})
-    await page.locator('#routines .routineCardIcon.ui-schedule').first().waitFor({state:'attached'})
-    if(await scheduleFilter.isVisible()&&await scheduleFilter.getAttribute('aria-pressed')!=='true') await scheduleFilter.click()
-    await page.locator('#routines .routineCard').first().waitFor()
     if(process.env.FUGUE_JOURNEY_DIR)await page.locator('#sidebar').screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'routine-sidebar.png')})
-    await page.locator('#routines .routineCard button[title="立即运行一次"]').first().click()
-    await page.locator('#routines .routineCardMore').filter({hasText:'查看 1 份报告'}).waitFor()
-    assert.doesNotMatch(await page.locator('#routines .routineCardSnippet').first().innerText(),/ 0 项/)
-    await page.locator('#routines .routineCard').first().click()
+    await page.locator('#routineOverviewBtn').click()
+    await page.locator('dialog[open] .routineModalItem').first().waitFor()
+    // A separate fetch can see the report before the renderer has received it.
+    const reportReady=page.waitForResponse(async res=>res.url().endsWith('/state')&&res.ok()&&
+      (await res.json()).routines?.some(r=>r.count>=1&&!r.running&&r.history?.length),{timeout:15000})
+    await page.locator('dialog[open] .routineModalItem button[title="立即检查一次"]').first().click()
+    await reportReady
+    await page.locator('dialog[open] .routineModalItem .routineModalInfo').first().click()
     await page.locator('.routineReportModal .routineDateItem').first().waitFor()
     await page.locator('.routineReportModal .routineReportProse').first().waitFor()
     await shoot('routine')
     await page.locator('dialog .modalActions button',{hasText:'关闭'}).click()
+    await page.locator('#routineOverviewBtn').click()
+    await page.locator('dialog[open] .routineModalItem').first().waitFor()
     page.once('dialog',d=>d.accept())
-    await page.locator('#routines .routineCard button[title="移除巡检"]').first().click()
-    await page.locator('#routines .routineCard').waitFor({state:'hidden'})
+    await page.locator('dialog[open] .routineModalItem button[title="删除"]').first().click()
     await page.locator('#routineOverviewBtn').waitFor({state:'hidden'})
     const files=path.join(temp,'attachments')
     fs.mkdirSync(path.join(files,'examples'),{recursive:true})
@@ -2502,7 +2792,8 @@ try {
     assert.equal(await page.locator('#nodeField,.nodeField,#editPlan,#planText,#planDocument,#runPlan:visible').count(),0)
     await page.locator('#quick').fill('只执行前两项')
     await page.locator('#inbox .send').click()
-    await page.locator('#toast').filter({hasText:'没有对应的待处理任务'}).waitFor()
+    await page.locator('#discussion .discussionReply').last().filter({hasText:'没有对应的待处理任务'}).waitFor()
+    assert.equal(await page.locator('#discussion [data-current-plan]').count(),0)
     assert.equal(savedPlan(),original)
     await page.locator('#quick').focus()
     await page.locator('#quick').fill('全面优化首页，先给建议')
@@ -2538,8 +2829,15 @@ try {
       }
     })
     await gemini.click()
-    assert.match(await page.evaluate(()=>window.plannerGrant),/规划并执行本项目的智能任务/)
     await page.locator('#chooseModel').filter({hasText:'Gemini 测试模型'}).waitFor()
+    await page.keyboard.press('Escape')
+    const setDefaultBtn = page.locator('#composerSwitchNotice .modelSwitchAction').filter({hasText:'设为默认'})
+    await setDefaultBtn.waitFor()
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/planner-choice') && r.ok()),
+      setDefaultBtn.click(),
+    ])
+    assert.match(await page.evaluate(()=>window.plannerGrant),/规划并执行本项目的智能任务/)
     assert.equal(JSON.parse(fs.readFileSync(path.join(home,'scheduling.json'),'utf8'))[root].planner,'@antigravity:gemini-fixture')
     await page.click('#chooseModel')
     await page.click('#dispatchOptions [data-agent=claude]')
@@ -2554,10 +2852,18 @@ try {
     await page.locator('#dispatchOptions .modelPickBtn').filter({hasText:/test.model|测试模型/i}).first().click()
     await page.locator('#chooseModel').filter({hasText:/test.model|测试模型/i}).waitFor()
     await page.keyboard.press('Escape')
+    await setDefaultBtn.waitFor()
+    await page.evaluate(()=>{window.confirm=()=>true})
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/planner-choice') && r.ok()),
+      setDefaultBtn.click(),
+    ])
+    await page.locator('#composerSwitchNotice').waitFor({state:'hidden'}).catch(()=>{})
     const sendPlan=async text=>{
       if(text)await page.fill('#quick',text)
       await page.click('#inbox .send')
-      await page.waitForFunction(()=>!document.querySelector('#quick').readOnly&&!document.querySelector('#quick').value)
+      await page.locator('#inbox .send[aria-label="停止回复"]').waitFor({state:'hidden'})
+      assert.equal(await page.locator('#quick').inputValue(),'')
     }
     await sendPlan()
     const proposal=page.locator('#discussion .discussionReply').last()
@@ -2613,59 +2919,46 @@ try {
       assert.equal(JSON.parse(fs.readFileSync(path.join(home,'scheduling.json'),'utf8'))[root][key],value)
     }
     await page.locator('#settingsBack').click()
-    const pendingCard=page.locator('.goalCardRow').filter({hasText:'优化首页体验'}).first()
     await proposal.and(page.locator('[data-current-plan]')).waitFor()
-    assert.equal(await pendingCard.count(),0)
-    const manage=async()=>{
-      const more=page.locator('#projectList .sideProject .projectMore').first()
-      await more.click()
-      await page.locator('#projectMenu:not([hidden])').getByRole('button',{name:'任务清单（兼容视图）'}).click()
-    }
     await sendPlan('保存为待办')
-    await manage()
-    await pendingCard.waitFor()
-    assert.equal(await pendingCard.locator('.goalModelChip').count(),2)
-    await pendingCard.locator('.goalModelChip').first().click()
-    await page.locator('.cardModelDetails:popover-open').waitFor({timeout:3000})
-    assert.equal(await page.locator('.cardModelDetails strong').count(),2)
-    await page.keyboard.press('Escape')
-    await page.mouse.move(1,1)
-    await page.evaluate(()=>document.activeElement.blur())
-    await shoot('models-card')
-    if(process.env.FUGUE_JOURNEY_DIR)await pendingCard.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'pending-models.png')})
-    await page.setViewportSize({width:390,height:740})
-    assert.equal(await pendingCard.locator('.goalModelChip:visible').count(),1)
-    await pendingCard.locator('.cardModelMore:visible').first().click({timeout:3000})
-    await page.keyboard.press('Escape')
-    await page.setViewportSize({width:1190,height:850})
-    assert.equal(await page.locator('.goalCardRow').filter({hasText:'优化首页体验'}).count(),1)
-    assert.equal(await pendingCard.locator('.goalPending').innerText(),'待开始')
-    assert.equal(await page.locator('.resumeGoalBar').count(),0)
+    await page.locator('#discussion .conversationTask[title="打开待办"]').last().waitFor()
     await page.reload()
-    await manage()
-    await pendingCard.locator('.goalCaption').click()
+    await page.locator('#quick').waitFor()
+    if (await page.locator('#projectMainTab:visible').count()) await page.locator('#projectMainTab').click()
+    await page.locator('#discussion .conversationTask[title="打开待办"]').last().click()
     await proposal.and(page.locator('[data-current-plan]')).waitFor()
     assert.match(await proposal.innerText(),/检查首页现有布局/)
+    assert.match(await proposal.innerText(),/优化首页组件样式/)
     await page.setViewportSize({width:390,height:740})
     await shoot('goal-narrow')
     assert(await page.locator('#discussion .discussionFeed').evaluate(el=>el.scrollWidth <= el.clientWidth+1))
     await page.setViewportSize({width:1190,height:850})
     assert.equal(JSON.parse(fs.readFileSync(path.join(home,'scheduling.json'),'utf8'))[root].reserve,10)
+    fs.writeFileSync(script+'.hold','')
     await sendPlan('确认执行')
     await page.locator('.conversationTask[title=查看任务]').last().click()
     await page.locator('#taskTabList .workFocusBar.active').waitFor({timeout:25000})
     assert.equal(await page.locator('#taskTabList .workTabClose').count(),0)
-    await page.locator('#taskStage .stepRail').waitFor({timeout:25000}).catch(async e=>{
+    const progress=page.locator('#panel .stageStrip[data-state=active]')
+    await progress.locator('.stepRail').waitFor({timeout:25000}).catch(async e=>{
       await shoot('goal-failure')
       console.error(errors, (await page.innerText('body')).slice(-450))
       throw e
     })
     assert.equal(await page.locator('#inbox:visible').count(),0)
     assert.equal(await page.locator('#taskStage .stageLine:visible').count(),0)
-    assert.equal(await page.locator('#panel.activeBatch').count(),1)
+    await page.locator('#panel.activeBatch').waitFor()
     assert.equal(await page.locator('#runPlan:visible,#pausePlan:visible').count(),0)
     await page.locator('#panel .waitingThought:visible').first().waitFor({timeout:5000})
+    assert.equal(await page.locator('#panel .elapsed,#panel .runOutput > section:last-child .replyDuration').count(),0)
+    assert.equal(await page.locator('#panel > .meta').getByText('主 Agent',{exact:true}).count(),0)
+    assert.equal(await page.locator('#projectMainTab:visible').count(),1)
+    assert.match(await progress.locator('[data-step="0"]').innerText(),/优化首页体验/)
+    assert.equal(await progress.locator('.stepRail [role=tab]').count(),2)
+    assert.equal(await progress.locator('.stepRail [aria-selected=true]').count(),0)
+    await page.locator('#panel .stageTurnDivider[data-stage-index="0"]').waitFor()
     await shoot('active-panel')
+    fs.unlinkSync(script+'.hold')
     const offsets=await page.evaluate(()=>{
       const flow=document.querySelector('#taskStage .flowBody')
       return [document.documentElement.scrollHeight-innerHeight,flow.closest('.workArea').getBoundingClientRect().right-flow.getBoundingClientRect().right]
@@ -2677,8 +2970,14 @@ try {
     assert.equal(await page.locator('#panel .liveProcessHead,#panel .livePulseDot').count(),0)
     const summary = page.locator('#panel .processTimeline .toolList > summary').filter({hasText:/已编辑 1 个文件、运行(?: 2 条)?命令/}).first()
     await summary.waitFor({state:'attached',timeout:5000})
-    const earlier=summary.locator('xpath=ancestor::details[contains(@class,"earlierProcess") and not(@open)]/summary')
-    if(await earlier.count())await earlier.click()
+    const heading=summary.locator('xpath=ancestor::details[contains(@class,"replyProcess")]/summary')
+    assert.equal(await summary.isVisible(),false)
+    const stepRail=page.locator('#taskStage .stageStrip[data-state=finished] .stepRail')
+    await stepRail.waitFor()
+    const timeline=page.locator('#taskStage .runOutput .stageTurnDivider')
+    assert.deepEqual(await timeline.evaluateAll(items=>items.map(el=>el.dataset.stageIndex)),['0','1'])
+    assert.match(await timeline.last().innerText(),/复核/)
+    await heading.click()
     await summary.waitFor({timeout:5000})
     const centers=await summary.evaluate(row=>Array.from(row.children,child=>{
       const box=child.getBoundingClientRect()
@@ -2688,11 +2987,11 @@ try {
     assert.ok(Math.max(...centers)-Math.min(...centers)<0.5)
     await shoot('activity')
     assert.equal(await summary.locator('.ui-failed').count(),0)
-    await summary.click()
     await page.locator('#panel .toolBranch:visible').first().waitFor()
     await page.locator('#panel .toolBranch:visible .toolItem.failed summary .ui-failed').first().waitFor()
     await shoot('goal-tools')
-    await summary.click()
+    await heading.click()
+    assert.doesNotMatch(await page.locator('#panel .runOutput').first().innerText(),/本轮未返回文字回复/)
     await shoot('goal-result')
     await page.evaluate(async()=>{
       const {flowView}=await import('/flow.js')
@@ -2720,10 +3019,12 @@ try {
       host.id='messageFixture'
     })
     const sent=page.locator('#messageFixture .sentMessage')
+    await page.bringToFront()
     // The appended tall message can trigger a pending follow-to-bottom scroll.
     // Reacquire the real bubble on screen if it moves away from the pointer.
     for(let attempt=0;attempt<3;attempt++){
       await sent.evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}))
+      await page.mouse.move(0,0)
       await sent.locator('.userNote').hover()
       try {
         await page.waitForFunction(()=>{
@@ -2732,7 +3033,14 @@ try {
         },null,{timeout:3000})
         break
       }catch(error){
-        if(attempt===2||error.name!=='TimeoutError')throw error
+        if(attempt===2||error.name!=='TimeoutError'){
+          console.log('Message hover',await sent.evaluate(row=>({
+            focused:document.hasFocus(),hover:row.matches(':hover'),box:row.getBoundingClientRect().toJSON(),
+            pointer:[...document.querySelectorAll(':hover')].map(el=>el.className).slice(-5)
+          })))
+          await shoot('message-hover-failed')
+          throw error
+        }
       }
     }
     await sent.locator('time').hover()
@@ -2747,15 +3055,15 @@ try {
     assert.match(await page.locator('.usageMeterPill').innerText(),/ tok$/)
     assert.match(await page.locator('.usageMeterPill').getAttribute('title'),/缓存命中 \d+(?:\.\d+)?%/)
     await page.locator('.ctxMeterBtn').click()
-    await page.locator('.ctxPopMeta').filter({hasText:'本次缓存命中 99%'}).waitFor()
+    await page.locator('#contextPopover:popover-open .ctxPopMeta').filter({hasText:'缓存命中 99%'}).waitFor()
     assert.equal(await page.locator('.ctxCompactPrimary').evaluate(b=>getComputedStyle(b).fontWeight),'600')
     await page.keyboard.press('Escape')
     await page.locator('.usageMeterPill').click({timeout:5000})
     const metrics=page.locator('.metricsPane')
     await metrics.locator('.taskModel').first().waitFor({timeout:5000})
-    assert.match(await metrics.innerText(),/11,955/)
+    assert.match(await metrics.innerText(),/10,955/)
     assert.equal(await metrics.locator('.metricsModels .metricsSectionTitle').count(),0)
-    assert.equal(await metrics.locator('.taskModel').count(),3)
+    assert.equal(await metrics.locator('.taskModel').count(),2)
     assert.match(await metrics.locator('.taskModel').filter({hasText:'（规划）'}).innerText(),/9,955/)
     assert.doesNotMatch(await metrics.innerText(),/其中规划/)
     assert.equal(await metrics.locator('.metricsStepMeta').first().locator('span').count(),1)
@@ -2780,49 +3088,49 @@ try {
     await shoot('goal-result-dark')
     await page.evaluate(t=>{if(t)document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme},theme)
     assert.equal(await page.locator('#taskStage .batchReport').count(),0)
-    // Two work steps and the independent acceptance review must all finish.
-    assert.equal(await page.locator('#taskStage .stepPill .workTabDot[data-state=done]').count(),3)
+    // The lead's combined checklist and the independent review must both finish.
+    assert.equal(await page.locator('#taskStage .stepPill .workTabDot[data-state=done]').count(),2)
     assert.equal(await page.locator('#taskStage .stepPill .agentMark').count(),0)
-    const stepRail=page.locator('#taskStage .stepRail')
-    assert.ok((await stepRail.boundingBox()).height<=31)
-    await stepRail.locator('[data-step=all]').focus()
-    await page.keyboard.press('ArrowRight')
+    const railBox=await stepRail.boundingBox()
+    assert.ok(railBox.width<=31||railBox.height<=31)
+    await stepRail.locator('[data-step="0"]').click()
     await stepRail.locator('[data-step="0"][aria-selected=true]').waitFor()
-    await page.keyboard.press('Home')
-    await stepRail.locator('[data-step=all][aria-selected=true]').waitFor()
-    await manage()
-    await page.locator('.batchConfirm').waitFor()
-    assert.equal(await page.locator('.batchConfirm').count(),1)
-    const groupCard=page.locator('.goalCardRow:has(.batchConfirm)')
-    await groupCard.locator('.goalCardMeta').waitFor()
-    assert.equal(await page.locator('.stepDelivered').count(),0)
-    await groupCard.locator('.branchMarker[aria-expanded=false]').click()
-    await page.locator('.stepDelivered').first().waitFor()
-    if(process.env.FUGUE_JOURNEY_DIR){
-      const first=await groupCard.boundingBox(),end=await page.locator('.goalTaskRow').last().boundingBox()
-      await page.screenshot({clip:{x:first.x,y:first.y,width:first.width,height:end.y+end.height-first.y},path:path.join(process.env.FUGUE_JOURNEY_DIR,'goal-expanded.png')})
-    }
-    assert.equal(await page.locator('.stepDelivered').count(),3)
-    assert.equal(await page.locator('.stepDelivered .ui-passed').count(),3)
+    assert.equal(await timeline.count(),0)
+    assert.equal(await page.locator('#taskStage .runOutput .replyProcess').count(),0)
+    await page.locator('#taskStage .runOutput .processTimeline:visible').first().waitFor()
+    assert.ok(await page.locator('#taskStage .runOutput > section > .prose').last().isVisible())
+    await shoot('goal-step-detail')
+    await stepRail.locator('[data-step="0"]').click()
+    assert.equal(await stepRail.locator('[aria-selected=true]').count(),0)
+    assert.equal(await timeline.count(),2)
+    assert.equal(await stepRail.isVisible(),true)
     await page.locator('#projectList .recentTask[data-run]').first().click()
     await page.locator('.changeReviewBtn').waitFor()
-    const toggleChanges = page.locator('.deliverySlot .changeUndoBtn')
-    await toggleChanges.filter({hasText:'撤销'}).click()
+    const delivery = page.locator('.drawerExecution + .deliverySlot')
+    const undo = delivery.getByRole('button', {name:'撤销全部改动', exact:true})
+    await undo.click()
     assert.equal(await page.locator('dialog[open]').count(),0)
-    await toggleChanges.filter({hasText:'恢复'}).click({timeout:10000})
-    await toggleChanges.filter({hasText:'撤销'}).waitFor({timeout:10000})
-    assert.equal(await page.locator('.drawerExecution + .deliverySlot .changeReviewBtn').count(),1)
-    assert.equal(await page.locator('.drawerExecution + .deliverySlot .changeIndepReviewBtn').count(),1)
+    await delivery.getByRole('button', {name:'恢复改动', exact:true}).click({timeout:10000})
+    await undo.waitFor({timeout:10000})
+    assert.equal(await delivery.getByRole('button', {name:'审查', exact:true}).count(),1)
+    assert.equal(await delivery.locator('.changeMergeBtn').count(),1)
+    assert.equal(await delivery.locator('.changeIndepReviewBtn').count(),0)
     assert.equal(await page.locator('.drawerFollowup .quotaRingBtn svg').count(),1)
     assert.ok(await page.locator('.drawerFollowup .flowModel > svg').count()>=1)
+    // A single lead turn produces one change set. A real follow-up creates the second history entry.
+    await page.locator('#panel .followupInput:visible').fill('工作台补充联调，调整文字并重新验证')
+    await page.locator('#panel .followupInput:visible').press('Enter')
+    await page.locator('#panel .sentMessage').filter({hasText:'工作台补充联调'}).waitFor()
+    await page.getByRole('button',{name:'确认合并',exact:true}).waitFor()
     await page.locator('.changeReviewBtn').click()
-    await page.locator('#sideReviewPane .reviewRailItem').first().waitFor()
-    await page.locator('#sideReviewPane .reviewDiffFileHead').waitFor()
+    const fileRail = page.locator('#sideReviewPane .reviewFilesRail')
+    await page.locator('#sideReviewPane .reviewDiffFileHead .reviewRailToggleBtn[aria-pressed=false]').click()
+    await fileRail.locator('.reviewRailItem[aria-current=true]').click()
     const scope = page.locator('#sideReviewPane .reviewTopBar .changeScope')
     await scope.waitFor({timeout:3000})
     assert.equal(await scope.locator('svg').count(),1)
     assert.equal(await scope.evaluate(n=>getComputedStyle(n,'::after').content),'none')
-    assert.equal((await scope.boundingBox()).height,(await page.locator('#sideReviewPane .reviewTurnContext').boundingBox()).height)
+    assert.equal((await scope.boundingBox()).height,30)
     await scope.click()
     const menu=page.locator('#sideReviewPane .changeScopeOptions')
     await menu.waitFor()
@@ -2847,35 +3155,44 @@ try {
     await menu.getByText('全部变更',{exact:true}).click()
     await scope.filter({hasText:'全部变更'}).waitFor({timeout:4000})
     await page.locator('#toolsToggle').click()
-    await click('确认合并')
-    await page.locator('#taskStage .runState.merged').waitFor()
-    await page.locator('#newTaskTab:visible').click()
+    const [merge] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/action') && r.request().postDataJSON()?.action === 'merge'),
+      click('确认合并'),
+    ])
+    assert.equal((await merge.json()).status,'merged')
+    const completedSummary = delivery.locator('.changeSummaryInfo strong').filter({hasText:/^已完成 · \d+ 个文件$/})
+    await completedSummary.waitFor()
+    await page.locator('#projectList .sideProjectAddBtn').first().click()
     await page.locator('#quotaRingBtn').waitFor()
+    await page.locator('#chooseModel:visible').waitFor()
+    await page.locator('#chooseModel').click()
+    await page.locator('#dispatchOptions .pickerAutoRow').waitFor()
+    await page.keyboard.press('Escape')
     await page.mouse.move(2,2)
     await page.waitForTimeout(200)
     await shoot('completed-panel')
-    await manage()
-    await page.locator('.compactGoal[data-status=merged] .fold .ui-passed:visible').first().waitFor()
-    assert.equal(await page.locator('#runPlan:visible').filter({ hasText: '查看结果' }).count(), 0)
-    await page.locator('.goalCardRow').first().hover()
-    if (process.env.FUGUE_JOURNEY_DIR) await page.locator('.goalCardRow').first().screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'card-actions.png')})
-    await page.locator('.goalCardRow .goalArchiveAction').first().click()
-    const archiveFilter = page.locator('#taskFilterBar .taskFilterPill').filter({ hasText: '已归档' })
-    if(await archiveFilter.isVisible()) await archiveFilter.click()
-    await page.locator('#outline .goalCardRow').first().waitFor()
-    await page.locator('.archiveView .taskSelect').waitFor()
-    assert.equal(await page.locator('#outline .row:visible').count(),1)
+    const firstRow = page.locator('#projectList .recentTaskRow').first()
+    await firstRow.locator('.recentTask').click()
+    await completedSummary.waitFor()
+    await firstRow.hover()
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/action') && r.ok()),
+      firstRow.locator('.recentTaskAction').first().click(),
+    ])
+    // Wait for the post-archive sidebar refresh before opening its menu.
+    await page.locator('#toast').filter({hasText:'任务已归档'}).waitFor()
+    await page.locator('#projectMainTab[aria-selected=true]').waitFor()
+    await page.locator('#projectList .sideProject .projectMore').first().click()
+    await page.locator('#projectMenu:not([hidden])').getByRole('button',{name:/已归档任务/}).click()
+    await page.locator('dialog[open] .archivedModalItem').first().waitFor()
     await shoot('archive-list')
-    await page.locator('.archiveView .taskSelect').click()
-    await page.locator('.archiveSearch').fill('zzzzzz')
-    assert.equal(await page.locator('#outline .goalCardRow').count(),0)
-    await page.locator('.archiveSearch').fill('')
-    await page.locator('.archivePick').first().check()
-    assert.ok(await page.locator('.taskControls [aria-label="恢复"]').isEnabled())
-    await shoot('archive-select')
-    await page.locator('.taskControls [aria-label="取消"]').click()
-    await page.locator('.goalCardRow').first().hover()
-    await page.locator('.goalCardRow .goalArchiveAction').first().click()
+    await page.locator('dialog[open] .archivedSearchInput').fill('zzzzzz')
+    assert.equal(await page.locator('dialog[open] .archivedModalItem').count(),0)
+    await page.locator('dialog[open] .archivedSearchInput').fill('')
+    await page.locator('dialog[open] .archivedModalItem').first().waitFor()
+    await page.locator('dialog[open] .archivedModalItem button[title="取消归档并恢复到侧栏"]').first().click()
+    await page.locator('dialog[open] .archivedModalEmpty').filter({hasText:'暂无已归档任务'}).waitFor()
+    await page.locator('dialog .modalActions button',{hasText:'关闭'}).click()
     await shoot('goal-merged')
     await page.locator('#projectList .recentTask').first().waitFor()
     await page.locator('#sideNew').click()
@@ -2891,6 +3208,8 @@ try {
     await shoot('sidebar-selected')
     await page.click('#sideNew')
     assert.equal(await page.inputValue('#quick'),'保留这条草稿')
+    assert.equal(await page.locator('#hubAgentSwitcher,#hubHeaderActions,#newTaskTab').count(),0)
+    await shoot('overview-clean')
     await page.fill('#quick','')
     assert(await page.locator('#starterTools').isHidden())
     assert(await page.locator('#controlPolicy').isVisible())
@@ -2906,8 +3225,8 @@ try {
     await page.locator('#quickSearchDialog .qsRow[data-kind="file"]').filter({hasText:'review-fixture.js'}).first().waitFor()
     await page.locator('#quickSearchDialog .qsInput').press('Escape')
     await page.locator('body.hubView .projectRow[aria-current] .projectLabel').click()
-    await page.locator('#openProjectMainAgent:visible').waitFor()
-    await page.locator('#newTaskTab:visible').click()
+    await page.locator('#projectMainTab:visible').waitFor()
+    await page.locator('#projectList .sideProjectAddBtn').first().click()
     await page.locator('#draftTaskStage:visible').waitFor()
     await page.locator('#inbox:visible').waitFor()
     const permBox = await page.locator('#permissionTrigger').boundingBox()
@@ -2937,7 +3256,7 @@ try {
     await page.locator('#sideGitPane .gitCommitRow').first().click()
     await page.locator('#sideGitPane .gitCommitMetaCard').waitFor()
     await page.locator('#toolsToggle').click()
-    if(!await page.locator('#quick').isVisible())await page.locator('#newTaskTab').click()
+    if(!await page.locator('#quick').isVisible())await page.locator('#projectList .sideProjectAddBtn').first().click()
     await page.locator('#quick').click()
     await page.locator('#quick').fill('@')
     await page.locator('#contextMentionMenu .ctxMenuOption').first().waitFor()
@@ -2949,6 +3268,12 @@ try {
     assert.equal(await page.locator('#contextMentionMenu .active').count(),1)
     await page.locator('#quick').press('Enter')
     await page.locator('#taskRefStrip .taskRefChip').first().waitFor()
+    const draftId=await page.locator('.workFocusBar.active').getAttribute('data-run-id')
+    assert.ok(draftId.startsWith('draft-'))
+    await page.click('#projectMainTab')
+    assert.equal(await page.locator('#taskRefStrip .taskRefChip').count(),0)
+    await page.click('#taskShelf')
+    await page.locator('#taskShelfMenu [data-run-id="'+draftId+'"]').click()
     await page.locator('#taskRefStrip .taskRefChip').first().click()
     await page.locator('#quickMode').click()
     await page.locator('#attachMenu').getByText('引用任务成果',{exact:true}).click()
@@ -2963,16 +3288,11 @@ try {
     await page.keyboard.press('Escape')
     if(await page.locator('#consoleTab:visible').count())await page.click('#consoleTab')
     await page.locator('#starterProject').waitFor({state:'hidden'})
-    await manage()
-    assert.equal(await page.locator('.goalCardRow[data-status=merged] .criteriaFold').count(),0)
-    assert.equal(await page.locator('#outline .goalAcceptance').count(),0)
-    await page.locator('.goalCardRow[data-status=merged] .goalDelivered').first().click()
+    await page.locator('#projectList .recentTask[data-run]').first().click()
     const replyBar = page.locator('#taskStage .answerActions:visible').last()
     await replyBar.getByLabel('交接新任务').waitFor()
-    assert.equal(await replyBar.locator(':scope > button').count(), 3)
-    await replyBar.getByLabel('更多').click()
-    assert.equal(await page.locator('#taskStage .uiPopup:popover-open button').allTextContents().then(x=>x.join('')), '运行日志')
-    await page.locator('#taskStage .uiPopup:popover-open button').click()
+    assert.equal(await replyBar.locator(':scope > button').count(), 4)
+    await replyBar.getByRole('button',{name:'运行日志',exact:true}).click()
     const logs = page.locator('dialog[open] .drawerInspectWrap')
     await logs.locator('.inspectPre:visible').waitFor({timeout:5000})
     await page.waitForFunction(()=>!document.querySelector('.inspectPre')?.textContent.includes('正在读取日志'))
@@ -3007,7 +3327,8 @@ try {
     assert.equal(await page.locator('#panel .executionContext, #panel .executionPrompt, #panel .deliveryChecks').count(),0)
     assert.doesNotMatch(await page.locator('#panel .flowBody').innerText(),/参考资料 ·|验收标准 \d+ 项|核对验收标准/)
     await page.locator('#panel .ctxMeterBtn').click()
-    await page.locator('#contextPopover .showInput').click()
+    await page.locator('#contextPopover:popover-open [role="tab"]').filter({hasText:'注入'}).click()
+    await page.locator('#contextPopover:popover-open').getByRole('button',{name:'查看完整模型输入'}).click()
     await page.getByLabel(/复制(?:模型|脱敏)输入/).waitFor()
     await page.keyboard.press('Escape')
     const promptField = page.locator('#taskStage .followupInput')
@@ -3020,7 +3341,7 @@ try {
     await replyBar.getByLabel('交接新任务').click()
     await page.locator('.handoffChip:visible').waitFor()
     await promptField.fill('检查当前结果')
-    await page.locator('#newTaskTab').click()
+    await page.locator('#projectList .sideProjectAddBtn').first().click()
     await page.locator('#projectList .recentTask[data-run="'+sourceId+'"]').click()
     await page.locator('.handoffChip:visible').waitFor()
     assert.equal(await promptField.inputValue(),'检查当前结果')
@@ -3031,11 +3352,20 @@ try {
     assert.equal(await promptField.inputValue(),'检查当前结果')
     await promptField.press('Enter')
     await proposal.and(page.locator('[data-current-plan]')).waitFor()
+    fs.writeFileSync(script+'.stageFailure','')
     await sendPlan('确认执行')
     await page.locator('.conversationTask[title=查看任务]').last().click()
     await page.locator('.handoffSource:visible').waitFor({timeout:10000}).catch(async e=>{console.log(errors,(await page.locator('body').innerText()).slice(-400));throw e})
     assert.equal(await page.locator('.goalDraft:visible').count(),0)
     assert.notEqual(await page.locator('.workFocusBar.active').getAttribute('data-run-id'),sourceId)
+    const warning=page.locator('#panel .stageStrip[data-state=attention]')
+    await warning.locator('.stepRail').waitFor({timeout:18000})
+    assert.equal(await warning.locator('.stepPill .workTabDot[data-state="warn"]').count(),1)
+    assert.match(await warning.locator('.stepPill:has(.workTabDot[data-state="warn"])').getAttribute('aria-label'),/执行失败|受阻|暂停/)
+    await page.locator('#panel .recoveryCard').waitFor()
+    assert.equal((await page.locator('#panel').innerText()).split('测试步骤执行失败').length-1,1)
+    await shoot('stage-warning')
+    fs.unlinkSync(script+'.stageFailure')
     await page.locator('#projectList .recentTask[data-run="'+sourceId+'"]').click()
     await page.locator('.workFocusBar.active[data-run-id="'+sourceId+'"]').waitFor()
     const planDisk = fs.readFileSync(path.join(root,'PLAN.md'),'utf8')
@@ -3367,7 +3697,8 @@ try {
     assert.equal(await page.locator('#panel .tabs').count(), 0)
     assert.equal(await page.locator('#panel .executionContext, #panel .executionPrompt').count(), 0)
     await page.locator('#panel .ctxMeterBtn').click()
-    await page.locator('#contextPopover .showInput').click()
+    await page.locator('#contextPopover:popover-open [role="tab"]').filter({hasText:'注入'}).click()
+    await page.locator('#contextPopover:popover-open').getByRole('button',{name:'查看完整模型输入'}).click()
     const modelInput = page.locator('dialog .inspectPre')
     await modelInput.waitFor()
     assert.match(await modelInput.innerText(), /使用蓝色按钮/)
@@ -4055,13 +4386,548 @@ try {
     })
 }
 
+async function checkReadingLayout(page){
+  await page.setViewportSize({width:1380,height:1020})
+  await replyInChat(page,'对话测试阅读排版 · 用户消息和回答正文使用相同的字号。')
+  const reply=page.locator('#discussion .discussionReply').last()
+  await reply.locator('.prose h1').waitFor()
+  const measure=()=>reply.evaluate(reply=>{
+    const sample=node=>{
+      const css=getComputedStyle(node)
+      return [css.fontSize,css.lineHeight,css.fontWeight,css.color,css.fontFamily,css.letterSpacing,css.fontVariationSettings,css.textRendering]
+    }
+    const body=reply.querySelector('.prose'),feed=reply.closest('.flowBody')
+    const table=body.querySelector('.tableScroll')
+    return {user:sample(reply.previousElementSibling.querySelector('.userNote')),reply:sample(body.querySelector('p')),
+      titles:['h1','h2'].map(sel=>getComputedStyle(body.querySelector(sel)).fontSize),
+      paragraph:getComputedStyle(body.querySelector('p')).marginBottom,width:body.clientWidth,
+      overflow:feed.scrollWidth-feed.clientWidth,tableScroll:table.scrollWidth-table.clientWidth,
+      tableAlign:getComputedStyle(table.querySelector('td:nth-child(2)')).textAlign}
+  })
+  const shot=async name=>{
+    if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,name+'.png')})
+  }
+  const frame=()=>page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})
+  for(const [mode,width,height] of [['light',1380,1020],['dark',1190,900],['split',1070,850],['narrow',390,800]]){
+    await page.setViewportSize({width,height})
+    await page.evaluate(mode=>document.documentElement.dataset.theme=mode==='dark'?'dark':'light',mode)
+    if(mode==='split'){await page.click('#toolsToggle');await page.locator('#auxAside').waitFor()}
+    await frame()
+    const layout=await measure()
+    console.log('Reading layout',mode,JSON.stringify({...layout,user:layout.user.slice(0,4),reply:layout.reply.slice(0,4)}))
+    await shot('reading-'+mode)
+    assert.deepEqual(layout.user,layout.reply)
+    assert.deepEqual(layout.reply.slice(0,3),['16px','28.8px','400'])
+    assert.deepEqual(layout.titles,['21px','18px'])
+    assert.equal(layout.paragraph,'14px')
+    assert.ok(layout.width<=800&&layout.overflow<=1)
+    if(mode==='light')assert.ok(layout.width>=760)
+    if(mode==='narrow'||mode==='split'){
+      const overflow=await reply.locator('.tableScroll').evaluate(wrap=>{
+        const table=wrap.querySelector('table'),before=table.style.minWidth
+        table.style.minWidth='740px'
+        wrap.scrollLeft=40
+        const result=[wrap.scrollLeft,wrap.closest('.flowBody').scrollWidth-wrap.closest('.flowBody').clientWidth]
+        table.style.minWidth=before
+        wrap.scrollLeft=0
+        return result
+      })
+      assert.ok(overflow[0]>0&&overflow[1]<=1,JSON.stringify(overflow))
+    }
+    assert.equal(layout.tableAlign,'right')
+    const pre=reply.locator('pre')
+    const fold=pre.locator('.codeFoldBtn')
+    await fold.click()
+    assert.equal(await pre.locator('code').isVisible(),false)
+    assert.ok(await pre.locator('.codeBar button[aria-label="复制代码"]').isVisible())
+    await fold.click()
+    await pre.locator('.codeWrapBtn').click()
+    assert.ok(await pre.evaluate(node=>node.scrollWidth<=node.clientWidth+2))
+    await pre.locator('.codeWrapBtn').click()
+    if(mode==='split')await page.click('#toolsToggle')
+  }
+}
+
+async function checkFinishedReply(container){
+  const header=container.locator(':scope > .replyProcess > summary.replyDuration')
+  const answer=container.locator(':scope > .prose').last()
+  const footer=container.locator(':scope > .answerActions')
+  const step=container.locator('.replySteps .toolItem summary').filter({hasText:'git status'}).first()
+  await header.waitFor()
+  await answer.waitFor()
+  assert.match(await header.innerText(),/^用时 /)
+  assert.ok(await header.evaluate(el=>el.closest('details').nextElementSibling.matches('.prose')))
+  const size=await container.evaluate(el=>{
+    const note=(el.matches('.discussionReply')?el.previousElementSibling:el).querySelector('.userNote')
+    const [user,body]=[note,el.querySelector(':scope > .prose p')||el.querySelector(':scope > .prose')].map(node=>{
+      const css=getComputedStyle(node)
+      return [css.fontSize,css.lineHeight,css.fontWeight,css.color,css.fontFamily,css.letterSpacing]
+    })
+    return {user,body}
+  })
+  assert.deepEqual(size.user,size.body)
+  assert.deepEqual(size.user.slice(0,3),['16px','28.8px','400'])
+  assert.equal(await footer.locator('time').count(),1)
+  assert.doesNotMatch(await footer.textContent(),/用时|test-model|codex/i)
+  assert.equal(await container.locator(':scope > .processTimeline').count(),0)
+  assert.equal(await step.isVisible(),false)
+  await header.click()
+  await step.waitFor()
+  assert.equal(await container.locator('.replyTimes time').count(),0)
+  assert.match(await header.innerText(),/^用时 /)
+  assert.ok(await header.evaluate(el=>el.closest('details').open&&!!el.closest('details').dataset.turn))
+  await header.click()
+  await step.waitFor({state:'hidden'})
+  assert.ok(await answer.isVisible())
+}
+
+async function checkWorkspaceUI(page){
+  await page.setViewportSize({width:1190,height:850})
+  await page.evaluate(()=>document.documentElement.dataset.theme='light')
+  const shot=async(name,locator)=>{
+    if(process.env.FUGUE_JOURNEY_DIR)await locator.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,name+'.png')})
+  }
+  const menu=page.locator('#permissionMenu')
+  const input=page.locator('#quick')
+  const workspace=async(value,expected)=>{
+    await page.click('#permissionTrigger')
+    assert.equal(await menu.locator('[data-workspace][aria-pressed=true]').getAttribute('data-workspace'),expected)
+    await shot('workspace-'+expected,menu)
+    await menu.locator('[data-workspace='+value+']').click()
+    assert.ok(await input.evaluate(n=>n===document.activeElement))
+    assert.equal(await page.locator('#intentHint,#directNotice').count(),0)
+    assert.doesNotMatch(await page.innerText('#inbox'),/直写/)
+  }
+  const resultFile=path.join(root,'result.txt')
+  if(process.argv.includes('--workspace-busy')){
+    await page.locator('#projectList .sideProjectAddBtn').first().click()
+    await page.locator('#draftTaskStage').waitFor()
+    await input.fill('生成第一份隔离变更')
+    await page.click('#inbox .send')
+    await page.getByRole('button',{name:'确认合并',exact:true}).waitFor()
+    await page.click('#projectMainTab')
+    await workspace('direct','isolated')
+    const plan=await replyInChat(page,'联调修复登录页间距')
+    assert.ok(plan.thread.plan)
+    const confirm=page.locator('#discussion [data-current-plan] .fgPlanActions .fgPrimaryCta:enabled')
+    const before=fs.readFileSync(path.join(root,'PLAN.md'),'utf8')
+    await confirm.click()
+    await page.locator('#toast').filter({hasText:'选择隔离副本'}).waitFor()
+    assert.equal(fs.readFileSync(path.join(root,'PLAN.md'),'utf8'),before)
+    assert.equal(fs.existsSync(resultFile),false)
+    await workspace('isolated','direct')
+    const retry=page.waitForResponse(r=>r.url().endsWith('/discussion')&&r.request().postDataJSON()?.confirming)
+    await confirm.click()
+    const data=await (await retry).json()
+    assert.ifError(data.error)
+    assert.ok(data.link?.run,JSON.stringify(data.thread.turns.at(-1)))
+    assert.ok(fs.existsSync(path.join(root,'.agent-runs','worktrees',data.link.run)))
+    console.log('Workspace in use kept the plan intact for an isolated retry')
+    return
+  }
+  const smart=process.argv.includes('--workspace-smart')
+  if(process.argv.includes('--workspace-draft')||smart){
+    await page.locator('#projectList .sideProjectAddBtn').first().click()
+    await page.locator('#draftTaskStage').waitFor()
+    if(smart){
+      await page.click('#chooseModel')
+      await page.click('#dispatchOptions .pickerAutoRow')
+      await page.locator('#chooseModel').filter({hasText:'Auto'}).waitFor()
+    }
+    await input.fill(smart?'联调任务修复登录页间距':'直接修复登录页布局')
+    const selected=await page.innerText('#chooseModel')
+    await workspace('direct','isolated')
+    assert.equal(await page.innerText('#chooseModel'),selected)
+    const submit=page.waitForResponse(r=>r.url().endsWith('/workflow')&&r.request().postDataJSON().op==='submit-goal')
+    if(smart){
+      const outline=page.waitForResponse(r=>r.url().endsWith('/workflow')&&r.request().postDataJSON().op==='outline-goal')
+      await page.click('#inbox .send')
+      const plan=await (await outline).json()
+      assert.equal(plan.autoStart,false)
+      assert.equal(fs.existsSync(resultFile),false)
+      await page.click('#draftTaskStage .fgPrimaryCta')
+    }else await page.click('#inbox .send')
+    const response=await submit
+    const result=await response.json()
+    assert.ifError(result.error)
+    assert.equal(response.request().postDataJSON().direct,true)
+    await page.getByRole('button',{name:'提交改动',exact:true}).waitFor()
+    assert.match(fs.readFileSync(resultFile,'utf8'),smart?/登录页间距/:/直接修复登录页布局/)
+    console.log((smart?'Planned':'Manual')+' draft edited the selected project directory')
+    return
+  }
+  const ledger=page.locator('#prefs-ledger')
+  const entries=[
+    {title:'修复多 CLI 图片输入与模型能力调度缺陷',finalOutcome:'review_ready',filesChanged:22,execMs:1262000,
+     verificationState:'unverified',quota:{measured:{'5h':22}},apiEstimateUsd:4.05,models:[{model:'GPT-6.3-Astra'},{model:'GPT-6-Luna'}]},
+    {title:'整理项目对话的记忆来源',finalOutcome:'merged',filesChanged:5,execMs:282000,verificationState:'passed',models:[{model:'GPT-6-Luna'}]},
+    {title:'更新移动端布局',finalOutcome:'review_ready',verificationState:'failed',execMs:32000,filesChanged:1}
+  ].map((row,i)=>({...row,project:root,runId:'fixture-'+i,updated:Date.now()-i*3600000}))
+  fs.mkdirSync(path.join(root,'.agent-runs'),{recursive:true})
+  fs.writeFileSync(path.join(root,'.agent-runs','delivery-ledger.json'),JSON.stringify({entries}))
+  let requests=0
+  page.on('request',request=>{if(request.url().endsWith('/delivery-ledger'))requests++})
+  await page.click('#usageEntry')
+  await page.click('[data-tab=ledger]')
+  await ledger.locator('.ledgerRow').first().waitFor()
+  assert.doesNotMatch(await ledger.innerText(),/待验证|待验收|待复核|实测差值|零返工/)
+  assert.equal(await ledger.locator('.ledgerRow').count(),3)
+  const head=await ledger.locator('.ledgerHead').elementHandle()
+  await shot('ledger-light',ledger)
+  for(const value of ['done','ready','issue','all']){
+    await ledger.locator('[data-filter='+value+']').click()
+    assert.equal(await ledger.locator('.ledgerRow').count(),value==='all'?3:1)
+  }
+  assert.equal(requests,1)
+  let release
+  const paused=new Promise(resolve=>{release=resolve})
+  await page.route('**/delivery-ledger',async route=>{await paused;await route.continue()},{times:1})
+  const responseAll=page.waitForResponse(r=>r.url().endsWith('/delivery-ledger'))
+  await ledger.locator('[data-scope=all]').click()
+  assert.equal(await ledger.locator('.ledgerRow').count(),3)
+  await ledger.locator('[data-scope=project]').click()
+  release()
+  await responseAll
+  await page.waitForTimeout(100)
+  assert.doesNotMatch(await ledger.locator('.ledgerDetails').first().innerText(),/project/)
+  await ledger.locator('[data-scope=all]').click()
+  await ledger.locator('.ledgerDetails').first().filter({hasText:path.basename(root)}).waitFor()
+  await ledger.locator('[data-scope=project]').click()
+  assert.equal(requests,2)
+  assert.ok(await head.evaluate(node=>node.isConnected))
+  await page.evaluate(()=>document.documentElement.dataset.theme='dark')
+  await ledger.evaluate(node=>node.style.maxWidth='390px')
+  assert.ok(await ledger.evaluate(node=>node.scrollWidth<=node.clientWidth))
+  await shot('ledger-narrow',ledger)
+  await page.click('.usageBack')
+  await page.evaluate(()=>document.documentElement.dataset.theme='light')
+  console.log('Ledger status, local filters, scope cache and narrow layout passed')
+  await replyInChat(page,'对话测试切换前')
+  await input.fill('对话测试切换后')
+  const selected=await page.innerText('#chooseModel')
+  const before=await input.boundingBox()
+  await workspace('direct','isolated')
+  await workspace('isolated','direct')
+  await workspace('direct','isolated')
+  assert.equal(await input.inputValue(),'对话测试切换后')
+  assert.equal(await page.innerText('#chooseModel'),selected)
+  assert.deepEqual(await input.boundingBox(),before)
+  assert.match(await page.innerText('#discussion'),/已答复 对话测试切换前/)
+  const reply=await replyInChat(page,'对话测试切换后')
+  assert.match(reply.thread.turns.at(-1).answer,/已答复 对话测试切换后/)
+  const plan=await replyInChat(page,'联调修复登录页间距')
+  assert.ok(plan.thread.plan&&!plan.automatic&&!plan.autoVersion)
+  assert.equal(fs.existsSync(resultFile),false)
+  const confirmation=page.waitForResponse(r=>r.url().endsWith('/discussion')&&r.request().postDataJSON()?.confirming)
+  await page.locator('#discussion [data-current-plan] .fgPlanActions .fgPrimaryCta:enabled').click()
+  const response=await confirmation
+  const data=await response.json()
+  assert.ifError(data.error)
+  assert.equal(response.request().postDataJSON().direct,true)
+  assert.ok(data.link?.run,JSON.stringify(data.thread.turns.at(-1)))
+  await page.locator('#discussion .linkedRun').filter({hasText:'查看变更'}).waitFor()
+  assert.ok(fs.existsSync(resultFile))
+  assert.equal(fs.existsSync(path.join(root,'.agent-runs','worktrees',data.link.run)),false)
+  await workspace('isolated','isolated')
+  await page.locator('#discussion .linkedRun').getByRole('button',{name:'补充',exact:true}).click()
+  await input.fill('工作台补充联调')
+  const follow=page.waitForResponse(r=>r.url().endsWith('/action')&&r.request().postDataJSON().action==='followup')
+  await page.click('#inbox .send')
+  assert.ifError((await (await follow).json()).error)
+  console.log('Chat kept model, draft and layout. Confirmed direct task, reset and follow-up passed')
+}
+
+async function checkSemanticStart(page){
+  await page.setViewportSize({width:1190,height:850})
+  const workflowReply=op=>page.waitForResponse(res=>res.url().endsWith('/workflow')&&res.request().postDataJSON()?.op===op)
+  const attach=async()=>{
+    const picker=page.waitForEvent('filechooser')
+    await page.click('#quickMode')
+    await page.locator('#attachMenu').getByText('添加文件或图片').click()
+    await (await picker).setFiles([
+      {name:'log.txt',mimeType:'text/plain',buffer:Buffer.from('semantic-attachment')},
+      ...Array.from({length:7},(_,i)=>({name:'screenshot'+i+'.png',mimeType:'image/png',buffer:fs.readFileSync(path.resolve('desktop/fugue.png'))})),
+      {name:'large.txt',mimeType:'text/plain',buffer:Buffer.alloc(6100000,97)}
+    ])
+    await page.getByLabel('移除 log.txt').waitFor()
+    await page.locator('#inbox .fileStrip [aria-expanded=false]').click()
+    assert.equal(await page.locator('#inbox .fileThumbBtn').count(),7)
+  }
+  const head=git('rev-parse','HEAD').toString()
+  const isolated=async id=>{
+    await page.getByRole('button',{name:'确认合并',exact:true}).waitFor()
+    const file=path.join(root,'.agent-runs','worktrees',id,'result.txt')
+    assert.match(fs.readFileSync(file,'utf8'),/semantic-attachment/)
+    const argv=JSON.parse(fs.readFileSync(path.join(path.dirname(file),'argv.json'),'utf8'))
+    assert.equal(argv.filter(arg=>arg==='--image').length,7)
+    assert.ok(fs.existsSync(argv[argv.indexOf('--image')+1]))
+    assert.match(fs.readFileSync(file,'utf8'),/-doc-8.txt/)
+    assert.equal(fs.existsSync(path.join(root,'result.txt')),false)
+    assert.equal(git('rev-parse','HEAD').toString(),head)
+  }
+  const policy=page.locator('#projectAutoExecute')
+  await openProjectPrefs(page)
+  await policy.waitFor()
+  assert.equal(await policy.getAttribute('aria-checked'),'true')
+  await page.click('.workFocusBack')
+  await page.locator('#projectMainTab[aria-selected=true]').waitFor()
+  const input=page.locator('#quick'),send=page.locator('#inbox .send')
+  const ask=async text=>{await input.fill(text);await send.click()}
+  const stop=page.locator('#inbox .send[aria-label="停止回复"]')
+  await ask('对话测试慢回复')
+  await stop.waitFor()
+  assert.equal(await input.inputValue(),'')
+  assert.equal(await input.isEditable(),true)
+  await page.locator('#discussion .chatPreview').filter({hasText:'已生成的公开正文'}).waitFor()
+  assert.equal(await page.locator('.liveChat .replyDuration').count(),0)
+  assert.doesNotMatch(await page.innerText('#discussion .liveChat'),/已用|用时/)
+  await ask('对话测试第二条')
+  await page.locator('#conversationQueue .messageQueueRow').getByRole('button',{name:'编辑'}).click()
+  assert.equal(await input.inputValue(),'对话测试第二条')
+  await send.click()
+  await stop.click()
+  await stop.waitFor({state:'hidden'})
+  await page.locator('.replyStatus').filter({hasText:'已停止生成'}).waitFor()
+  assert.match(await page.innerText('#discussion'),/已生成的公开正文/)
+  assert.doesNotMatch(await page.innerText('#discussion'),/已用|用时/)
+  await page.locator('#conversationQueue .messageQueueRow [aria-label="编辑"]').click()
+  await input.fill('')
+  await replyInChat(page,'对话测试图表')
+  await page.locator('#discussion pre.diagram img').waitFor()
+  await page.locator('#discussion .replyDuration').last().waitFor()
+  if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'diagram.png')})
+  await replyInChat(page,'对话测试命令行超时')
+  await page.locator('#discussion .replyStatus').filter({hasText:'CLI 返回超时'}).waitFor()
+  assert.match(await page.innerText('#discussion'),/超时前公开内容/)
+  await ask('对话测试慢回复纠正')
+  await page.locator('#discussion .chatPreview').filter({hasText:'已生成的公开正文'}).waitFor()
+  await input.fill('对话测试纠正后')
+  await send.click()
+  await page.locator('#conversationQueue [aria-label="立即发送"]').click()
+  await page.locator('#discussion .discussionReply').filter({hasText:'已答复 对话测试纠正后'}).waitFor()
+  await ask('对话测试慢回复二')
+  await stop.waitFor()
+  await ask('对话测试正常排队')
+  await page.locator('#conversationQueue .messageQueueRow').waitFor()
+  await page.locator('#discussion .discussionReply').filter({hasText:'已答复 对话测试正常排队'}).waitFor()
+  await checkFinishedReply(page.locator('#discussion .discussionReply').last())
+  await page.locator('#discussion pre.diagram img').waitFor()
+  const delta=await page.evaluate(async()=>{
+    const feed=document.querySelector('.discussionFeed')
+    const diagram=feed.querySelector('pre.diagram img')
+    await diagram.decode()
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    await frame()
+    const top=()=>Array.from(feed.querySelectorAll('.sentMessage')).at(-1).getBoundingClientRect().top-feed.getBoundingClientRect().top
+    const before=top()
+    diagram.style.paddingBottom='186px'
+    await frame()
+    const after=top()
+    diagram.style.removeProperty('padding-bottom')
+    await frame()
+    if(Math.abs(after-before)>2||Math.abs(top()-before)>2)throw Error('Earlier diagram moved the latest message '+[before,after,top()])
+
+    return Array.from(feed.querySelectorAll('.sentMessage')).at(-1).getBoundingClientRect().top-feed.getBoundingClientRect().top
+  })
+  assert.ok(delta>=0&&delta<100,'Last user message should start near the top '+delta)
+  if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'conversation.png')})
+  const log=page.locator('#discussion .discussionFeed')
+  await log.hover()
+  await page.mouse.wheel(0,-430)
+  await page.waitForFunction(()=>document.querySelector('#discussion .discussionFeed')?.dataset.reading==='true')
+  await log.evaluate(async feed=>{
+    const diagram=feed.querySelector('pre.diagram img')
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    await frame()
+    const top=feed.scrollTop
+    diagram.style.paddingBottom='186px'
+    await frame()
+    if(Math.abs(top-feed.scrollTop)>2)throw Error('User reading position changed after a diagram resize')
+    diagram.style.removeProperty('padding-bottom')
+  })
+  await page.click('#agentMenuButton')
+  await page.click('#menuNewChat')
+  await page.locator('#discussion .discussionEmpty').waitFor()
+  assert.equal(await page.locator('#newTaskTab,#discussion .discussionEmpty small').count(),0)
+  assert.match(await page.locator('#discussion .discussionEmpty strong').innerText(),/project/)
+  if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'welcome.png')})
+  await page.click('#agentMenuButton')
+  if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'agent-menu.png')})
+  await page.click('#threadHistory')
+  await page.evaluate(()=>document.documentElement.dataset.theme='dark')
+  await page.locator('.threadHistory .threadRow').first().hover()
+  if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'history.png')})
+  await page.evaluate(()=>document.documentElement.dataset.theme='light')
+  await page.locator('.threadRow').first().getByRole('button',{name:'置顶',exact:true}).click()
+  await page.locator('.threadRow').first().getByRole('button',{name:'取消置顶',exact:true}).waitFor()
+  await page.locator('.threadRow').first().getByRole('button',{name:'改名',exact:true}).click()
+  await page.getByLabel('对话名称',{exact:true}).fill('对话测试慢回复 · 已改名')
+  await page.locator('.threadRow').first().getByRole('button',{name:'保存',exact:true}).click()
+  await page.locator('.threadRow').filter({hasText:'已改名'}).getByRole('button',{name:'归档',exact:true}).click()
+  await page.locator('.threadOpen').filter({hasText:'已改名'}).waitFor({state:'hidden'})
+  await page.locator('.historyFilters').getByText('已归档',{exact:true}).click()
+  await page.locator('.threadOpen').filter({hasText:'对话测试慢回复'}).click()
+  await page.locator('#discussion pre.diagram img').waitFor()
+  await page.keyboard.press('Control+Shift+h')
+  page.once('dialog',d=>d.accept())
+  await page.locator('.threadRow').filter({hasText:'对话测试慢回复'}).getByRole('button',{name:'删除',exact:true}).click()
+  await page.locator('#discussion .discussionEmpty').waitFor()
+  console.log('Conversation history, stop, partial preservation, queue, layout and Mermaid passed')
+  await attach()
+  const chat=await replyInChat(page,'联调修复登录页间距')
+  assert.equal(chat.automatic,true,JSON.stringify(chat.thread?.turns?.at(-1)))
+  await page.locator('#projectMainTab[aria-selected=true]').waitFor()
+  await page.locator('.conversationTask[data-run="'+chat.link.run+'"]').click()
+  await isolated(chat.link.run)
+  await page.locator('#panel .followupInput:visible').fill('工作台补充联调')
+  await page.locator('#panel .followupInput:visible').press('Enter')
+  await page.locator('#panel .sentMessage').filter({hasText:'工作台补充联调'}).waitFor()
+  await page.getByRole('button',{name:'确认合并',exact:true}).waitFor()
+  const workReply=page.locator('#panel .runOutput > section').filter({hasText:'工作台补充联调'}).last()
+  await checkFinishedReply(workReply)
+  assert.equal(await workReply.locator('.processNote').filter({hasText:'补充联调中间步骤'}).isVisible(),false)
+  await page.click('#projectMainTab')
+  await page.locator('#discussion .taskMessage').filter({hasText:'工作台补充联调'}).waitFor()
+  await checkFinishedReply(page.locator('#discussion .taskMessage .discussionReply').last())
+  assert.equal(await page.locator('#discussion .taskMessage').filter({hasText:'工作台补充联调'}).count(),1)
+  await page.locator('.linkedRun .runCardTools').getByText('补充',{exact:true}).click()
+  await ask('主对话补充联调')
+  await page.locator('#discussion .taskMessage').filter({hasText:'主对话补充联调'}).waitFor()
+  await page.locator('.conversationTask[data-run="'+chat.link.run+'"]').click()
+  await page.locator('#panel .sentMessage').filter({hasText:'主对话补充联调'}).waitFor()
+  await page.getByRole('button',{name:'确认合并',exact:true}).waitFor()
+  assert.equal(git('rev-parse','HEAD').toString(),head)
+  console.log('Task and conversation share follow-up messages in both directions')
+  console.log('Project Agent started with attachment; merge pending')
+
+  await page.locator('#projectList .sideProjectAddBtn').first().click()
+  await page.click('#chooseModel')
+  await page.click('#dispatchOptions .pickerAutoRow')
+  await page.locator('#chooseModel').filter({hasText:'Auto'}).waitFor()
+  const outline=async text=>{
+    await page.fill('#quick',text)
+    const response=workflowReply('outline-goal')
+    await page.click('#inbox .send')
+    const data=await (await response).json()
+    assert.ifError(data.error)
+    return data
+  }
+  const plan=await outline('联调任务只要方案，先别动手')
+  assert.equal(plan.startable,false)
+  assert.equal(plan.autoStart,false)
+  await page.locator('#draftTaskStage .fgPlanCard .fgGhostBtn').click()
+  await attach()
+  const submit=workflowReply('submit-goal')
+  const run=await outline('联调任务修复登录页间距')
+  assert.equal(run.startable,true)
+  assert.equal(run.autoStart,true)
+  const response=await submit
+  assert.equal(response.request().postDataJSON().automatic,true)
+  const started=await response.json()
+  assert.ifError(started.error)
+  await isolated(started.id)
+  console.log('Auto stopped at plan-only card and executed an attached task in a new worktree')
+
+  await page.locator('#projectList .sideProjectAddBtn').first().click()
+  await page.click('#chooseModel')
+  await page.locator('#dispatchOptions .modelPickBtn').filter({hasText:'备用模型'}).first().click()
+  const effort=page.locator('#dispatchOptions .effortSelect')
+  await effort.waitFor({timeout:4500})
+  assert.equal(await effort.evaluate(n=>getComputedStyle(n).appearance),'base-select')
+  const accountHead=page.locator('#dispatchOptions .plannerAgentHead:has(.accountPicker)')
+  assert.ok((await effort.boundingBox()).y<(await accountHead.boundingBox()).y)
+  if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'effort-picker.png')})
+  await effort.click()
+  await page.waitForSelector('#dispatchOptions .effortSelect:open',{timeout:3000})
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await page.fill('#quick','直接修复登录页布局')
+  const manual=workflowReply('submit-goal')
+  await page.click('#inbox .send')
+  const direct=await manual
+  const request=direct.request().postDataJSON()
+  assert.equal(request.smart,false)
+  assert.equal(request.automatic,false)
+  assert.equal(request.steps[0].assignment,'@codex:second-model~low')
+  const single=await direct.json()
+  assert.ifError(single.error)
+  await page.getByRole('button',{name:'确认合并',exact:true}).waitFor()
+  const args=JSON.parse(fs.readFileSync(path.join(root,'.agent-runs','worktrees',single.id,'argv.json'),'utf8'))
+  assert.ok(args.includes('second-model'))
+  assert.ok(args.includes('model_reasoning_effort="low"'))
+  console.log('Manual selection ran the exact chosen model and effort')
+  const pinAction=async label=>{
+    await page.click('#taskTabList .taskOptions')
+    await page.locator('#taskContextMenu').getByText(label,{exact:true}).click()
+  }
+  const pinned=page.locator('#taskTabList .backgroundTaskTab')
+  assert.equal(await pinned.count(),0)
+  await pinAction('固定到顶部')
+  await page.click('#projectMainTab')
+  await pinned.waitFor()
+  await page.locator('#projectList .recentTask[data-run="'+started.id+'"]').first().click()
+  await page.locator('#taskTabList .taskFocus[data-run-id="'+started.id+'"]').waitFor()
+  assert.equal(await pinned.count(),1)
+  const hoveredTask=page.locator('#projectList .recentTaskRow').filter({has:page.locator('[data-run="'+started.id+'"]')}).first()
+  // Windows can move the pointer out of Electron while the sidebar fades in.
+  // Reacquire this exact row on lost hover. A hovered but invisible control
+  // must still fail the assertion, even if another task's actions are visible.
+  for(let attempt=0;attempt<6;attempt++){
+    await hoveredTask.hover({position:{x:24,y:12}})
+    const state=await page.waitForFunction(id=>{
+      const row=document.querySelector('#projectList .recentTask[data-run="'+CSS.escape(id)+'"]')?.closest('.recentTaskRow')
+      if(!row?.matches(':hover'))return 'lost'
+      const actions=row.querySelector('.recentTaskActions')
+      if(actions&&getComputedStyle(actions).opacity==='1')return 'visible'
+    },started.id,{timeout:5000})
+    const visible=await state.jsonValue()==='visible'
+    await state.dispose()
+    if(visible)break
+    if(attempt===5)assert.fail('Could not hold hover on the selected sidebar task')
+  }
+  assert.equal(await hoveredTask.locator('.recentHint:visible,.recentAge:visible').count(),0)
+  assert.deepEqual(await hoveredTask.locator('.recentTaskAction').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label').split(' · ')[0])),['归档任务','更多操作'])
+  if(process.env.FUGUE_JOURNEY_DIR)await page.screenshot({path:path.join(process.env.FUGUE_JOURNEY_DIR,'pinned.png')})
+  await page.setViewportSize({width:570,height:780})
+  await page.locator('#taskShelf').waitFor()
+  await page.click('#taskShelf')
+  await page.locator('#taskShelfMenu [data-run-id="'+single.id+'"]').click()
+  await page.setViewportSize({width:1190,height:850})
+  await pinAction('取消固定')
+  await page.click('#projectMainTab')
+  assert.equal(await pinned.count(),0)
+  console.log('Task replacement, pinning, overflow and unpinning passed')
+  await page.click('#permissionTrigger')
+  await page.locator('#permissionMenu .permOption').filter({hasText:'完全访问'}).click()
+  const elevated=await replyInChat(page,'联调修复登录页标题')
+  assert.ok(elevated.thread.plan.awaiting&&!elevated.automatic&&!elevated.autoVersion)
+  assert.equal(elevated.thread.plan.taskPermission,'full')
+  await replyInChat(page,'取消')
+  await page.click('#permissionTrigger')
+  await page.locator('#permissionMenu .permOption').filter({hasText:'请求审查'}).click()
+  console.log('Full access requires confirmation')
+  await openProjectPrefs(page)
+  const saved=page.waitForResponse(res=>res.url().endsWith('/planning-policy')&&res.ok())
+  await policy.click()
+  await saved
+  await page.locator('#projectAutoExecute[aria-checked=false]').waitFor()
+  await page.click('.workFocusBack')
+  const disabled=await replyInChat(page,'联调修复登录页按钮')
+  assert.ok(disabled.thread.plan.awaiting&&!disabled.automatic&&!disabled.autoVersion)
+  await page.locator('#discussion [data-current-plan]').waitFor()
+  console.log('Explicit project opt-out kept the plan for confirmation')
+}
+
 async function replyInChat(page,text){
   await page.fill('#quick',text)
   const result=page.waitForResponse(res=>res.url().endsWith('/discussion')&&res.request().postDataJSON()?.op==='message')
   await page.click('#inbox .send')
   const data=await (await result).json()
   assert.ifError(data.error)
-  await page.waitForFunction(()=>!document.querySelector('#quick').readOnly&&!document.querySelector('#quick').value)
+  await page.locator('#inbox .send[aria-label="停止回复"]').waitFor({state:'hidden'})
+  assert.equal(await page.locator('#quick').inputValue(),'')
   return data
 }
 
@@ -4199,9 +5065,9 @@ async function checkFlow(page, errors) {
   assert.equal(await panel.locator('.toolItem').count(), 2)
   await field.fill('重点关注公式')
   await field.press('Enter')
-  await panel.locator('.flowUndo').waitFor()
+  await panel.locator('.messageQueueRow').first().waitFor()
   await shot('running')
-  await panel.locator('.flowUndo').click()
+  await panel.locator('.messageQueueRow').first().getByText('编辑').click()
   await page.waitForFunction(
     () =>
       document
@@ -4210,7 +5076,7 @@ async function checkFlow(page, errors) {
       !document.querySelector('.flowSend').disabled,
   )
   await field.press('Enter')
-  await panel.locator('.flowUndo').waitFor()
+  await panel.locator('.messageQueueRow').first().waitFor()
   await panel.locator('.runState.completed').waitFor({timeout:25000})
   assert.equal(await panel.locator('.pastRound').count(), 0)
   assert.equal(await panel.locator('.tabs,.rawLog').count(), 0)

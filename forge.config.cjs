@@ -21,6 +21,8 @@ module.exports = {
       done()
     }],
     ignore: [
+      // Use the account's installed Claude CLI. Ship only the SDK library.
+      /^\/node_modules\/@anthropic-ai\/claude-agent-sdk-(?:win32|linux|darwin)-/,
       /^\/(?!desktop(?:\/|$)|web(?:\/|$)|lib(?:\/|$)|node_modules(?:\/|$)|server\.mjs$|package\.json$).+/,
       /^\/node_modules\/\.cache(?:\/|$)/,
       /^\/(?:\.git|\.github|\.agent-runs|\.fugue-checks|out|scripts|test|benchmarks)(?:\/|$)/,

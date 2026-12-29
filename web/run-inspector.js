@@ -1,3 +1,6 @@
+function switchLabel(value){
+  return value?.replace(/@[^\s:]+:([^\s~]+)(?:~\w+)?/g,'$1')||''
+}
 export function formatDuration(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '—'
   if (ms < 1000) return '< 1 秒'
@@ -47,7 +50,7 @@ export function stageStateMeta(stage, r, idx) {
       iconName: 'running',
       label: activeCount > 1 ? '并行执行' : '执行中',
       tone: 'live',
-      sub: stage.reassigned ? '已切换：' + stage.reassigned : '',
+      sub: stage.reassigned ? '已切换 · ' + switchLabel(stage.reassigned) : '',
     }
   }
   if (raw === 'waiting') {
@@ -60,9 +63,9 @@ export function stageStateMeta(stage, r, idx) {
   }
   if (raw === 'blocked' || (stage.current && r.status === 'blocked')) {
     const reason=r.verification?.review||''
-    if(/证据|未验证|缺少指定交付/.test(reason))return {iconName:'paused',label:'待核实',tone:'warn',sub:reason}
-    if(/受阻|返工|尚未完成/.test(reason))return {iconName:'paused',label:'待确认',tone:'warn',sub:reason}
-    return { iconName: 'paused', label: '额度或阻塞暂停', tone: 'warn', sub: stage.reassigned || '' }
+    if(/证据|未验证|缺少指定交付|复核未完成/.test(reason))return {iconName:'paused',label:'复核待确认',tone:'warn',sub:reason}
+    if(/受阻|返工|尚未完成|未完成/.test(reason))return {iconName:'paused',label:'待确认',tone:'warn',sub:reason}
+    return { iconName: 'paused', label: '执行暂停', tone: 'warn', sub: switchLabel(stage.reassigned) }
   }
   if (raw === 'failed' || (stage.current && r.status === 'failed')) {
     return { iconName: 'failed', label: '执行失败', tone: 'err', sub: '' }
@@ -93,6 +96,28 @@ export function stageStateMeta(stage, r, idx) {
   }
 }
 
+// Keep the position in the plan separate from the count of finished steps.
+// Parallel workers and rework can finish in a different order.
+export function stageProgress(run) {
+  const stages=run.stages||[]
+  if(stages.length<2)return null
+  const finished=['completed','merged','review_ready'].includes(run.status)
+  const meta=stages.map((stage,i)=>stageStateMeta(stage,run,i))
+  const current=stages.flatMap((stage,i)=>stage.current||stage.state==='running'?[i]:[])
+  const failed=meta.findIndex(m=>m.tone==='err')
+  const warn=meta.findIndex(m=>m.tone==='warn')
+  const flagged=failed>=0?failed:warn
+  const index=flagged>=0?flagged:current[0]??Math.min(stages.length-1,Math.max(0,run.index??0))
+  const warning=run.quotaWait?'等待额度恢复':run.pendingQuestion?'等待答复':
+    run.verificationSummary?.state==='failed'&&finished?'验收未通过':
+    flagged>=0?meta[flagged].label:
+    ({blocked:'执行受阻',interrupted:'已暂停',failed:'执行失败',needs_approval:'等待审批',discarded:'已放弃'})[run.status]
+  const state=warning?'attention':finished?'finished':'active'
+  const done=stages.filter((s,i)=>(s.state==='finished'||meta[i].tone==='ok')&&meta[i].tone!=='err').length
+  return {state,index,meta,done,total:stages.length,current,
+    label:warning||(current.length>1?'并行执行':meta[index]?.label||'正在准备')}
+}
+
 export function renderStageContextAndHandoff({ stage, stageIdx, stages, r, el, btn, icon, openFile }) {
   const handoff = stage?.handoff
   const cm = stage?.contextMetrics
@@ -106,7 +131,7 @@ export function renderStageContextAndHandoff({ stage, stageIdx, stages, r, el, b
       handoff.inspected?.length ||
       handoff.checks?.length ||
       handoff.remaining?.length ||
-      handoff.claimedComplete)
+      handoff.claimedComplete?.length)
   )
   const hasCm = !!(
     cm &&
@@ -130,7 +155,7 @@ export function renderStageContextAndHandoff({ stage, stageIdx, stages, r, el, b
   const sum = el('summary', '', 'handoffSummary')
   sum.append(icon('criteria', 13), el('span', parts.join(' · ')))
   if (cm?.over) sum.append(el('span', '接近上限', 'handoffMiniBadge warn'))
-  if (handoff?.claimedComplete && !(handoff.checks || []).some((c) => c.status === 'done')) {
+  if (handoff?.claimedComplete?.length && !(handoff.checks || []).some((c) => (c[1] ?? c.status) === 'done')) {
     sum.append(el('span', '模型自述完成', 'handoffMiniBadge muted'))
   }
   det.append(sum)
@@ -212,7 +237,7 @@ export function renderStageContextAndHandoff({ stage, stageIdx, stages, r, el, b
     if (Array.isArray(cm.locations) && cm.locations.length) {
       const filesRow = el('div', '', 'handoffFiles')
       for (const loc of cm.locations.slice(0, 12)) {
-        const p = typeof loc === 'string' ? loc : loc?.path
+        const p = typeof loc === 'string' ? loc : loc?.file ?? loc?.path
         if (!p) continue
         const stale = loc && typeof loc === 'object' && loc.current === false
         const chip = btn(p.split('/').pop() || p, () => openFile?.(p), 'handoffFileChip' + (stale ? ' stale' : ''), p + (stale ? '（文件版本已更新）' : ''))
@@ -231,7 +256,7 @@ export function renderStageContextAndHandoff({ stage, stageIdx, stages, r, el, b
     const head = el('div', '', 'handoffSecHead')
     const sourceNum = String(stageIdx + 1).padStart(2, '0')
     head.append(el('strong', `单元 ${sourceNum} 结构化交接`))
-    if (handoff.claimedComplete) {
+    if (handoff.claimedComplete?.length) {
       head.append(el('small', '模型自述已完成（独立验收请看交付证据）', 'handoffClaimNote'))
     }
     sec.append(head)
@@ -269,8 +294,9 @@ export function renderStageContextAndHandoff({ stage, stageIdx, stages, r, el, b
       grp.append(el('span', '该步验证记录', 'handoffSubLabel'))
       const ul = el('ul')
       for (const c of handoff.checks) {
-        const st = c.status === 'done' ? '通过' : c.status === 'failed' ? '失败' : '未知'
-        ul.append(el('li', `${st} · ${c.label || c.command || '命令检查'}${c.version ? ' · ' + c.version : ''}`))
+        const status = c[1] ?? c.status
+        const st = status === 'done' ? '通过' : status === 'failed' ? '失败' : '未知'
+        ul.append(el('li', `${st} · ${c[0] || c.label || c.command || '命令检查'}${c.version ? ' · ' + c.version : ''}`))
       }
       grp.append(ul)
       sec.append(grp)

@@ -424,8 +424,7 @@ test('Engine.pushPrDelivery 端到端校验部分文件推回、持久化与临�
   r.steps[0].node.meta.review_required='1'
   await assert.rejects(engine.pushPrDelivery(runId,{revision:snap.reviewTree,files:['app.js'],gh}),/原验证/)
   delete r.steps[0].node.meta.review_required
-  r.steps[0].originalRequest='请修改 app.js，不要改其他文件'
-  await assert.rejects(engine.pushPrDelivery(runId,{revision:snap.reviewTree,gh}),/用户仅授权/)
+  await assert.rejects(engine.pushPrDelivery(runId,{revision:snap.reviewTree,files:['missing.js'],gh}),/已过期/)
   const pending=engine.pushPrDelivery(runId, {
     revision: snap.reviewTree,
     files: ['app.js'],

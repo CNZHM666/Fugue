@@ -1,10 +1,10 @@
 import {webAddress} from './workbench-data.js'
 import {icon,iconButton,sideEmpty,previewBounds,previewBlocked,actionMenu} from './ui.js'
 
-const labels={preferences:'项目设置',pages:'打开页面',files:'文件',git:'Git',summary:'产物',terminal:'终端',preview:'页面',review:'审阅',new:'新标签页',url:'网页'}
-const icons={preferences:'outline',pages:'globe',files:'project',git:'branch',summary:'artifact',terminal:'terminal',preview:'globe',review:'eye',new:'document',url:'globe'}
+const labels={inbox:'待办与 PR',chat:'聊天',pages:'页面',files:'文件',git:'Git',terminal:'终端',preview:'页面',review:'审查',new:'新标签页',url:'网页'}
+const icons={inbox:'clock',chat:'chat',pages:'globe',files:'project',git:'branch',terminal:'terminal',preview:'globe',review:'eye',new:'document',url:'globe'}
 
-export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,report,exitDockFull,closePreview,data,addWebsite,listArtifacts}){
+export function sideTabs({el,btn,api,openGeneral,project,task,isTask,inboxCount,show,read,onEmpty,report,exitDockFull,closePreview,data,addWebsite,listArtifacts}){
   const aside=document.querySelector('#auxAside')
   const bar=aside.querySelector('#sideTabBar'),pane=aside.querySelector('#sideNewPane')
   const native=window.fugueDesktop?.preview
@@ -184,21 +184,34 @@ export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,
       picker.type='file'
       picker.hidden=true
       picker.onchange=()=>{if(picker.files[0])openLocal(picker.files[0])}
-      for(const [type,label,action] of [['files','文件',()=>picker.click()],['terminal','终端',()=>show('terminal')],['settings','设置',openGeneral]]){
+      const count=typeof inboxCount==='function'?Number(inboxCount()||0):0
+      for(const [type,label,action,badge] of [
+        ['inbox','待办与 PR',()=>show('inbox',true),count?String(count):''],
+        ['terminal','终端',()=>show('terminal'),''],
+        ['files','本地文件',()=>picker.click(),''],
+      ]){
         if(type==='terminal'&&!window.fugueDesktop?.projectShell)continue
         const b=btn('',action,'',label)
         b.dataset.openTab=type
-        b.append(icon(icons[type]||type,18),el('span',label))
+        const top=el('span','','dockActionHead')
+        top.append(icon(icons[type]||type,18))
+        if(badge)top.append(el('em',badge,'dockActionBadge'))
+        b.append(top,el('span',label))
         links.append(b)
       }
       box.append(picker)
-    }else if(!pages)for(const type of ['files','git','preview','terminal','review']){
-      if(type==='terminal'&&!window.fugueDesktop?.projectShell)continue
-      const b=btn('',()=>show(type==='preview'?'pages':type,true),'',labels[type])
-      b.dataset.openTab=type
-      if(type==='review'&&!canReview){b.disabled=true;b.title='当前没有待审阅的更改'}
-      b.append(icon(icons[type],18),el('span',labels[type]))
-      links.append(b)
+    }else if(!pages){
+      const inTask=typeof isTask==='function'?!!isTask():!!task()
+      const order=inTask
+        ?(canReview?['review','files','chat','terminal','preview','git']:['files','chat','terminal','preview','git'])
+        :['files','git','terminal','preview','chat']
+      for(const type of order){
+        if(type==='terminal'&&!window.fugueDesktop?.projectShell)continue
+        const b=btn('',()=>show(type==='preview'?'pages':type,true),'',labels[type])
+        b.dataset.openTab=type
+        b.append(icon(icons[type],18),el('span',labels[type]))
+        links.append(b)
+      }
     }
     const results=el('div','','dockResults')
     box.append(search,links,results)
@@ -390,12 +403,15 @@ export function sideTabs({el,btn,api,openGeneral,project,task,show,read,onEmpty,
       return activate(current||tabs.at(-1))
     },
     review(enabled,count){
+      const changed=canReview!==enabled
       canReview=enabled
-      const review=pane.querySelector('[data-open-tab=review]')
-      if(review){review.disabled=!enabled;review.title=enabled?'审阅':'当前没有待审阅的更改'}
       const t=tabs.find(x=>x.type==='review')
       if(t&&!enabled){tabs.splice(tabs.indexOf(t),1);if(t===current)current=null;draw()}
-      if(t&&enabled&&t.count!==count){t.title='审阅 ('+count+')';t.count=count;draw()}
+      if(t&&enabled&&t.count!==count){t.title='审查 ('+count+')';t.count=count;draw()}
+      if(changed&&current?.type==='new')start(current)
+    },
+    refreshLauncher(){
+      if(current?.type==='new')start(current)
     },
     changeTask(){
       revision++
